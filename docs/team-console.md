@@ -357,11 +357,14 @@ Adding an IBM Cloud catalog or community registry architecture to the team catal
 
 ### What can be deployed
 
-Workplane deploys through IBM Cloud Projects, so it starts **Terraform deployable architectures** only. Anything else in your private catalog is still listed, labeled with its type, with **Open in IBM Cloud catalog** instead of **Deploy**: deployable architecture stacks, Terraform modules and software, Helm charts, operators, virtual server images, and products whose type Catalog Management doesn't say.
+Workplane deploys through IBM Cloud Projects, so it starts **Terraform deployable architectures** only. Anything else in your private catalog is still listed, labeled with its type, with **Open in IBM Cloud catalog** instead of **Deploy**: deployable architecture stacks, Terraform modules and software, Helm charts, operators, virtual server images, and products whose type Catalog Management doesn't say. Stacks don't show in the IBM Cloud catalog and Community tabs, and an import of anything else is refused.
 
 - **Version:** for each variation (flavor), Workplane uses the newest version that is **validated** or **consumable** and not deprecated. Drafts and prereleases are skipped. Its inputs, diagram and deployed version all come from that one version. With no ready version, the tile says why and has no Deploy.
-- **Templates Workplane imports itself** (from the catalog picker or `catalog.json`) are drafts in Catalog Management and deploy at the version your team chose, without validating them there.
-- **On the server too:** starting a project (the form, **Deploy** or the MCP tool) is refused with the reason. **Deploy** on an existing project is refused when it uses another type of product or a version that was never validated; a version deprecated since still deploys. Agents see `productType`, `deployable` and `deployReason` in `list_team_catalog`.
+- **Templates Workplane imports itself** are drafts in Catalog Management and deploy without validating them there: an entry added from the catalog picker at the version and variations it imported, and a `catalog.json` offering at exactly the version and `flavors` the file declares.
+- **Same name:** if an entry has nothing imported (its import failed or never finished) and the private catalog has a ready offering with that name, the offering is shown instead, with the entry's team settings.
+- **On the server too:** starting a project (the form, **Deploy** or the MCP tool) is refused with the reason, before a project is created. Agents see `productType`, `deployable` and `deployReason` in `list_team_catalog`.
+- **Existing projects** keep deploying whatever happens to their version or to `catalog.json` later. **Deploy** is refused only when the project uses another type of product.
+- **In the IBM Cloud console,** the private team catalog shows only the products added to it. Its filter leaves out IBM Cloud's public products (`catalog_filters.include_all = false`).
 
 ### Connect a repo
 

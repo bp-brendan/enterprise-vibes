@@ -49,11 +49,14 @@ function kindType(offering, kind) {
   return format === 'terraform' ? 'terraform-software' : 'unknown';
 }
 
-/** An offering's type: a deployable architecture when any of its kinds is one, else its first known type. */
+/**
+ * An offering's type: a stack when any of its kinds is one (IBM's that have both moved from plain Terraform to a
+ * stack), a deployable architecture when any kind is one, else its first known type.
+ */
 export function offeringType(offering) {
   const kinds = listOf(offering?.kinds);
   const types = kinds.map((k) => kindType(offering, k));
-  const type = types.includes(DEPLOYABLE_TYPE) ? DEPLOYABLE_TYPE : types.find((t) => t !== 'unknown') || (lower(offering?.product_kind) === 'module' ? 'module' : 'unknown');
+  const type = types.includes('stack') ? 'stack' : types.includes(DEPLOYABLE_TYPE) ? DEPLOYABLE_TYPE : types.find((t) => t !== 'unknown') || (lower(offering?.product_kind) === 'module' ? 'module' : 'unknown');
   const given = type === 'other' ? String(kinds[types.indexOf('other')]?.format_kind_label || '').trim().slice(0, 40) : '';
   return { type, label: given || TYPE_LABELS[type] };
 }
@@ -65,12 +68,15 @@ export const versionFlavorLabel = (v) => String(v?.flavor?.label || v?.flavor?.n
 
 /**
  * True for a version Workplane itself imported from the team's catalog.json: it stays a draft in Catalog Management
- * (Workplane never validates it there), and was approved when the file was. Drafts newer than the file's don't count.
+ * (Workplane never validates it there), and was approved when the file was. Only the exact version and flavors the file
+ * declares count. With no flavors declared, that's the version without one, or the only flavor there is at that version.
  */
 function importedByWorkplane(offering, v, imported) {
   const spec = listOf(imported).find((o) => o?.name && lower(o.name) === lower(offering?.name));
-  if (!spec?.version || compareVersions(v.version, spec.version) > 0) return false;
-  return !listOf(spec.flavors).length || spec.flavors.some((f) => flavorMatches(v, f));
+  if (!spec?.version || !v.version || compareVersions(v.version, spec.version) !== 0) return false;
+  if (listOf(spec.flavors).length) return spec.flavors.some((f) => flavorMatches(v, f));
+  const atVersion = listOf(offering.kinds).flatMap((k) => listOf(k?.versions)).filter((x) => x?.version && compareVersions(x.version, spec.version) === 0);
+  return !flavorKey(v) || new Set(atVersion.map(flavorKey)).size === 1;
 }
 
 /** `ready` (validated or consumable), `deprecated` or `draft` (new or prerelease). */
@@ -94,7 +100,7 @@ export function classifyOffering(offering, { imported = [] } = {}) {
       if (!v) continue;
       const status = versionStatus(offering, v, imported);
       const locator = locatorOf(v);
-      if (locator) out.statuses.set(locator, { deployableType: deployableKind, label: deployableKind ? label : TYPE_LABELS[kindType(offering, kind)], known: kindType(offering, kind) !== 'unknown', status });
+      if (locator) out.statuses.set(locator, { deployableType: deployableKind, label: deployableKind ? label : TYPE_LABELS[kindType(offering, kind)], known: kindType(offering, kind) !== 'unknown' });
       if (!deployableKind || !v.version) continue;
       const seen = flavors.get(flavorKey(v)) || { label: versionFlavorLabel(v), best: null, statuses: [] };
       seen.statuses.push(status);
@@ -104,8 +110,8 @@ export function classifyOffering(offering, { imported = [] } = {}) {
   }
   if (type !== DEPLOYABLE_TYPE) {
     out.reason = type === 'unknown'
-      ? "Workplane can't tell what type of product this is, so it can't deploy it. Open it in the IBM Cloud catalog instead."
-      : `Workplane deploys Terraform deployable architectures only. This is a different type (${label}): open it in the IBM Cloud catalog instead.`;
+      ? "Workplane can't tell what this is, so it can't deploy it."
+      : 'Workplane deploys Terraform deployable architectures only.';
     return out;
   }
   for (const f of flavors.values()) {
@@ -116,10 +122,10 @@ export function classifyOffering(offering, { imported = [] } = {}) {
   if (!out.deployable) {
     const all = [...flavors.values()].flatMap((f) => f.statuses);
     out.reason = !all.length
-      ? 'It has no versions yet. An Admin adds one in Catalog Management.'
+      ? 'No versions yet. An Admin adds one in Catalog Management.'
       : all.every((s) => s === 'deprecated')
         ? 'Every version is deprecated. An Admin adds a newer version in Catalog Management.'
-        : 'No version is ready to deploy yet. An Admin validates one in Catalog Management.';
+        : 'No version is ready yet. An Admin validates one in Catalog Management.';
   }
   return out;
 }

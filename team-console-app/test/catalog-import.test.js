@@ -33,7 +33,7 @@ const config = (v, flavor, extra = {}) => ({
 
 /** A fake Catalog Management: one public offering and the team's private catalog (import, get, list, update). */
 function fakeCatalogManagement({ routes = null } = {}) {
-  const upstream = { id: 'off-1', name: 'vpc-da', label: 'VPC DA', catalog_id: PUBLIC_CATALOG_ID, kinds: [{ versions: [config('1.0.0', 'quickstart'), config('1.0.0', 'full')] }] };
+  const upstream = { id: 'off-1', name: 'vpc-da', label: 'VPC DA', catalog_id: PUBLIC_CATALOG_ID, product_kind: 'solution', kinds: [{ format_kind: 'terraform', versions: [config('1.0.0', 'quickstart'), config('1.0.0', 'full')] }] };
   const team = new Map();
   const calls = [];
   let failImports = 0;
@@ -565,7 +565,7 @@ const evVersion = (v, flavor, extra = {}) => ({
   state: { current: 'consumable' },
   ...extra
 });
-const evOffering = (id, versions, extra = {}) => ({ id, name: 'Enterprise-Vibes', label: 'Enterprise Vibes Clubhouse', kinds: [{ versions }], ...extra });
+const evOffering = (id, versions, extra = {}) => ({ id, name: 'Enterprise-Vibes', label: 'Enterprise Vibes Clubhouse', product_kind: 'solution', kinds: [{ format_kind: 'terraform', versions }], ...extra });
 
 /**
  * IBM's public listing and the Community catalog. List offerings answers without `digest`: IDs and names only. Its
@@ -735,4 +735,45 @@ test('a template found by name round-trips through catalog.json: no IDs, looked 
   // Public offerings keep their IDs.
   const [pub] = catalogJsonFromState({}, [{ id: 'ibm-off-1', name: 'vpc-da', upstream: { catalogId: PUBLIC_CATALOG_ID, offeringId: 'off-1', source: 'ibm' } }]).ibmArchitectures;
   assert.deepEqual([pub.catalogId, pub.offeringId], [PUBLIC_CATALOG_ID, 'off-1']);
+});
+
+test('an import refuses anything but a Terraform deployable architecture, naming what it is', async () => {
+  const version = [config('1.0.0', 'quickstart')];
+  for (const [product, kinds, why] of [
+    // As IBM's live catalog has them: the format is on the kind, and a stack installs with Terraform too.
+    ['solution', [{ format_kind: 'stack', install_kind: 'terraform', target_kind: 'terraform', versions: version }], /stack/],
+    ['solution', [{ format_kind: 'stack', versions: version }, { format_kind: 'terraform', versions: version }], /stack/],
+    ['module', [{ format_kind: 'terraform', versions: version }], /Terraform module/],
+    ['', [{ format_kind: 'helm', versions: version }], /Helm chart/],
+    ['solution', [{ versions: version }], /can't tell what this is/]
+  ]) {
+    const t = await setup();
+    try {
+      Object.assign(t.cm.upstream, { product_kind: product, kinds });
+      await t.add();
+      await t.run();
+      const e = await t.entry();
+      assert.equal(e.importState, 'failed');
+      assert.match(e.importError, /Terraform deployable architectures only/);
+      assert.match(e.importError, why);
+      assert.equal(t.cm.imports().length, 0, 'nothing was copied');
+    } finally {
+      await t.cleanup();
+    }
+  }
+});
+
+test('an offering that became a stack offers no update, and the imported copy stays', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    await t.run();
+    t.cm.upstream.kinds = [{ format_kind: 'stack', install_kind: 'terraform', versions: [config('2.0.0', 'quickstart')] }];
+    await t.importer.checkUpdates({ force: true });
+    const e = await t.entry();
+    assert.equal(e.importState, 'ready');
+    assert.equal(e.updateAvailable, undefined);
+  } finally {
+    await t.cleanup();
+  }
 });

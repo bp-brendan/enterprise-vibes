@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { loadConfig } from '../src/config.js';
 import { classifyOffering, offeringType } from '../src/offeringTypes.js';
 import { createCatalogService } from '../src/services/ibmCatalog.js';
+import { createProjectsService } from '../src/services/ibmProjects.js';
 import { fakeIamService, jsonResponse, PROD_ENV, startServer } from './helpers.js';
 
 const CAT = 'teamcat';
@@ -87,10 +88,20 @@ test('offering types come from documented Catalog Management fields; a missing o
   assert.equal(type({}), 'unknown');
 });
 
-test('a product with stack and Terraform kinds deploys only its Terraform versions', () => {
+test('a product with a stack kind is a stack, even with an older Terraform kind beside it', () => {
   const c = classifyOffering({ ...STACK, kinds: [{ format_kind: 'stack', versions: [ver('st9', '9.0.0', 'Standard')] }, { format_kind: 'terraform', versions: [ver('t1', '1.0.0', 'Standard')] }] });
-  assert.equal(c.deployable, true);
-  assert.deepEqual(c.versions.map((v) => v.id), ['t1']);
+  assert.deepEqual([c.type, c.deployable], ['stack', false]);
+});
+
+test('the pickers leave stacks out: the three in IBM’s live catalog', async () => {
+  const stack = { format_kind: 'stack', install_kind: 'terraform', target_kind: 'terraform', versions: [{ version: '1.0.0', version_locator: 'c.v', flavor: { name: 'basic' } }] };
+  const tf = { ...stack, format_kind: 'terraform' };
+  const o = (name, kinds) => ({ id: name, name, label: name, catalog_id: '1082e7d2-5e2f-0a11-a3bc-f88a8e1931fc', product_kind: 'solution', product_kind_label: 'Deployable architecture', kinds });
+  const resources = [o('deploy-arch-ibm-core-security-svcs', [stack]), o('deploy-arch-ibm-alm-stack', [stack]), o('Retrieval_Augmented_Generation_Pattern', [stack, tf]), o('deploy-arch-ibm-slz-vpc', [tf])];
+  const fetchImpl = async (url) => (String(url).includes('/offerings') ? jsonResponse({ total_count: resources.length, resources }) : jsonResponse({}, 404));
+  const svc = createCatalogService(loadConfig({ STORAGE_MODE: 'local', DATA_DIR: '/tmp/unused', DEMO_MODE: 'false' }), { fetchImpl });
+  assert.deepEqual((await svc.searchPublicDAs({})).architectures.map((a) => a.name), ['deploy-arch-ibm-slz-vpc']);
+  assert.deepEqual((await svc.searchCommunityDAs({})).architectures.map((a) => a.name), ['deploy-arch-ibm-slz-vpc']);
 });
 
 test('each flavor gets its newest ready version; inputs, diagram and locator all come from it', async () => {
@@ -112,9 +123,9 @@ test('each flavor gets its newest ready version; inputs, diagram and locator all
 test('other types and offerings with no ready version are listed with a label and a plain reason, without Deploy', async () => {
   const items = await catalog(ALL);
   for (const [id, label, reason] of [
-    ['chart', 'Helm chart', /different type \(Helm chart\)/],
-    ['stacked', 'Deployable architecture stack', /different type/],
-    ['drafts', 'Deployable architecture', /No version is ready to deploy yet/],
+    ['chart', 'Helm chart', /^Workplane deploys Terraform deployable architectures only\.$/],
+    ['stacked', 'Deployable architecture stack', /^Workplane deploys Terraform deployable architectures only\.$/],
+    ['drafts', 'Deployable architecture', /No version is ready yet/],
     ['retired', 'Deployable architecture', /Every version is deprecated/]
   ]) {
     assert.equal(items[id].deployable, false, id);
@@ -126,10 +137,30 @@ test('other types and offerings with no ready version are listed with a label an
   }
 });
 
-test('Workplane’s own catalog.json imports deploy as drafts, but not a newer draft someone else added', async () => {
-  const o = da('from-repo', [ver('a1', '1.2.0', '', 'new'), ver('a2', '1.3.0', '', 'new')]);
-  const item = (await catalog([o], undefined, { imported: [{ name: 'from-repo', version: 'v1.2.0' }] }))['from-repo'];
-  assert.deepEqual([item.deployable, item.version, item.privateVersions[0].locator], [true, '1.2.0', `${CAT}.a1`]);
+test('Workplane’s own catalog.json imports deploy as drafts: only the exact version and flavors it declares', async () => {
+  const o = da('from-repo', [ver('a0', '1.1.0', 'Standard', 'new'), ver('a1', '1.2.0', 'Standard', 'new'), ver('b1', '1.2.0', 'Full', 'new'), ver('a2', '1.3.0', 'Standard', 'new')]);
+  const read = async (spec) => (await catalog([o], undefined, { imported: [{ name: 'from-repo', ...spec }] }))['from-repo'];
+  const item = await read({ version: 'v1.2.0', flavors: ['standard'] });
+  assert.deepEqual([item.deployable, item.version, item.privateVersions.map((v) => v.locator)], [true, '1.2.0', [`${CAT}.a1`]]);
+  assert.deepEqual(item.flavorsNotReady, ['Full']);
+  assert.equal((await read({ version: '1.2.5', flavors: ['standard'] })).deployable, false, 'an older draft than the file’s is not it');
+  assert.equal((await read({ version: '1.2.0' })).deployable, false, 'no flavors declared and two at that version: not clear which');
+  assert.equal((await read({ version: '1.1.0' })).version, '1.1.0', 'one flavor at that version');
+});
+
+test('a ready offering wins over a failed import with the same name, keeping the team’s settings', async () => {
+  const failed = { id: 'ibm-x', name: 'flavors', label: 'Failed', catalogId: CAT, importState: 'failed', importError: 'no', addedBy: ADMIN, variables: [{ key: 'prefix', default: 'team' }], ephemeral: true, team: { defaults: { from_q2: 'ours' }, hidden: [], locked: ['from_q2'], note: 'Ask first' } };
+  const items = await catalog([FLAVORS], { teamCatalogDAs: [failed] });
+  assert.deepEqual(Object.keys(items), ['flavors']);
+  assert.equal(items.flavors.deployable, true);
+  assert.deepEqual([items.flavors.teamNote, items.flavors.ephemeral], ['Ask first', true]);
+  const locked = items.flavors.variables.find((v) => v.key === 'from_q2');
+  assert.deepEqual([locked.default, locked.readOnly], ['ours', true]);
+
+  // Nothing ready to take its place, or the offering belongs to a variation whose import worked: the failure shows.
+  assert.equal((await catalog([DRAFTS], { teamCatalogDAs: [{ ...failed, name: 'drafts' }] }))['ibm-x'].importState, 'failed');
+  const both = await catalog([FLAVORS], { teamCatalogDAs: [failed, { ...failed, id: 'ibm-x--standard', importState: 'ready', privateOfferingId: 'flavors', privateVersions: [{ flavor: 'standard', label: 'Standard', locator: `${CAT}.s1` }] }] });
+  assert.deepEqual(Object.keys(both).sort(), ['ibm-x', 'ibm-x--standard']);
 });
 
 test('saved entries keep deploying the copy Workplane imported (a draft); one that is clearly another type stops', async () => {
@@ -171,40 +202,57 @@ test('the create-project route refuses other types and unready versions, for Adm
   }
 });
 
-test('Deploy on an existing project refuses another type or a draft version; deprecated and unknown versions keep working', async () => {
+test('Deploy on an existing project refuses only another product type; its version’s state never strands it', async () => {
   let locator = '';
   const proj = { id: 'proj-1', name: 'web-dev', crn: 'crn:proj-1', configs: [{ id: 'cfg-1', state: 'draft' }], consoleUrl: 'https://cloud.ibm.com/projects/proj-1', status: 'draft' };
-  const calls = [];
-  const { srv, call } = await server(ALL, {
+  const projects = {
     listProjects: async () => [proj],
     getConfigDetail: async () => ({ state: 'draft', definition: { authorizations: { method: 'api_key' }, inputs: { resource_group_name: 'team-rg' }, locator_id: locator } }),
-    validateConfig: async () => (calls.push(locator), { state: 'validating' }),
+    validateConfig: async () => ({ state: 'validating' }),
     approveConfig: async () => ({}),
     deployConfig: async () => ({})
-  });
-  try {
-    for (const [loc, why] of [[`${CAT}.h1`, /another type \(Helm chart\)/], [`${CAT}.chart`, /Helm chart/], [`${CAT}.st1`, /stack/], [`${CAT}.q3`, /isn't ready to deploy/]]) {
-      locator = loc;
-      const res = await call(ADMIN, 'POST', '/api/projects/proj-1/deploy', {});
-      assert.equal(res.status, 409, `${loc} ${JSON.stringify(res.data)}`);
-      assert.match(res.data.error, why);
+  };
+  const repo = da('from-repo', [ver('a1', '1.2.0', 'Standard', 'new'), ver('a2', '1.3.0', 'Standard', 'new')]);
+  const deploy = async (loc, spec) => {
+    locator = loc;
+    const { srv, call } = await server([...ALL, repo], projects);
+    try {
+      if (spec) await srv.store.saveCatalogSpec(spec);
+      const started = await call(ADMIN, 'POST', '/api/projects', { name: 'new-one', offeringId: 'from-repo' });
+      return { res: await call(ADMIN, 'POST', '/api/projects/proj-1/deploy', {}), started };
+    } finally {
+      await srv.close();
     }
-    // The same kind of draft is fine when it's the copy Workplane imported for a saved entry.
-    await srv.store.updateConfig({ teamCatalogDAs: [{ id: 'saved', name: 'drafts', label: 'Saved', catalogId: CAT, privateOfferingId: 'drafts' }] });
-    locator = `${CAT}.d1`;
-    assert.equal((await call(ADMIN, 'POST', '/api/projects/proj-1/deploy', {})).status, 200);
+  };
+  for (const [loc, why] of [['h1', /another type \(Helm chart\)/], ['chart', /Helm chart/], ['st1', /stack/]]) {
+    const { res } = await deploy(`${CAT}.${loc}`);
+    assert.equal(res.status, 409, loc);
+    assert.match(res.data.error, why);
+  }
+  for (const loc of ['q3', 'd1', 'r1', 'gone', 'flavors']) {
+    const { res } = await deploy(`${CAT}.${loc}`);
+    assert.equal(res.status, 200, `${loc} ${JSON.stringify(res.data)}`);
+  }
+  // A project on 1.3.0, after catalog.json rolled back to 1.2.0: it still deploys, and new projects get 1.2.0.
+  const back = await deploy(`${CAT}.a2`, { offerings: [{ name: 'from-repo', version: '1.2.0', flavors: ['standard'] }] });
+  assert.equal(back.res.status, 200, JSON.stringify(back.res.data));
+  assert.equal(back.started.status, 201, JSON.stringify(back.started.data));
+  // After the entry is removed from the file: it still deploys, but no new project starts from the draft.
+  const removed = await deploy(`${CAT}.a2`, { offerings: [] });
+  assert.equal(removed.res.status, 200, JSON.stringify(removed.res.data));
+  assert.equal(removed.started.status, 409);
+});
+
+test('an entry starts only the flavors it imported', async () => {
+  const { srv, call, sent } = await server([FLAVORS]);
+  try {
+    await srv.store.updateConfig({ teamCatalogDAs: [{ id: 'saved', name: 'flavors', label: 'Saved', catalogId: CAT, privateOfferingId: 'flavors', importState: 'ready', version: '1.4.0', flavor: 'Standard', inputsSource: 'catalog', variables: [{ key: 'resource_group_name' }], privateVersions: [{ flavor: 'standard', label: 'Standard', locator: `${CAT}.s1` }] }] });
+    const start = (flavorName) => call(USER, 'POST', '/api/projects', { name: 'web-dev', offeringId: 'saved', flavorName });
+    assert.equal((await start('Quickstart')).status, 400);
+    assert.equal((await start('Standard')).status, 201);
+    assert.equal(sent.at(-1).versionLocator, `${CAT}.s1`);
   } finally {
     await srv.close();
-  }
-  for (const loc of [`${CAT}.r1`, `${CAT}.gone`, `${CAT}.flavors`]) {
-    locator = loc;
-    const again = await server(ALL, { listProjects: async () => [proj], getConfigDetail: async () => ({ state: 'draft', definition: { authorizations: { method: 'api_key' }, inputs: {}, locator_id: loc } }), validateConfig: async () => ({}), approveConfig: async () => ({}), deployConfig: async () => ({}) });
-    try {
-      const res = await again.call(ADMIN, 'POST', '/api/projects/proj-1/deploy', {});
-      assert.equal(res.status, 200, `${loc} ${JSON.stringify(res.data)}`);
-    } finally {
-      await again.srv.close();
-    }
   }
 });
 
@@ -249,4 +297,45 @@ test('the team catalog tile links to the IBM Cloud catalog instead of Deploy', a
   assert.match(card, /const blocked = onTeamTab && !notReady && item\.deployable === false/);
   assert.ok(card.indexOf('} else if (blocked) {') < card.indexOf("text: 'Deploy'"), 'checked before Deploy');
   assert.match(card, /!blocked && deployConfirm\.has/);
+});
+
+test('no version locator, no project: refused before anything is created in IBM Cloud Projects', async () => {
+  const posts = [];
+  const fetchImpl = async (url, opts = {}) => {
+    posts.push({ url, body: opts.body ? JSON.parse(opts.body) : null });
+    return jsonResponse(url.endsWith('/configs') ? { id: 'cfg-1' } : { id: 'p1', crn: 'crn:p1', definition: { name: 'web-dev' } }, 201);
+  };
+  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, teamName: 'Team' }, { iamClient, fetchImpl });
+  const body = { name: 'web-dev', offeringName: 'Web', catalogId: CAT, offeringId: 'web', inputs: {} };
+  await assert.rejects(svc.createProject(body), (e) => e.statusCode === 409 && /Web has no imported version to deploy yet, so no project was created/.test(e.message));
+  assert.equal(posts.length, 0);
+  await svc.createProject({ ...body, versionLocator: `${CAT}.w1` });
+  assert.equal(posts.find((p) => p.url.endsWith('/configs')).body.definition.locator_id, `${CAT}.w1`);
+});
+
+test('an entry from before imports is not deployable until its import finishes; a ready offering takes its place', async () => {
+  const shell = { id: 'ibm-off-1', name: 'elsewhere', label: 'Old', catalogId: CAT };
+  const item = (await catalog([FLAVORS], { teamCatalogDAs: [shell] }))['ibm-off-1'];
+  assert.deepEqual([item.importState, item.deployable], ['shell', false]);
+  assert.match(item.deployReason, /Finish import/);
+  assert.deepEqual(Object.keys(await catalog([FLAVORS], { teamCatalogDAs: [{ ...shell, name: 'flavors' }] })), ['flavors']);
+});
+
+test('styles.css: every block is closed, and reduced motion only changes motion', async () => {
+  // An unclosed reduced-motion block once swallowed every rule after it, so they applied only with reduced motion on
+  // (as the browser tests run), and the info icon showed as a grey boxed button for everyone else.
+  const css = (await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+  let depth = 0;
+  for (const c of css) {
+    if (c === '{') depth += 1;
+    if (c === '}') depth -= 1;
+    assert.ok(depth >= 0 && depth <= 3, 'balanced braces');
+  }
+  assert.equal(depth, 0, 'every block is closed');
+  for (const m of css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{/g)) {
+    let d = 1;
+    let i = m.index + m[0].length;
+    while (d > 0) d += { '{': 1, '}': -1 }[css[i++]] || 0;
+    assert.ok(!/\.tc-toggletip-btn|\.tc-var-picker/.test(css.slice(m.index, i)));
+  }
 });

@@ -514,7 +514,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /** Refuse (409) a template Workplane can't deploy: another product type, or no ready version. */
   function requireDeployable(item) {
-    if (item?.deployable === false) throw httpError(409, `${item.label || item.name} can't be started from Workplane. ${item.deployReason || ''}`.trim());
+    if (item?.deployable !== false) return;
+    const what = item.productType && ![DEPLOYABLE_TYPE, 'unknown'].includes(item.productType) ? ` (${item.productTypeLabel})` : '';
+    throw httpError(409, `${item.label || item.name}${what} can't be started from Workplane. ${item.deployReason || ''}`.trim());
   }
 
   /** The team catalog item a create request names (by catalogId + offeringId, and flavor when given), or a 400. */
@@ -538,7 +540,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const allowed = [item.flavor, ...(item.liveOffering ? item.privateVersions.flatMap((v) => [v.flavor, v.label]) : []), ...(Array.isArray(item.flavors) ? item.flavors : []), ...(Array.isArray(item.oneClickFlavors) ? item.oneClickFlavors : [])]
         .map((f) => String((f && typeof f === 'object' ? f.label || f.name : f) || '').trim().toLowerCase())
         .filter(Boolean);
-      if (allowed.length && !allowed.includes(flavor)) throw httpError(400, `The ${item.label || item.name} template in the team catalog has no "${String(body.flavorName).slice(0, 60)}" flavor.`);
+      // An entry Workplane imported starts only the flavors it imported, never another one's version.
+      const imported = item.liveOffering ? [] : (item.privateVersions || []).flatMap((v) => [v.flavor, v.label]).filter(Boolean).map((f) => f.toLowerCase());
+      const missing = imported.length > 0 && !imported.includes(flavor) && flavor !== String(item.flavor || '').trim().toLowerCase();
+      if (missing || (allowed.length && !allowed.includes(flavor))) throw httpError(400, `The ${item.label || item.name} template in the team catalog has no "${String(body.flavorName).slice(0, 60)}" flavor.`);
     }
     return item;
   }
@@ -776,17 +781,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const profileId = String(authz.trusted_profile_id || authz.trusted_profile?.id || '');
     const usesProfile = Boolean(config.projectDeployTrustedProfileId) && profileId === config.projectDeployTrustedProfileId;
     const cfgNow = await store.getConfig();
-    const lowerName = (d) => String(d?.name || '').toLowerCase();
     const item = config.demoMode ? null : await catalogItemForLocator(def.locator_id, cfgNow);
-    // Another product type, or a version that was never validated, is refused for Admins too. A version deprecated since
-    // the project was created still deploys: existing projects keep working.
-    const found = config.demoMode ? null : catalogService.privateVersionStatus?.(def.locator_id);
+    // Another product type is refused, for Admins too. The version's state isn't checked: only new projects need a ready
+    // one, so a change to catalog.json or the catalog never strands an existing project.
+    const found = config.demoMode ? null : catalogService.privateVersionType?.(def.locator_id);
     if (found?.known && !found.deployableType) {
       throw httpError(409, `${proj.name} can't be deployed from Workplane: it uses a catalog product of another type (${found.label}), and Workplane deploys Terraform deployable architectures only.`);
-    }
-    // A copy Workplane imported for a saved entry stays a draft in Catalog Management, and is fine.
-    if (found?.status === 'draft' && !(cfgNow.teamCatalogDAs || []).some((d) => (d.privateOfferingId ? d.privateOfferingId === found.offeringId : lowerName(d) === lowerName({ name: found.offeringName })))) {
-      throw httpError(409, `${proj.name} uses a catalog version that isn't ready to deploy. An Admin validates it in Catalog Management, or picks a ready version in IBM Cloud Projects.`);
     }
     if (!admin && !config.demoMode) {
       if (!usesProfile) {

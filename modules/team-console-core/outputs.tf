@@ -14,6 +14,11 @@ output "team_catalog_id" {
   value       = ibm_cm_catalog.team_catalog.id
 }
 
+output "team_catalog_includes_public_products" {
+  description = "Whether the Private Team Catalog also shows every IBM Cloud public catalog product (always false)."
+  value       = one(ibm_cm_catalog.team_catalog.catalog_filters[*].include_all)
+}
+
 output "team_catalog_url" {
   description = "Direct IBM Cloud Console URL to administer the Team Catalog."
   value       = "https://cloud.ibm.com/catalog#private_catalog?catalogId=${ibm_cm_catalog.team_catalog.id}"

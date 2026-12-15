@@ -293,6 +293,9 @@ export function ibmErrorMessage(bodyText) {
   }
 }
 
+/** A catalog version's locator: `<catalog ID>.<version ID>`. */
+export const isVersionLocator = (v) => /^[\w-]+\.[\w.-]+$/.test(String(v || ''));
+
 export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false, importedProjectIds = async () => [], now = () => new Date() } = {}) {
   const demoState = structuredClone(DEMO_PROJECTS);
   // Demo: the sandbox runs on a self-destruct timer that's 100 minutes from the start, so the warning shows.
@@ -784,6 +787,12 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       return created;
     }
 
+    // IBM Cloud Projects finds a template by its version locator (`<catalog ID>.<version ID>`); an offering ID doesn't
+    // work there. Without one, refuse now, before an empty project exists.
+    if (catalogId && offeringId && !isVersionLocator(versionLocator)) {
+      throw httpError(409, `${offeringName || 'This template'} has no imported version to deploy yet, so no project was created. An Admin finishes its import into the team catalog, or adds it again.`);
+    }
+
     const projectPayload = {
       location: targetRegion,
       resource_group: config.resourceGroupId || 'default',
@@ -806,8 +815,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       const cfg = await apiPost(`/v1/projects/${encodeURIComponent(created.id)}/configs`, {
         definition: {
           name: `${cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-config`,
-          // A private catalog version's locator (`<catalog>.<version>`) when the team catalog has one.
-          locator_id: /^[\w-]+\.[\w.-]+$/.test(versionLocator) ? versionLocator : `${catalogId}.${offeringId}`,
+          locator_id: versionLocator,
           // The trusted profile Projects deploys with, when the deployment names one (PROJECT_DEPLOY_TRUSTED_PROFILE_ID).
           // Without it, Projects uses the configuration's own authentication setting, and a missing one fails validation
           // with IBM Cloud's reason (shown on the tile).

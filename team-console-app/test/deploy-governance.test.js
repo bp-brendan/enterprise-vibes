@@ -216,7 +216,7 @@ test('Admins-only templates: created without the deploy profile, never one click
     return jsonResponse({ id: 'p1', crn: 'crn:p1', definition: { name: 'lz-a' } }, 201);
   };
   const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
-  const created = await svc.createProject({ name: 'lz-a', catalogId: 'cat', offeringId: 'off', inputs: {}, useDeployProfile: false });
+  const created = await svc.createProject({ name: 'lz-a', catalogId: 'cat', offeringId: 'off', versionLocator: 'cat.v1', inputs: {}, useDeployProfile: false });
   assert.equal(posts.some((p) => p.url.includes('/identities/')), false);
   assert.equal(posts.find((p) => p.url.endsWith('/configs')).body.definition.authorizations, undefined);
   assert.deepEqual(created.deployAuthorization, { trustedProfileId: '', trusted: false });

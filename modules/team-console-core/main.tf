@@ -84,6 +84,12 @@ resource "ibm_cm_catalog" "team_catalog" {
   short_description = "Private team catalog of approved Deployable Architectures for ${local.clean_team_name}."
   tags              = local.effective_tags
 
+  # IBM Cloud shows every public product in a new private catalog by default. Leave those out, so the console shows
+  # only what the team added. The filter covers the public catalog only, and changing it updates the catalog in place.
+  catalog_filters {
+    include_all = false
+  }
+
   lifecycle {
     precondition {
       condition     = length(local.seed_admin_emails) > 0
