@@ -865,6 +865,89 @@ function openBroadcastDrawer() {
   openSettingsDrawer('broadcast');
 }
 
+const WEBHOOK_OUTCOME_TONE = { imported: 'tone-green', unchanged: 'tone-green', pong: 'tone-green', accepted: 'tone-neutral', ignored: 'tone-neutral' };
+
+/** One-line text for a webhook delivery outcome (Customize → Repo → Webhook). */
+function webhookDeliveryText(d) {
+  const label = { accepted: 'importing', imported: 'imported', unchanged: 'already up to date', pong: 'ping answered', ignored: 'ignored', failed: 'failed', rejected: 'rejected' }[d.outcome] || d.outcome;
+  return `${d.event || 'event'}${d.commit ? ` ${d.commit}` : ''} · ${label} · ${new Date(d.at).toLocaleString()}`;
+}
+
+/** Customize → Repo → Webhook: setup checklist with copy buttons, secret and rotation help, status and Test delivery. */
+function renderWebhookSection(webhook) {
+  const step = (n, title, children) =>
+    el('li', { class: 'tc-webhook-step', 'data-webhook-step': n, style: 'display:flex;flex-direction:column;gap:4px;' }, [el('span', { style: 'font-size:0.84rem;font-weight:600;', text: title }), ...children]);
+  const muted = (text) => el('span', { class: 'tc-muted-sm', text });
+  const secretHelp = webhook.secretConfigured
+    ? `The ${webhook.secretOutput || 'repo_webhook_secret'} output of this Teamspace deployment. In IBM Cloud Projects open the configuration → Outputs, and reveal ${webhook.secretOutput || 'repo_webhook_secret'} (it is sensitive, so it is hidden until you reveal it). Paste it into Secret.`
+    : webhook.demoSecret
+      ? `Demo mode accepts the test secret "${webhook.demoSecret}".`
+      : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only. Redeploy Teamspace to create one.';
+  const last = webhook.lastDelivery;
+  const results = el('div', { 'data-webhook-test-results': '', style: 'display:flex;flex-direction:column;gap:4px;' });
+  const testBtn = el('button', {
+    type: 'button',
+    class: 'tc-btn tc-btn-secondary tc-btn-sm',
+    text: 'Test delivery',
+    'data-webhook-test': '',
+    onClick: async () => {
+      testBtn.disabled = true;
+      results.replaceChildren(muted('Testing…'));
+      try {
+        const r = await api('/api/repo/webhook/test', { method: 'POST', body: '{}' });
+        const rows = [];
+        if (r.selfTest) rows.push(el('span', { class: `tc-state-pill ${r.selfTest.ok ? 'tone-green' : 'tone-yellow'}`, text: `Signed ping to the payload URL: ${r.selfTest.ok ? 'OK' : 'failed'}`, title: r.selfTest.detail || '' }), muted(r.selfTest.detail || ''));
+        if (r.github) {
+          if (r.github.hook) {
+            rows.push(muted(r.github.ok ? 'GitHub webhook found: active, application/json, push and pull request events, secret set.' : `GitHub webhook found, but ${r.github.problems.join('; ')}.`));
+            for (const d of r.github.deliveries || []) {
+              rows.push(el('span', { class: `tc-state-pill ${d.statusCode >= 200 && d.statusCode < 300 ? 'tone-green' : 'tone-yellow'}`, text: `${d.event}${d.action ? ` (${d.action})` : ''} · ${d.statusCode || d.status} · ${new Date(d.at).toLocaleString()}${d.redelivery ? ' · redelivery' : ''}` }));
+            }
+            if (!(r.github.deliveries || []).length) rows.push(muted('GitHub has no deliveries for this webhook yet.'));
+          } else rows.push(muted(r.github.detail || ''));
+        }
+        results.replaceChildren(...rows);
+      } catch (err) {
+        results.replaceChildren(muted(err.message || 'The test failed.'));
+      } finally {
+        testBtn.disabled = false;
+      }
+    }
+  });
+  return [
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'In the repo on GitHub: Settings → Webhooks → Add webhook, then:' }),
+    el('ol', { class: 'tc-webhook-checklist', 'data-webhook-checklist': '', style: 'margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:10px;' }, [
+      step('url', 'Payload URL', [ui.copyField(webhook.url || '', { ariaLabel: 'Copy webhook URL' })]),
+      step('content-type', 'Content type', [ui.copyField(webhook.contentType || 'application/json', { ariaLabel: 'Copy content type' })]),
+      step('events', 'Events', [muted('Choose "Let me select individual events", then tick Pushes and Pull requests (pushes apply changes; pull requests clear the pending list when one closes).')]),
+      step('secret', 'Secret', [
+        muted(secretHelp),
+        ...(webhook.secretConfigured ? [ui.copyField(webhook.secretOutput || 'repo_webhook_secret', { ariaLabel: 'Copy the output name' })] : [])
+      ]),
+      step('status', 'Status', [
+        el('div', { class: 'tc-repo-head', 'data-webhook-delivery': '' }, [
+          el('span', { style: 'font-size:0.84rem;font-weight:600;', text: 'Last delivery' }),
+          last
+            ? el('span', { class: `tc-state-pill ${WEBHOOK_OUTCOME_TONE[last.outcome] || (last.outcome === 'failed' || last.outcome === 'rejected' ? 'tone-red' : 'tone-yellow')}`, text: webhookDeliveryText(last), title: last.detail || '' })
+            : el('span', { class: 'tc-muted-sm', text: 'None received yet' })
+        ]),
+        ...(last?.detail ? [muted(last.detail)] : []),
+        ...(last?.previousSecret ? [muted('This delivery was signed with the previous secret. Update the secret in the GitHub webhook before the overlap ends.')] : []),
+        el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [testBtn, muted('Sends a signed ping to the payload URL and, if the GitHub token can read webhooks, lists the last 5 deliveries.')]),
+        results
+      ])
+    ]),
+    el('p', {
+      class: 'tc-muted-sm',
+      'data-webhook-rotation': '',
+      style: 'margin:0;',
+      text: webhook.secretConfigured
+        ? `Rotate the secret: increase ${webhook.rotationInput || 'rotate_repo_webhook_secret'} by 1 in the project configuration, then Validate and Deploy. The new ${webhook.secretOutput || 'repo_webhook_secret'} output works at once and the previous secret keeps working for 7 days, so paste the new value into the GitHub webhook within that window.${webhook.previousSecretUntil ? ` The previous secret is accepted until ${new Date(webhook.previousSecretUntil).toLocaleString()}.` : ''}`
+        : ''
+    })
+  ];
+}
+
 function openActivityDrawer() {
   openDrawer('activity', 'Activity', isAdmin() ? 'Changes to this Teamspace’s setup, with snapshot rollback' : 'What the team and its agents changed recently', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
@@ -7245,33 +7328,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             style: 'margin:0;',
             text: 'Tells Teamspace the moment the configuration repo changes, so it never waits for the next sync. With it, a push (for example a teammate or an agent editing notes.md or a skill) shows up in Teamspace within seconds, and a merged pull request (a catalog, skill or project change someone approved) is applied as soon as it merges. Without it, changes arrive on restart or when an Admin clicks Sync now.'
           }),
-          ui.copyField(webhook.url || '', { ariaLabel: 'Copy webhook URL' }),
-          el('p', {
-            class: 'tc-muted-sm',
-            style: 'margin:0;',
-            text: webhook.secretConfigured
-              ? 'In the repo on GitHub: Settings → Webhooks → Add webhook. Use this URL, content type application/json, the repo_webhook_secret deploy output as the secret, and the push and pull request events.'
-              : webhook.demoSecret
-                ? `Demo mode accepts the test secret "${webhook.demoSecret}".`
-                : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only.'
-          }),
-          el('p', {
-            class: 'tc-muted-sm',
-            style: 'margin:0;',
-            text: webhook.secretConfigured
-              ? 'Secret: set at deploy (repo_webhook_secret output). To rotate it, redeploy with that secret replaced, then paste the new output into the GitHub webhook.'
-              : ''
-          }),
-          el('div', { class: 'tc-repo-head', 'data-webhook-delivery': '' }, [
-            el('span', { style: 'font-size:0.84rem;font-weight:600;', text: 'Last delivery' }),
-            webhook.lastDelivery
-              ? el('span', {
-                  class: `tc-state-pill ${webhook.lastDelivery.outcome === 'accepted' ? 'tone-green' : webhook.lastDelivery.outcome === 'ignored' ? 'tone-neutral' : 'tone-yellow'}`,
-                  text: `${webhook.lastDelivery.event || 'event'} · ${webhook.lastDelivery.outcome} · ${new Date(webhook.lastDelivery.at).toLocaleString()}`,
-                  title: webhook.lastDelivery.detail || ''
-                })
-              : el('span', { class: 'tc-muted-sm', text: 'None since Teamspace last started' })
-          ])
+          ...renderWebhookSection(webhook)
         ], { open: focusSection === 'webhook', id: 'tc-settings-webhook' })
       );
       // Repo applies, exports and rollbacks are in Activity (with rollback), so there's no second log here.

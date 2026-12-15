@@ -46,6 +46,7 @@ module "team_console_core" {
   create_service_instance         = var.create_service_instance
   orchestrate_instance_crn        = var.orchestrate_instance_crn
   console_keep_warm               = var.console_keep_warm
+  rotate_repo_webhook_secret      = var.rotate_repo_webhook_secret
   auto_register_orchestrate       = var.auto_register_orchestrate
   orchestrate_write_access        = var.orchestrate_write_access
   ai_provider                     = var.ai_provider

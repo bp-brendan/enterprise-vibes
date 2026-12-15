@@ -347,10 +347,14 @@ Adding an IBM Cloud catalog or community registry architecture to the team catal
 3. **Add the webhook.** In the repo: **Settings → Webhooks → Add webhook**:
    - **Payload URL:** the `repo_webhook_url` output (`<console URL>/hooks/github`);
    - **Content type:** `application/json`;
-   - **Secret:** the `repo_webhook_secret` output; <!-- pragma: allowlist secret -->
-   - **Events:** pushes and pull requests.
+   - **Secret:** the `repo_webhook_secret` output (sensitive: in Projects, open the configuration → **Outputs** and reveal it); <!-- pragma: allowlist secret -->
+   - **Events:** *Let me select individual events* → **Pushes** and **Pull requests**.
 
-   Teamspace checks each delivery's `X-Hub-Signature-256` signature with a constant-time compare. The `repo_next_steps` output repeats these steps.
+   Teamspace checks each delivery's `X-Hub-Signature-256` signature with a constant-time compare. The `repo_next_steps` output repeats these steps, and **Customize → Repo → Webhook** shows them as a checklist with copy buttons.
+
+   A push is answered `202` at once and imported in the background. The Webhook section shows the last delivery and its outcome (*importing*, *imported*, *already up to date*, *ignored*, *rejected* or *failed* with the reason), stored in the config bucket so it survives restarts and scale to zero. **Test delivery** sends a ping signed with the current secret to the payload URL and, when the `github_token` can read webhooks (fine-grained *Webhooks: read*, or `admin:repo_hook` for a classic token), finds the GitHub webhook pointing at Teamspace, flags a wrong content type, missing events or no secret, and lists its last 5 deliveries (GitHub's documented `GET /repos/{owner}/{repo}/hooks` and `…/hooks/{id}/deliveries`).
+
+   **Rotating the secret:** increase `rotate_repo_webhook_secret` by 1 (0 → 1 → 2 …) in the project configuration, then **Validate** and **Deploy**. The `repo_webhook_secret` output becomes the new secret, which works at once; the previous one stays valid for 7 days (`REPO_WEBHOOK_SECRET_PREVIOUS` until `REPO_WEBHOOK_SECRET_PREVIOUS_UNTIL`). Paste the new value into the GitHub webhook within that window; deliveries still signed with the old secret are flagged in the Webhook section. Only ever increase the number.
 4. **Export, if the folder is empty.** Open **Customize → Repo** and click **Export current console to repo**. That opens one pull request with every file; merge it. Until the folder has been exported, edits stay in the console.
 
 Admins can also link or change the repo, branch, folder and mode in **Customize → Repo** at runtime; that's stored in the config bucket. The token can only come from the `github_token` deploy input, so no secret is ever typed into the UI. The Repo card shows whether a token is configured and whether it can read and write the repo.

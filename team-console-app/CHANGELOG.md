@@ -4,6 +4,13 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Repo webhook: setup checklist, lasting status, Test delivery, rotation with overlap.**
+
+- Customize → Repo → Webhook is a checklist with copy buttons: Payload URL, content type `application/json`, events (Pushes and Pull requests), where to reveal the `repo_webhook_secret` output, and status.
+- The last delivery and its outcome (importing → imported / already up to date / failed with the reason, ignored, rejected) are stored in the config bucket, so they survive restarts and scale to zero; a push still gets `202` at once and is imported in the background.
+- **Test delivery** sends a ping signed with the current secret to the payload URL and, if the GitHub token can read webhooks, checks the GitHub webhook's settings and lists its last 5 deliveries.
+- New hidden input `rotate_repo_webhook_secret` (all flavors, default 0): increase it by 1 to rotate the secret; the previous secret keeps working for 7 days (`REPO_WEBHOOK_SECRET_PREVIOUS`, `REPO_WEBHOOK_SECRET_PREVIOUS_UNTIL`). Existing deployments keep their current secret on upgrade.
+
 **Architecture diagrams: module instances, real names, service icons.**
 
 - A module called with `for_each` or `count` keeps every instance as its own node (a VPC landing zone shows all 43 resources, not 34); dependencies stay inside their own module instance. For_each keys show only when they read as plain labels; others become #1, #2.

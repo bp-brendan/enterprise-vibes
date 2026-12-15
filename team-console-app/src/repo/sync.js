@@ -848,37 +848,73 @@ export function createRepoSync({
     return importNow({ actor: who, reason: 'connect', force: true });
   }
 
-  /** Check `X-Hub-Signature-256` with a constant-time compare. */
+  function signatureOk(secret, rawBody, given) {
+    const expected = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+    const a = Buffer.from(given);
+    const b = Buffer.from(expected);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
+  /** The previous secret while its overlap window lasts (REPO_WEBHOOK_SECRET_PREVIOUS until …_UNTIL). */
+  function previousSecret() {
+    const prev = config.repoWebhookSecretPrevious;
+    const until = Date.parse(config.repoWebhookSecretPreviousUntil || '');
+    if (!prev || !Number.isFinite(until) || now() >= until || prev === config.repoWebhookSecret) return null;
+    return { secret: prev, until: new Date(until).toISOString() };
+  }
+
+  /** Check `X-Hub-Signature-256` with a constant-time compare, against the secret and then the previous one. */
   function verifySignature(rawBody, header) {
     const secret = webhookSecret();
     if (!secret) return { ok: false, reason: 'not-configured' };
     const given = String(header || '');
     if (!given.startsWith('sha256=')) return { ok: false, reason: 'missing' };
-    const expected = `sha256=${crypto.createHmac('sha256', secret).update(rawBody).digest('hex')}`;
-    const a = Buffer.from(given);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { ok: false, reason: 'mismatch' };
-    return { ok: true };
+    if (signatureOk(secret, rawBody, given)) return { ok: true };
+    const prev = previousSecret();
+    if (prev && signatureOk(prev.secret, rawBody, given)) return { ok: true, previous: true };
+    return { ok: false, reason: 'mismatch' };
   }
 
-  // Last webhook delivery, for the Customize → Repo → Webhook section (in memory; resets on restart).
-  let lastDelivery = null;
-  function noteDelivery(event, outcome, detail = '') {
-    lastDelivery = { at: new Date().toISOString(), event: String(event || '').slice(0, 40), outcome, detail: String(detail || '').slice(0, 120) };
+  const SELF_TEST_PREFIX = 'teamspace-self-test-';
+
+  /** Records the last webhook delivery in the repo state (survives restarts and scale to zero). Never throws. */
+  function noteDelivery(event, outcome, detail = '', extra = {}) {
+    const deliveryId = String(extra.deliveryId || '').slice(0, 80);
+    if (deliveryId.startsWith(SELF_TEST_PREFIX)) return Promise.resolve();
+    const entry = {
+      at: new Date(now()).toISOString(),
+      event: String(event || '').slice(0, 40),
+      outcome,
+      detail: String(detail || '').slice(0, 160),
+      ...(deliveryId ? { deliveryId } : {}),
+      ...(extra.commit ? { commit: String(extra.commit).slice(0, 7) } : {}),
+      ...(extra.previousSecret ? { previousSecret: true } : {})
+    };
+    return track(
+      store.updateRepoState((s) => {
+        // A later outcome for the same delivery replaces "accepted"; an older delivery never overwrites a newer one.
+        const cur = s.webhook?.lastDelivery;
+        if (extra.finishes && cur && cur.deliveryId !== entry.deliveryId) return s;
+        return { ...s, webhook: { ...(s.webhook || {}), lastDelivery: entry } };
+      })
+    );
   }
 
-  async function handleWebhook(event, payload) {
+  async function handleWebhook(event, payload, meta = {}) {
+    const extra = { deliveryId: meta.deliveryId, previousSecret: meta.previousSecret };
     try {
-      const result = await handleWebhookInner(event, payload);
-      noteDelivery(event, result.ignored ? 'ignored' : 'accepted', result.ignored || '');
+      const result = await handleWebhookInner(event, payload, extra);
+      if (!result.importing) {
+        await noteDelivery(event, result.ignored ? 'ignored' : result.pong ? 'pong' : 'accepted', result.ignored || (result.closed ? `PR #${result.closed} closed` : ''), extra);
+      }
       return result;
     } catch (err) {
-      noteDelivery(event, 'failed', err?.message);
+      await noteDelivery(event, 'failed', err?.message, extra);
       throw err;
     }
   }
 
-  async function handleWebhookInner(event, payload) {
+  async function handleWebhookInner(event, payload, extra = {}) {
     const conn = await getConnection();
     if (event === 'ping') return { ok: true, pong: true };
     if (!conn) return { ok: true, ignored: 'no repo linked' };
@@ -887,7 +923,19 @@ export function createRepoSync({
     if (event === 'push') {
       if (payload?.ref !== `refs/heads/${conn.branch}`) return { ok: true, ignored: 'different branch' };
       const pusher = String(payload?.pusher?.name || payload?.sender?.login || 'GitHub').slice(0, 60);
-      track(importNow({ actor: `GitHub push by ${pusher}`, reason: 'webhook' }));
+      const pushed = /^[0-9a-f]{40}$/i.test(String(payload?.after || '')) ? String(payload.after) : '';
+      await noteDelivery(event, 'accepted', `importing, pushed by ${pusher}`, { ...extra, commit: pushed });
+      track(
+        importNow({ actor: `GitHub push by ${pusher}`, reason: 'webhook' }).then(
+          (r) => {
+            const sha = r?.commitSha || pushed;
+            if (r?.ok) return noteDelivery(event, r.unchanged ? 'unchanged' : 'imported', r.unchanged ? 'already up to date' : r.empty ? 'folder is empty' : '', { ...extra, commit: sha, finishes: true });
+            const why = r?.errors?.length ? `${r.errors.length} problem${r.errors.length === 1 ? '' : 's'} in the folder; nothing applied` : r?.error || (r?.connected === false ? 'no repo linked' : 'import failed');
+            return noteDelivery(event, 'failed', why, { ...extra, commit: sha, finishes: true });
+          },
+          (err) => noteDelivery(event, 'failed', err?.message || 'import failed', { ...extra, commit: pushed, finishes: true })
+        )
+      );
       return { ok: true, importing: true };
     }
     if (event === 'pull_request' && payload?.action === 'closed') {
@@ -898,13 +946,83 @@ export function createRepoSync({
     return { ok: true, ignored: event };
   }
 
+  /** What Customize → Repo → Webhook shows: setup values, rotation overlap and the last delivery (no secrets). */
+  function webhookInfo(baseUrl, st) {
+    const prev = previousSecret();
+    return {
+      url: `${baseUrl}/hooks/github`,
+      contentType: 'application/json',
+      events: ['push', 'pull_request'],
+      secretConfigured: Boolean(config.repoWebhookSecret),
+      secretOutput: 'repo_webhook_secret',
+      rotationInput: 'rotate_repo_webhook_secret',
+      previousSecretUntil: prev ? prev.until : null,
+      demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined,
+      lastDelivery: st.webhook?.lastDelivery || null
+    };
+  }
+
+  /**
+   * Test delivery: sends a ping signed with the current secret to this console's own /hooks/github, and,
+   * with a token that can read webhooks, lists the GitHub hook pointing here and its last few deliveries
+   * (GET /repos/{owner}/{repo}/hooks and /hooks/{id}/deliveries).
+   */
+  async function testWebhook({ baseUrl = '', selfFetch = globalThis.fetch } = {}) {
+    const url = `${baseUrl}/hooks/github`;
+    const out = { url, selfTest: null, github: null };
+    const secret = webhookSecret();
+    if (!secret) {
+      out.selfTest = { ok: false, detail: 'No webhook secret is configured (REPO_WEBHOOK_SECRET).' };
+    } else {
+      const body = JSON.stringify({ zen: 'Teamspace self-test', hook_id: 0 });
+      const sig = `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
+      try {
+        const res = await selfFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-GitHub-Event': 'ping', 'X-GitHub-Delivery': `${SELF_TEST_PREFIX}${crypto.randomUUID()}`, 'X-Hub-Signature-256': sig },
+          body,
+          signal: AbortSignal.timeout(15000)
+        });
+        out.selfTest = res.ok
+          ? { ok: true, status: res.status, detail: 'The payload URL answered and accepted a ping signed with the current secret.' }
+          : { ok: false, status: res.status, detail: res.status === 401 ? 'The payload URL rejected the signature.' : `The payload URL answered ${res.status}.` };
+      } catch {
+        out.selfTest = { ok: false, detail: `Teamspace could not reach its own payload URL (${url}).` };
+      }
+    }
+    const conn = await getConnection();
+    if (!conn) out.github = { ok: false, detail: 'No repo is linked.' };
+    else if (!token) out.github = { ok: false, detail: 'No GitHub token is configured, so Teamspace cannot read the webhook from GitHub. Check Recent Deliveries in the repo settings instead.' };
+    else {
+      try {
+        const gh = client(conn);
+        const hooks = await gh.listHooks();
+        const hook = hooks.find((h) => h.url.replace(/\/+$/, '') === url) || null;
+        if (!hook) {
+          out.github = { ok: false, hooks: hooks.length, detail: `No webhook in ${conn.repo} points at ${url}. Add one with the values above.` };
+        } else {
+          const deliveries = await gh.listHookDeliveries(hook.id, 5);
+          const problems = [];
+          if (!hook.active) problems.push('the webhook is inactive');
+          if (hook.contentType !== 'json') problems.push('content type should be application/json');
+          for (const e of ['push', 'pull_request']) if (!hook.events.includes(e) && !hook.events.includes('*')) problems.push(`the ${e === 'push' ? 'push' : 'pull request'} event is not selected`);
+          if (!hook.secretSet) problems.push('no secret is set on the webhook');
+          out.github = { ok: problems.length === 0, hook: { id: hook.id, active: hook.active, events: hook.events, contentType: hook.contentType, secretSet: hook.secretSet }, problems, deliveries };
+        }
+      } catch (err) {
+        out.github = { ok: false, detail: `${err.message || 'GitHub refused the request.'} Reading webhooks needs the token's Webhooks read permission (admin:repo_hook for a classic token).` };
+      }
+    }
+    return out;
+  }
+
   async function status({ admin = false, baseUrl = '' } = {}) {
     const conn = await getConnection();
     const st = await store.getRepoState();
     if (!conn) {
       const out = { connected: false, tokenConfigured: Boolean(token) };
       if (admin) {
-        out.webhook = { url: `${baseUrl}/hooks/github`, secretConfigured: Boolean(config.repoWebhookSecret), demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined, lastDelivery };
+        out.webhook = webhookInfo(baseUrl, st);
         out.deployDefaults = { repo: config.teamRepo, branch: config.teamRepoBranch, path: config.teamRepoPath, mode: config.repoSyncMode };
         out.audit = await store.getAuditLog(15);
       }
@@ -935,12 +1053,7 @@ export function createRepoSync({
       out.lastError = st.lastError || null;
       out.warnings = st.warnings || [];
       out.capability = await capability(conn);
-      out.webhook = {
-        url: `${baseUrl}/hooks/github`,
-        secretConfigured: Boolean(config.repoWebhookSecret),
-        demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined,
-        lastDelivery
-      };
+      out.webhook = webhookInfo(baseUrl, st);
       out.deployDefaults = { repo: config.teamRepo, branch: config.teamRepoBranch, path: config.teamRepoPath, mode: config.repoSyncMode };
       out.catalog = { prune: spec.prune, offerings: spec.offerings, lastSync: spec.lastSync };
       out.audit = await store.getAuditLog(15);
@@ -1129,6 +1242,7 @@ export function createRepoSync({
     verifySignature,
     handleWebhook,
     noteDelivery,
+    testWebhook,
     status,
     insights,
     repoArchitecture,

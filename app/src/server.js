@@ -1993,5 +1993,5 @@ export function createApp(overrides = {}, deps = {}) {
     });
   });
 
-  return { server, config, storage, auth, iamClient, watsonx, share, owner };
+  return { server, config, storage, auth, iamClient, watsonx, share, owner, deploy };
 }

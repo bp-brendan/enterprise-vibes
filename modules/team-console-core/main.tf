@@ -698,9 +698,34 @@ resource "random_password" "orchestrate_mcp_key" {
 }
 
 # Signs GitHub webhook deliveries for configuration as code (POST /hooks/github).
+# Rotation with overlap: two slots that take turns. rotate_repo_webhook_secret = n picks the current slot
+# (even n: repo_webhook_secret, odd n: repo_webhook_secret_alt); each increase regenerates only the slot that
+# becomes current, so the other slot still holds the secret that was current before and is passed as
+# REPO_WEBHOOK_SECRET_PREVIOUS for local.repo_webhook_overlap_days. The original slot has no keepers until
+# n >= 2, so existing deployments keep their secret on upgrade.
 resource "random_password" "repo_webhook_secret" {
   length  = 40
   special = false
+  keepers = var.rotate_repo_webhook_secret >= 2 ? { rotation = tostring(floor(var.rotate_repo_webhook_secret / 2)) } : null
+}
+
+resource "random_password" "repo_webhook_secret_alt" {
+  length  = 40
+  special = false
+  keepers = { rotation = tostring(floor((var.rotate_repo_webhook_secret + 1) / 2)) }
+}
+
+# When the secret was last rotated (re-created only when rotate_repo_webhook_secret changes).
+resource "time_static" "repo_webhook_rotated" {
+  triggers = { rotation = tostring(var.rotate_repo_webhook_secret) }
+}
+
+locals {
+  repo_webhook_overlap_days = 7
+  repo_webhook_rotated      = var.rotate_repo_webhook_secret > 0
+  repo_webhook_secret       = var.rotate_repo_webhook_secret % 2 == 1 ? random_password.repo_webhook_secret_alt.result : random_password.repo_webhook_secret.result
+  repo_webhook_secret_prev  = var.rotate_repo_webhook_secret % 2 == 1 ? random_password.repo_webhook_secret.result : random_password.repo_webhook_secret_alt.result
+  repo_webhook_prev_until   = timeadd(time_static.repo_webhook_rotated.rfc3339, "${local.repo_webhook_overlap_days * 24}h")
 }
 
 resource "ibm_code_engine_secret" "app_secrets" {
@@ -714,8 +739,9 @@ resource "ibm_code_engine_secret" "app_secrets" {
       BOOTSTRAP_TOKEN     = random_password.bootstrap_token.result
       SESSION_SECRET      = random_password.session_secret.result
       MCP_API_TOKEN       = random_password.mcp_api_token.result
-      REPO_WEBHOOK_SECRET = random_password.repo_webhook_secret.result
+      REPO_WEBHOOK_SECRET = local.repo_webhook_secret
     },
+    local.repo_webhook_rotated ? { REPO_WEBHOOK_SECRET_PREVIOUS = local.repo_webhook_secret_prev } : {},
     local.github_token_set ? { GITHUB_TOKEN = var.github_token } : {},
     local.llm_api_key_set && !local.llm_secret_set ? { LLM_API_KEY = var.llm_api_key } : {},
     local.orchestrate_register ? { ORCHESTRATE_MCP_KEY = local.orchestrate_mcp_key } : {}
@@ -985,6 +1011,20 @@ resource "ibm_code_engine_app" "console" {
     name      = "REPO_WEBHOOK_SECRET"
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "REPO_WEBHOOK_SECRET"
+  }
+  dynamic "run_env_variables" {
+    for_each = local.repo_webhook_rotated ? ["REPO_WEBHOOK_SECRET_PREVIOUS"] : []
+    content {
+      type      = "secret_key_reference"
+      name      = run_env_variables.value
+      reference = ibm_code_engine_secret.app_secrets.name
+      key       = run_env_variables.value
+    }
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "REPO_WEBHOOK_SECRET_PREVIOUS_UNTIL"
+    value = local.repo_webhook_rotated ? local.repo_webhook_prev_until : ""
   }
   dynamic "run_env_variables" {
     for_each = local.orchestrate_register ? ["ORCHESTRATE_MCP_KEY"] : []

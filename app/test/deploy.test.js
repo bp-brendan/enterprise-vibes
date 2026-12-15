@@ -456,13 +456,13 @@ function pushPayload(overrides = {}) {
   return JSON.stringify({ ref: 'refs/heads/main', after: SHA, deleted: false, repository: { full_name: 'octo/site' }, ...overrides });
 }
 
-function hook(srv, body, { event = 'push', secret, signature } = {}) {
+function hook(srv, body, { event = 'push', secret, signature, delivery = 'delivery-1' } = {}) {
   return fetch(`${srv.baseUrl}/api/hooks/github`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'X-GitHub-Event': event,
-      'X-GitHub-Delivery': 'delivery-1',
+      'X-GitHub-Delivery': delivery,
       ...(signature !== undefined ? { 'X-Hub-Signature-256': signature } : secret ? { 'X-Hub-Signature-256': sign(secret, body) } : {})
     },
     body
@@ -514,27 +514,56 @@ test('webhook: public-repo check, signature, ping, ignored events and branches, 
     assert.equal((await (await hook(srv, deleted, { secret })).json()).ignored, true);
     assert.equal(gh.calls.filter((u) => u.includes('codeload')).length, 0, 'nothing downloaded so far');
 
-    const res = await hook(srv, body, { secret });
-    assert.equal(res.status, 200, await res.clone().text());
+    const res = await hook(srv, body, { secret, delivery: 'd-push-1' });
+    assert.equal(res.status, 202, await res.clone().text());
     const out = await res.json();
-    assert.equal(out.summary, `Deployed from octo/site@${SHA.slice(0, 7)} (main)`);
-    assert.equal(out.files, 2);
+    assert.equal(out.accepted, true);
+    assert.equal(out.commit, SHA);
+    await srv.deploy.idle();
     const dl = gh.calls.filter((u) => u.includes('codeload'));
     assert.deepEqual(dl, [`https://codeload.github.com/octo/site/tar.gz/${SHA}`], 'pinned to the pushed sha, never the branch');
     const live = await fetch(`${srv.baseUrl}/site/app.css`, { headers: { Cookie: srv.cookie } });
     assert.equal(await live.text(), 'body{margin:0}');
     const versions = await (await owner(srv, '/api/site/versions')).json();
     assert.equal(versions.versions[0].source, 'repo-webhook');
+    assert.equal(versions.versions[0].summary, `Deployed from octo/site@${SHA.slice(0, 7)} (main)`);
     assert.equal(versions.versions[0].deploy.via, 'github-webhook');
     const status = await (await owner(srv, '/api/deploy/watch')).json();
     assert.equal(status.watch.lastDelivery.ok, true);
+    assert.equal(status.watch.lastDelivery.status, 'deployed');
+    assert.equal(status.watch.lastDelivery.files, 2);
     assert.equal(status.watch.lastDelivery.commit, SHA);
+    assert.equal(status.watch.lastDelivery.deliveryId, 'd-push-1');
 
-    // Rate limit: one webhook deploy a minute.
+    // Duplicates: a redelivery (same X-GitHub-Delivery) or the same commit again: 200, no download, no quota.
+    const usageBefore = (await (await owner(srv, '/api/deploy')).json()).usage.last24h;
+    c.advance(120000);
+    const redelivered = await hook(srv, body, { secret, delivery: 'd-push-1' });
+    assert.equal(redelivered.status, 200);
+    assert.equal((await redelivered.json()).reason, 'duplicate_delivery');
+    const samesha = await hook(srv, body, { secret, delivery: 'd-push-2' });
+    assert.equal(samesha.status, 200);
+    const sameJson = await samesha.json();
+    assert.equal(sameJson.duplicate, true);
+    assert.equal(sameJson.reason, 'already_deployed');
+    await srv.deploy.idle();
+    assert.equal(gh.calls.filter((u) => u.includes('codeload')).length, 1, 'duplicates never download');
+    assert.equal((await (await owner(srv, '/api/deploy')).json()).usage.last24h, usageBefore, 'duplicates use no quota');
+    const recent = JSON.parse(await fs.readFile(path.join(srv.dir, '_meta', 'repo-watch.json'), 'utf8')).recentDeliveries;
+    assert.deepEqual(recent, ['d-push-1', 'd-push-2'], 'delivery ids are persisted');
+
+    // Rate limit: one webhook deploy a minute. The reply is still 202; the failure is recorded.
+    const SHA2 = 'b'.repeat(40);
+    assert.equal((await hook(srv, pushPayload({ after: SHA2 }), { secret, delivery: 'd-push-3' })).status, 202);
+    await srv.deploy.idle();
     c.advance(5000);
-    const limited = await hook(srv, body, { secret });
-    assert.equal(limited.status, 429);
-    assert.ok(Number(limited.headers.get('retry-after')) > 0);
+    const limited = await hook(srv, pushPayload({ after: 'c'.repeat(40) }), { secret, delivery: 'd-push-4' });
+    assert.equal(limited.status, 202);
+    await srv.deploy.idle();
+    const limitedStatus = (await (await owner(srv, '/api/deploy/watch')).json()).watch.lastDelivery;
+    assert.equal(limitedStatus.status, 'failed');
+    assert.equal(limitedStatus.httpStatus, 429);
+    assert.match(limitedStatus.error, /one deploy a minute/);
 
     // Regenerating rotates the secret: the old one stops working.
     const regen = await (await owner(srv, '/api/deploy/watch/secret', { method: 'POST', body: {} })).json();
@@ -565,12 +594,13 @@ test('webhook: private repos are refused at setup; Carbon failures and bad tarba
   await withServer({}, { fetchImpl: gh.fetchImpl }, async (srv) => {
     const { watch } = await (await owner(srv, '/api/deploy/watch', { method: 'PUT', body: { repo: 'octo/site', branch: 'main' } })).json();
     const res = await hook(srv, pushPayload(), { secret: watch.secret });
-    assert.equal(res.status, 400);
-    const json = await res.json();
-    assert.equal(json.ok, false);
-    assert.match(json.errors[0].message, /Path traversal rejected/);
+    assert.equal(res.status, 202, 'accepted before the download');
+    await srv.deploy.idle();
     const status = await (await owner(srv, '/api/deploy/watch')).json();
     assert.equal(status.watch.lastDelivery.ok, false);
+    assert.equal(status.watch.lastDelivery.status, 'failed');
+    assert.equal(status.watch.lastDelivery.httpStatus, 400);
+    assert.match(status.watch.lastDelivery.error, /Path traversal rejected/);
   });
 
   const carbonBad = makeTarGz([{ name: `site-${SHA}/index.html`, data: '<!doctype html><html lang="en"><head><title>x</title></head><body><button>x</button></body></html>' }]);
@@ -578,10 +608,12 @@ test('webhook: private repos are refused at setup; Carbon failures and bad tarba
   await withServer({ designSystem: 'carbon', designEnforcement: 'enforce' }, { fetchImpl: gh2.fetchImpl }, async (srv) => {
     const { watch } = await (await owner(srv, '/api/deploy/watch', { method: 'PUT', body: { repo: 'octo/site', branch: 'main' } })).json();
     const res = await hook(srv, pushPayload(), { secret: watch.secret });
-    assert.equal(res.status, 422);
-    const json = await res.json();
-    assert.equal(json.code, 'carbon_check_failed');
-    assert.ok(json.errors.length > 0 && json.errors.every((e) => e.rule && e.message));
+    assert.equal(res.status, 202);
+    await srv.deploy.idle();
+    const last = (await (await owner(srv, '/api/deploy/watch')).json()).watch.lastDelivery;
+    assert.equal(last.status, 'failed');
+    assert.equal(last.httpStatus, 422);
+    assert.equal(last.code, 'carbon_check_failed');
   });
 });
 

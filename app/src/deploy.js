@@ -9,6 +9,8 @@ import { MAX_UNCOMPRESSED_BYTES, MAX_ZIP_FILES } from './zip.js';
 export const DEPLOY_KEY_PREFIX = 'ev_deploy_';
 export const MAX_ACTIVE_DEPLOY_KEYS = 5;
 export const DEPLOY_KEY_TTL_DAYS = [30, 90, 180, 365];
+export const RECENT_DELIVERIES = 50; // X-GitHub-Delivery ids remembered for dedupe
+const STALE_ACCEPTED_MS = 10 * 60 * 1000; // an 'accepted' deploy older than this is treated as lost
 export const DEPLOY_MIN_INTERVAL_MS = 60 * 1000; // one deploy a minute per key (or for the webhook)
 export const DEPLOY_DAILY_LIMIT = 30; // per deployment, rolling 24 hours
 export const MAX_TARBALL_BYTES = 15 * 1024 * 1024; // compressed GitHub tarball
@@ -307,7 +309,9 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
         secretSetAt: sameRepo ? current.secretSetAt : iso,
         createdAt: sameRepo ? current.createdAt : iso,
         updatedAt: iso,
-        lastDelivery: sameRepo ? current.lastDelivery || null : null
+        lastDelivery: sameRepo ? current.lastDelivery || null : null,
+        ...(sameRepo && current.lastDeployedCommit ? { lastDeployedCommit: current.lastDeployedCommit } : {}),
+        ...(sameRepo && Array.isArray(current.recentDeliveries) ? { recentDeliveries: current.recentDeliveries } : {})
       };
     });
     return { watch: publicWatch(saved, { includeSecret: created }), secretShown: created };
@@ -335,9 +339,10 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
     return given.length === expected.length && crypto.timingSafeEqual(given, expected);
   }
 
-  async function recordDelivery(result) {
+  /** Merges `result` into lastDelivery (and optional extra watch fields). Never throws. */
+  async function recordDelivery(result, extra = () => ({})) {
     try {
-      await storage.updateRepoWatch((current) => (current ? { ...current, lastDelivery: { at: new Date(now()).toISOString(), ...result } } : undefined));
+      await storage.updateRepoWatch((current) => (current ? { ...current, ...extra(current), lastDelivery: { at: new Date(now()).toISOString(), ...result } } : undefined));
     } catch (err) {
       logError('Recording the webhook result failed', err);
     }
@@ -397,9 +402,35 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
     return Buffer.concat(chunks);
   }
 
+  // Background deploys started by the webhook (tests and shutdown can await them).
+  const pendingDeploys = new Set();
+  async function idle() {
+    while (pendingDeploys.size) await Promise.allSettled([...pendingDeploys]);
+  }
+
+  /** Reserves a slot, downloads the pinned commit, publishes it and records deployed/failed. Never throws. */
+  async function runWebhookDeploy(watch, sha, deliveryId) {
+    const info = { repo: watch.repo, commit: sha, ref: watch.branch };
+    try {
+      await reserveDeploy('webhook');
+      const gz = await fetchTarball(watch.repo, sha);
+      const { files, skipped } = extractTarGz(gz, { subfolder: watch.subfolder || '', maxUnpackedBytes: MAX_UNCOMPRESSED_BYTES, maxFiles: MAX_ZIP_FILES });
+      const manifest = await deployFiles(files, info, 'github-webhook');
+      await recordDelivery(
+        { ok: true, status: 'deployed', commit: sha, versionId: manifest.versionId, files: manifest.files.length, skipped: skipped.length, deliveryId },
+        () => ({ lastDeployedCommit: sha })
+      );
+    } catch (err) {
+      const { status, body } = deployErrorBody(err);
+      if (body.code === 'server_error') logError('Webhook deploy failed', err);
+      await recordDelivery({ ok: false, status: 'failed', commit: sha, httpStatus: status, code: body.code || null, error: String(body.error || 'Deploy failed').slice(0, 300), deliveryId });
+    }
+  }
+
   /**
-   * Handles one GitHub delivery. Returns { status, body } and never throws for client-visible outcomes.
-   * rawBody is the exact bytes GitHub signed.
+   * Handles one GitHub delivery. Signature and payload checks run before replying; a push to the watched
+   * branch is answered 202 at once and deployed in the background (GitHub gives up after 10 seconds).
+   * Returns { status, body } and never throws for client-visible outcomes. rawBody is the exact bytes GitHub signed.
    */
   async function handleGithubHook({ rawBody, event, signature, contentType, deliveryId }) {
     const watch = await storage.getRepoWatch();
@@ -426,21 +457,34 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
     const sha = String(payload?.after || '').toLowerCase();
     if (payload?.deleted === true || !SHA40_RE.test(sha) || /^0+$/.test(sha)) return ignore('Branch deleted or no commit to deploy.');
 
-    const info = { repo: watch.repo, commit: sha, ref: watch.branch };
-    try {
-      await reserveDeploy('webhook');
-      const gz = await fetchTarball(watch.repo, sha);
-      const { files, skipped } = extractTarGz(gz, { subfolder: watch.subfolder || '', maxUnpackedBytes: MAX_UNCOMPRESSED_BYTES, maxFiles: MAX_ZIP_FILES });
-      const manifest = await deployFiles(files, info, 'github-webhook');
-      await recordDelivery({ ok: true, commit: sha, versionId: manifest.versionId, files: manifest.files.length, deliveryId: cleanText(deliveryId, 80) || null });
-      return { status: 200, body: { ok: true, versionId: manifest.versionId, summary: manifest.summary, files: manifest.files.length, skipped, manifest } };
-    } catch (err) {
-      const { status, body } = deployErrorBody(err);
-      if (body.code === 'server_error') logError('Webhook deploy failed', err);
-      await recordDelivery({ ok: false, commit: sha, status, error: body.error.slice(0, 300), deliveryId: cleanText(deliveryId, 80) || null });
-      const headers = body.retryAfterSec ? { 'Retry-After': String(body.retryAfterSec) } : {};
-      return { status, body, headers };
-    }
+    // Duplicates (GitHub redelivery, or the same commit pushed again) are answered 200 without using quota.
+    const delivery = cleanText(deliveryId, 80) || null;
+    let duplicate = null;
+    const accepted = await storage.updateRepoWatch((current) => {
+      if (!current || current.repo !== watch.repo) return undefined;
+      const recent = Array.isArray(current.recentDeliveries) ? current.recentDeliveries : [];
+      if (delivery && recent.includes(delivery)) {
+        duplicate = { reason: 'duplicate_delivery', message: `Delivery ${delivery} was already received.` };
+        return undefined;
+      }
+      const last = current.lastDelivery;
+      const inFlight = last && last.status === 'accepted' && last.commit === sha && now() - Date.parse(last.at) < STALE_ACCEPTED_MS;
+      if (current.lastDeployedCommit === sha || inFlight) {
+        duplicate = { reason: 'already_deployed', message: `${sha.slice(0, 7)} is already ${inFlight ? 'being deployed' : 'deployed'}.` };
+        return { ...current, recentDeliveries: delivery ? [...recent, delivery].slice(-RECENT_DELIVERIES) : recent };
+      }
+      return {
+        ...current,
+        recentDeliveries: delivery ? [...recent, delivery].slice(-RECENT_DELIVERIES) : recent,
+        lastDelivery: { at: new Date(now()).toISOString(), ok: null, status: 'accepted', commit: sha, deliveryId: delivery }
+      };
+    });
+    if (duplicate) return { status: 200, body: { ok: true, duplicate: true, reason: duplicate.reason, message: duplicate.message, commit: sha } };
+    if (!accepted) return { status: 404, body: { ok: false, code: 'not_configured', error: 'No repo is being watched by this studio.', errors: [{ message: 'No repo is being watched by this studio.' }] } };
+
+    const job = runWebhookDeploy(watch, sha, delivery).finally(() => pendingDeploys.delete(job));
+    pendingDeploys.add(job);
+    return { status: 202, body: { ok: true, accepted: true, commit: sha, message: `Accepted ${sha.slice(0, 7)}; deploying in the background. The studio's Code panel shows the result.` } };
   }
 
   return {
@@ -457,6 +501,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
     regenerateSecret,
     removeWatch,
     handleGithubHook,
-    signatureMatches
+    signatureMatches,
+    idle
   };
 }
