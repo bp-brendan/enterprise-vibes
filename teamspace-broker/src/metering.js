@@ -2,7 +2,7 @@
 // month in which it spent any time on Standard, queued in D1 and sent to IBM's Usage Metering API in batches of at
 // most 100. IBM prorates the month the instance was created in and charges later months in full; we never prorate.
 // https://cloud.ibm.com/docs/sell?topic=sell-service-metering-integration#meter-integration-type-monthlyproration
-import { SUBMIT_WINDOW_MS, PROVISION_GRACE_MS } from './config.js';
+import { SUBMIT_WINDOW_MS, PROVISION_GRACE_MS, TURN_GRACE_MS } from './config.js';
 import { submitUsage, iamToken, IbmError } from './ibm.js';
 import { startRun, finishRun, checkMeteringStreak, raiseAlert } from './monitor.js';
 import { BudgetExceeded } from './util.js';
@@ -24,7 +24,11 @@ const monthStart = (ms, offset = 0) => Date.UTC(new Date(ms).getUTCFullYear(), n
 // the 1st at 00:00 UTC. It is therefore always inside the instance's life (IBM answers 400 otherwise) and is the first
 // day IBM bills. Deleting, disabling or leaving Standard later in the month changes nothing, and coming back in the
 // same month adds nothing: UNIQUE (instance_id, month). Time spent deleted, disabled or on Free has no plan period,
-// so a month made only of that is never billed. Nor is an instance deleted within PROVISION_GRACE_MS of its creation.
+// so a month made only of that is never billed. Two short stays are not billed either:
+// - Standard time that ended within PROVISION_GRACE_MS of the instance's creation, however it ended: deleted, disabled
+//   first and deleted later, or moved to Free.
+// - the new month, for a stretch that began last month and lasted under TURN_GRACE_MS. While such a stretch is still
+//   running and younger than that, the new month waits for a later run.
 export async function enqueue(ctx) {
   const db = ctx.env.DB;
   const now = ctx.now();
@@ -37,10 +41,12 @@ export async function enqueue(ctx) {
        SELECT p.instance_id, ?, COALESCE(i.resource_instance_crn, i.id), p.plan_id, i.region, ?, MIN(MAX(p.start_ms, ?))
        FROM plan_periods p JOIN instances i ON i.id = p.instance_id
        WHERE p.plan = 'standard' AND p.start_ms < ? AND (p.end_ms IS NULL OR p.end_ms > MAX(p.start_ms, ?))
-       AND i.created_at <= ? AND (i.deleted_at IS NULL OR i.deleted_at - i.created_at >= ?)
+       AND i.created_at <= ? AND (p.end_ms IS NULL OR p.end_ms - i.created_at >= ?)
+       AND (p.start_ms >= ? OR COALESCE(p.end_ms, ?) - p.start_ms >= ?)
        AND NOT EXISTS (SELECT 1 FROM usage_queue q WHERE q.instance_id = p.instance_id AND q.month = ?)
        GROUP BY p.instance_id`
-    ).bind(new Date(from).toISOString().slice(0, 7), ctx.cfg.measure, from, to, from, now - PROVISION_GRACE_MS, PROVISION_GRACE_MS, new Date(from).toISOString().slice(0, 7));
+    ).bind(new Date(from).toISOString().slice(0, 7), ctx.cfg.measure, from, to, from, now - PROVISION_GRACE_MS, PROVISION_GRACE_MS,
+      from, now, TURN_GRACE_MS, new Date(from).toISOString().slice(0, 7));
   }));
   return results.reduce((n, r) => n + r.meta.changes, 0);
 }
@@ -87,7 +93,11 @@ async function sendSplit(ctx, rows, outcomes, tally) {
     const code = err instanceof IbmError ? err.message : 'no answer from IBM';
     if (err.refused) {
       tally.refusals++;
-      if (rows.length === 1) outcomes.set(rows[0].id, { ok: false, rejected: 2, error: err.message, code });
+      if (rows.length === 1) {
+        // Behind the good ones for now; sent alone from the next run only if this run shows IBM is accepting others.
+        outcomes.set(rows[0].id, { ok: false, rejected: rows[0].rejected === 2 ? 2 : 1, error: err.message, code });
+        tally.lone.push(rows[0].id);
+      }
       if (tally.refusals > MAX_REFUSALS && !tally.accepted) {
         tally.requestFailed = err.message;
         return false;
@@ -104,7 +114,7 @@ async function sendSplit(ctx, rows, outcomes, tally) {
 
 export async function submitDue(ctx) {
   const db = ctx.env.DB;
-  const tally = { sent: 0, failed: 0, expired: 0, requestFailed: null, refusals: 0, accepted: false };
+  const tally = { sent: 0, failed: 0, expired: 0, requestFailed: null, refusals: 0, accepted: false, lone: [] };
   for (let b = 0, more = true; more && b < ctx.cfg.maxBatchesPerRun; b++) {
     // Closest to IBM's deadline first, but records IBM refused go last so they can't hold up good ones. Those that
     // break a whole request are sent alone, least tried first.
@@ -131,6 +141,11 @@ export async function submitDue(ctx) {
         .bind(o.expired ? 'expired' : 'pending', Number(o.rejected) || 0, now + RETRY_MS, String(o.error || 'rejected').slice(0, 300), o.code || null, r.id);
     });
     if (stmts.length) await db.batch(stmts);
+  }
+  // Only a run in which IBM accepted something proves these records are at fault. In an outage that answers 400 or 404
+  // to everything, sending good records one by one afterwards could take them past IBM's two days.
+  if (tally.accepted && tally.lone.length) {
+    await db.batch(tally.lone.map((id) => db.prepare("UPDATE usage_queue SET rejected = 2 WHERE id = ? AND status = 'pending'").bind(id)));
   }
   return tally;
 }

@@ -298,6 +298,33 @@ test('an outage or a spent budget in the middle of a split keeps what IBM alread
   assert.equal(small.DB.q("SELECT COUNT(*) n FROM usage_queue WHERE status = 'sent'")[0].n, 99);
 });
 
+test('a 40-hour outage that answers 400 or 404 to everything loses nothing and nothing is accepted twice', async () => {
+  for (const status of [400, 404]) {
+    const e = mkEnv();
+    for (let i = 0; i < 300; i++) await prov(e, `s${i}`, 'plan-std', T0);
+    for (let h = 1; h <= 40; h++) await run(e, T0 + h * H, poison(/./, status));
+    assert.equal(e.DB.q('SELECT COUNT(*) n FROM usage_queue WHERE rejected = 2')[0].n, 0, 'nobody is singled out');
+    const accepted = [];
+    for (let h = 41; h <= 49; h++) {
+      const f = ok();
+      await run(e, T0 + h * H, f);
+      accepted.push(...sentIn(f).map((r) => r.resource_instance_id));
+    }
+    assert.equal(accepted.length, 300);
+    assert.equal(new Set(accepted).size, 300);
+    assert.deepEqual(e.DB.q('SELECT status, COUNT(*) n FROM usage_queue GROUP BY status'), [{ status: 'sent', n: 300 }]);
+  }
+});
+
+test('many bad records ahead of the good ones still make way for them', async () => {
+  const e = mkEnv();
+  const bad = /:s(\d|1\d):/; // s0 to s19, the oldest
+  for (let i = 0; i < 100; i++) await prov(e, `s${i}`, 'plan-std', T0 + i);
+  let sent = 0;
+  for (let h = 1; h <= 40; h++) sent += (await run(e, T0 + h * H, poison(bad))).sent;
+  assert.equal(sent, 80);
+});
+
 test('a provision the platform gave up on and deleted within the grace period is never reported', async () => {
   const e = mkEnv();
   const t = T0 + H - 60_000; // created a minute before a run
@@ -318,6 +345,47 @@ test('a provision the platform gave up on and deleted within the grace period is
   await del(e, 'long', FEB + H + 5 * M);
   await run(e, FEB + 2 * H);
   assert.deepEqual([billed(e, 'short').length, billed(e, 'long').length], [0, 1]);
+});
+
+test('the grace period also covers a disable that becomes a delete later, and a quick move to Free', async () => {
+  const e = mkEnv();
+  for (const id of ['reclaimed', 'restored', 'tofree']) await prov(e, id, 'plan-std', T0);
+  for (const id of ['reclaimed', 'restored']) await enable(e, id, false, T0 + 2 * M);
+  await patch(e, 'tofree', 'plan-free', T0 + 4 * M);
+  await run(e, T0 + H);
+  await run(e, T0 + 2 * D);
+  await enable(e, 'restored', true, T0 + 3 * D); // it was wanted after all: billed from here
+  await del(e, 'reclaimed', T0 + 7 * D);
+  await run(e, T0 + 8 * D);
+  await run(e, FEB + 5 * M);
+  assert.deepEqual(billed(e, 'reclaimed'), []);
+  assert.deepEqual(billed(e, 'tofree'), []);
+  assert.deepEqual(billed(e, 'restored'), ['2027-01-07T00:00', '2027-02-01T00:00']);
+});
+
+test('a short stay across the turn of the month pays for one month, not two', async () => {
+  const e = mkEnv();
+  const start = FEB - 2 * M;
+  for (const id of ['brief', 'under', 'hour', 'stays', 'back']) await prov(e, id, 'plan-std', start);
+  await prov(e, 'old', 'plan-std', T0);
+  await run(e, FEB - M); // only "old" is due yet
+  await del(e, 'brief', FEB + 4 * M); // 23:58 to 00:04
+  await enable(e, 'back', false, FEB + 4 * M);
+  await del(e, 'old', FEB + 4 * M); // here for weeks: February is charged
+  await run(e, FEB + 5 * M); // "under" and "hour" still exist, and must not be charged for February yet
+  await enable(e, 'back', true, FEB + 10 * M); // a new stretch that starts in February is February's
+  await del(e, 'under', start + H - 1);
+  await del(e, 'hour', start + H);
+  await run(e, FEB + H + 5 * M);
+  await run(e, FEB + 2 * H + 5 * M);
+  const jan = '2027-01-31T23:58';
+  const feb = '2027-02-01T00:00';
+  assert.deepEqual(billed(e, 'brief'), [jan]);
+  assert.deepEqual(billed(e, 'under'), [jan]);
+  assert.deepEqual(billed(e, 'hour'), [jan, feb]);
+  assert.deepEqual(billed(e, 'stays'), [jan, feb]);
+  assert.deepEqual(billed(e, 'back'), [jan, '2027-02-01T00:10']);
+  assert.deepEqual(billed(e, 'old'), ['2027-01-04T00:00', feb]);
 });
 
 test('submit-test-usage.mjs dry run builds the same record', () => {

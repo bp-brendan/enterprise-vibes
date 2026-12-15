@@ -45,7 +45,7 @@ it. GitHub emails repo watchers about new issues.
 - Nothing hangs: outbound calls time out (10 s, 5 s on request paths), and any D1 or IBM failure answers `503` with
   `Retry-After: 30` straight away. IBM retries failed broker calls; after a failed provision a platform sends a
   DELETE (orphan mitigation). After a `5xx` nothing was written, so that DELETE is `410`. After a timeout the instance
-  may exist, so it is `200` and removes it; deleted within 5 minutes of its creation, it is never billed.
+  may exist, so it is `200` and removes it; deleted (or disabled) within 5 minutes of its creation, it is never billed.
 - Cron runs are idempotent too: every run queues whatever this month and the last one still owe, and an instance can
   only be queued once a month. Usage survives an outage of under two days; after that IBM refuses it.
 - Data recovery: D1 Time Travel restores the database to any minute in the retention window of the free plan
@@ -70,7 +70,8 @@ references it, so Terraform deletes it in its first wave even if another resourc
    reclamation this is the only call and billing stops here.
 
 The month of deletion stays as reported (no refund, no closing record) and nothing more is ever queued for the instance.
-IBM charges a full month for an instance that still exists at 00:00 UTC on the 1st.
+An instance that still exists at 00:00 UTC on the 1st is charged for the full month, unless its Standard time began less
+than an hour before it ended.
 A duplicate or late DELETE is `410` and changes nothing.
 
 **If the broker was down when IBM deleted.** IBM keeps retrying and billing stops when the broker accepts the call. It only

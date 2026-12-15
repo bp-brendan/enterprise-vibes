@@ -58,7 +58,8 @@ never phones home.
   repeated every 12 hours, and at 48 hours the record becomes `expired` (lost revenue, `metering_expired` alert) and is
   never sent again. `409` means IBM already has the record, so it counts as sent. When IBM refuses a
   whole request, the broker halves it until the record at fault stands alone; the rest go through in the same run and
-  that record is sent on its own from then on. Alerts carry only IBM's status and code; its message stays in D1
+  that record is sent on its own from then on (only if IBM accepted something in that run: in an outage that refuses
+  everything, no record is singled out). Alerts carry only IBM's status and code; its message stays in D1
   (`last_error`), because it can name CRNs and accounts. Free instances submit nothing.
 - **Reconciliation** (cron `17 3 * * *`): reads IBM Resource Controller's instances of `SERVICE_ID` page by page and
   writes `drift` rows (`missing_in_ibm`, `missing_in_broker`, `plan_mismatch`). A pass that needs more pages than one
@@ -182,11 +183,12 @@ record never changes, so a resend is identical and IBM answers `409`.
 | --- | --- | --- |
 | Create on Standard | one record at the creation time | prorated from that day |
 | Still there on the 1st | one record at 00:00 UTC on the 1st | full month |
-| Delete within 5 minutes of creating | nothing, ever (see below) | nothing |
+| Delete, or disable and delete later, within 5 minutes of creating | nothing, ever (see below) | nothing |
+| On Standard for under an hour across the turn of the month | one record, for the old month only (see below) | prorated from that day |
 | Delete | nothing, and no record for later months | the month already reported stands |
 | Delete and recreate in one month | one record each: they are two instances | both, each prorated from its own day if new this month |
 | Free to Standard | one record at the time of the change | from that day, or the full month if the instance is from an earlier month (unconfirmed) |
-| Standard to Free | nothing more; no record from the next month | the month already reported stands |
+| Standard to Free | nothing more; no record from the next month. Within 5 minutes of creating: no record at all | the month already reported stands |
 | Standard, Free, Standard in one month | still one record | once |
 | Disable (suspension, reclamation) | nothing more; no record for a month disabled throughout | the month already reported stands |
 | Enable or restore, same month | nothing more | once |
@@ -196,7 +198,14 @@ record never changes, so a resend is identical and IBM answers `409`.
 **Five-minute grace.** If a platform gives up waiting for the broker's answer to a provision, it deletes the instance
 again ([OSB orphan mitigation](https://github.com/openservicebrokerapi/servicebroker/blob/v2.17/spec.md#orphan-mitigation)),
 and nobody should pay for it. IBM documents no timeout; the OSB spec says "typically 60 seconds". So an instance is
-reported only once it is 5 minutes old (`PROVISION_GRACE_MS`), and never if it was deleted before that.
+reported only once it is 5 minutes old (`PROVISION_GRACE_MS`), and never if its
+Standard time ended before that, whether by a delete, a disable (IBM's reclamation, with the delete days later) or a
+move to Free. Restored or moved back later, it is billed from then.
+
+**Turn of the month.** Created at 23:58 UTC on the last day and deleted at 00:04, an instance would cost a prorated day
+plus a full month. Standard time that began last month is therefore reported for the new month only once it has lasted an
+hour (`TURN_GRACE_MS`). This is our choice, not an IBM rule. The record still carries 00:00 on the 1st and goes out at
+most an hour or so later, well inside IBM's two days.
 
 ### Free plan
 

@@ -739,7 +739,8 @@ dashboard.
 **Stopping billing.** Undeploying Workplane (`terraform destroy`, or undeploying its configuration in IBM Cloud
 Projects, including a self-destruct undeploy) deletes the `workplane` service instance, and no later month is charged.
 The month you delete it in is still charged (a first month at its prorated price); nothing is refunded for the days left.
-To avoid another month, delete it before the 1st, 00:00 UTC. A Workplane deleted and created again in the same month is
+To avoid another month, delete it before the 1st, 00:00 UTC. (One created less than an hour before you delete it isn't
+charged for a second month.) A Workplane deleted and created again in the same month is
 two Workplanes, each with its own charge. Restoring one during IBM's reclamation period doesn't charge the same month
 twice, but months after the restore are charged. See the broker's [runbook](../teamspace-broker/RUNBOOK.md).
 
