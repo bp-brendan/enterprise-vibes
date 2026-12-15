@@ -14,6 +14,7 @@ import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
 import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, firstVisitNote, noticesFor, ownerLine, tilePill } from './projectTile.js';
 import { pulseOnlyNotices } from './projectNotices.js';
+import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
@@ -2528,6 +2529,7 @@ async function deployFromWorkplane(projectId, control) {
       closeProjectStatusPopover();
       state.projects = (state.projects || []).map((p) => (p.id === projectId ? { ...p, ...resp.project, owner: p.owner } : p));
       renderProjects();
+      if (resp.warning) showError(resp.warning);
     },
     onFailure: (err) => {
       deployErrors.set(projectId, err);
@@ -5600,12 +5602,26 @@ function openNewProjectDrawer(initialTab = 'team') {
         // Resource group: filled and locked to an allowed group (a picker when Admins allow several).
         const rgField = resourceGroupField(selectedOffering);
         if (rgField) form.appendChild(rgField.node);
+        // The owner's email (admin_email): the person starting it unless they choose someone else.
+        let ownerIn = null;
+        if (ownerEmailInput(selectedOffering)) {
+          const own = isEmail(state.me?.user?.email) ? state.me.user.email : '';
+          const locked = !canChangeOwner(selectedOffering);
+          if (!locked || own) {
+            ownerIn = el('input', { type: 'email', id: 'tc-owner-email', class: 'tc-input', value: own, readonly: locked ? true : undefined, autocomplete: 'email', 'aria-describedby': 'tc-owner-email-help' });
+            form.appendChild(el('div', {}, [
+              el('label', { class: 'tc-label', for: 'tc-owner-email', text: 'Owner email' }),
+              ownerIn,
+              el('p', { id: 'tc-owner-email-help', class: 'tc-muted-sm tc-cat-help', text: locked ? 'You own what this deploys. Set by your team catalog.' : 'Who signs in first as the owner of what this deploys. It’s you unless you change it; people with access to the project in IBM Cloud Projects can see it.' })
+            ]));
+          }
+        }
         // Template inputs: the catalog's values as a read-only summary, so most people change nothing and just Start.
         // Required inputs with no default are the only ones editable up front. Edit settings opens the rest (Restore
         // default per field); hidden inputs sit under Advanced, for Admins only.
         const varInputs = {};
         // Resource group inputs Workplane fills (resourceGroupLocked) get their own field below, never the lists.
-        const allVars = (selectedOffering.variables || []).filter((v) => v && v.key && !v.resourceGroupLocked);
+        const allVars = (selectedOffering.variables || []).filter((v) => v && v.key && !v.resourceGroupLocked && !(v.key === OWNER_EMAIL_KEY && ownerEmailInput(selectedOffering)));
         const mustFill = allVars.filter((v) => !v.hidden && catalogInputNeedsValue(v));
         const shownVars = allVars.filter((v) => !v.hidden && !catalogInputNeedsValue(v));
         const advancedVars = isAdmin() ? allVars.filter((v) => v.hidden) : [];
@@ -5747,6 +5763,7 @@ function openNewProjectDrawer(initialTab = 'team') {
               inputs[k] = value;
             }
           }
+          if (ownerIn && !ownerIn.readOnly) inputs[OWNER_EMAIL_KEY] = ownerIn.value.trim();
           const payload = {
             name: nameIn.value,
             region: regIn.value,
@@ -6021,6 +6038,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       const ownGroup = item.deployTarget === 'own-group';
       const group = item.allowedResourceGroups?.[0] || state.me?.resourceGroupName || 'your team’s resource group';
       const rows = [['Name', p.name], ['Flavor', cleanFlavorLabel(item.flavor) || 'Default'], ['Region', p.region], ['Resource group', ownGroup ? 'None it fills (Admins only)' : `${group}, set by your Admins`], ['Self-destruct timer', timer]];
+      // Who owns what it deploys: the person starting it (the server fills it in), changeable under Change settings.
+      if (ownerEmailInput(item) && isEmail(state.me?.user?.email)) rows.push(['Owner', state.me.user.email]);
       if (item.deployProfileNote) rows.push(['Network rule (CBR)', 'Off, set by Workplane']);
       // One line that says what happens: where it goes, under whose rules, and when it self-destructs.
       const summary = ownGroup

@@ -91,8 +91,19 @@ export function deployCopy(proj) {
  */
 export function firstVisitNote(proj) {
   if (proj?.canDeploy !== true) return '';
+  // Only once it's up: after a failed deploy, or while one runs, there's nothing to sign in to yet.
+  if ((proj.deployment && proj.deployment.stage !== 'deployed') || /fail|deploying|validating/i.test(String(proj.status || ''))) return '';
   const link = (proj.outputs || []).find((o) => /launch_?url$/i.test(String(o?.key || '')));
-  return link ? `First visit: choose Open in IBM Cloud console, open this project's configuration, then its Outputs, and reveal ${link.key}. Open that link yourself: it works once and signs you in as the owner. If the app asks for your email, it's setting up your own sign-in for later visits. Don't share the link.` : '';
+  // Enterprise Vibes Clubhouse with its owner set: the owner signs in as themselves and doesn't need the link.
+  if (proj.ownerSet && link?.key === 'studio_launch_url') {
+    const how = {
+      google: 'sign in at studio_url with Google, using the owner email set when the project was started.',
+      password: 'look in the owner’s inbox (and spam) for a link to set a password, then sign in at studio_url with it.',
+      both: 'sign in at studio_url with Google, using the owner email set when the project was started, or look in that inbox (and spam) for a link to set a password.'
+    };
+    return `Next: ${how[proj.ownerSignIn] || how.both} You don't need the one-time link.`;
+  }
+  return link ? `First visit: choose Open in IBM Cloud console, open this project's configuration, then its Outputs, and reveal ${link.key}. Open that link yourself, soon: it works once and signs you in as the owner. If the app asks for your email, it's setting up your own sign-in for later visits. Don't share the link.` : '';
 }
 
 /** The words after creating a draft (Configure & launch): it isn't deployed, and where to finish. */

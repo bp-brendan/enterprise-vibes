@@ -4,6 +4,8 @@ import { friendlyIbmError } from './platformLimits.js';
 
 /* ---------- Upstream (IBM Cloud) failures ---------- */
 
+const EMAIL_RE = /[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+\.[a-z]{2,}/gi;
+
 /**
  * Words from an IBM Cloud answer, on one line: a JSON body (or a message with JSON inside) gives its `message`, markup
  * and JSON never come through. '' when there are no words.
@@ -23,7 +25,8 @@ export function plainText(value, max = 200) {
     }
     text = inner || before;
   }
-  return text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  // IBM's words can repeat an input back, such as the owner's email: people's addresses never reach the team this way.
+  return text.replace(/<[^>]*>/g, ' ').replace(EMAIL_RE, '(email address)').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 /** What to do about an IBM Cloud answer, by its status. */

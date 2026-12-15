@@ -266,7 +266,9 @@ test('first visit: the owner and Admins are told how to sign in, without the lin
   const { firstVisitNote } = await import('../public/projectTile.js');
   const proj = { name: 'studio-dev', outputs: [{ key: 'studio_launch_url', value: '••••••••', sensitive: true }] };
   assert.equal(firstVisitNote(proj), '', 'a teammate sees nothing about it');
-  assert.match(firstVisitNote({ ...proj, canDeploy: true }), /reveal studio_launch_url\. Open that link yourself: it works once/);
+  assert.match(firstVisitNote({ ...proj, canDeploy: true }), /reveal studio_launch_url\. Open that link yourself, soon: it works once/);
+  assert.equal(firstVisitNote({ ...proj, canDeploy: true, status: 'deploy_failed' }), '');
+  assert.equal(firstVisitNote({ ...proj, canDeploy: true, deployment: { stage: 'failed' } }), '');
   assert.equal(firstVisitNote({ ...proj, canDeploy: true, outputs: [] }), '');
 });
 

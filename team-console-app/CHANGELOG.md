@@ -14,7 +14,8 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Why it failed** now comes from the Schematics job and the configuration's error, not an event ID.
 - **No leftovers:** if the template can't be added, Workplane checks that the new project is empty and removes it, so the same name works again.
 - **Outputs stay hidden unless they're known not to be secret:** IBM's flag decides, or the template's own when IBM doesn't say. One-time sign-in links, passwords, secrets, tokens and keys are never shown, to people, Ask or agents.
-- **First sign-in:** for a template with a one-time sign-in link, such as Enterprise Vibes Clubhouse, the project panel tells the person who started it how to use it, without showing the link.
+- **Whoever starts a project owns it.** For a template with an `admin_email` input, such as Enterprise Vibes Clubhouse, Workplane fills in the email of the person starting it (or the person an agent works for) unless someone set one. The confirm shows **Owner**, and **Change settings** changes it. The address stays out of outputs, agents, the repo and logs.
+- **First sign-in:** after the deploy, the project panel tells that person what happens next, such as the set-your-password email or Google, without showing anyone the one-time sign-in link.
 - **Outputs and needs-attention items** are read from each configuration; IBM's list doesn't include them. More than 50 projects are listed.
 - **Architecture diagrams** read Terraform state from the documented Schematics address, in the workspace's own region.
 - **Self-destruct timer:** a project whose configurations can't be read, or with an earlier version that may still hold resources (deployed, or a deploy or undeploy that failed partway), is never marked torn down.

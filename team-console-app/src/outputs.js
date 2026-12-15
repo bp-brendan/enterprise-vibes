@@ -17,9 +17,14 @@ export function needsDeclaration(output) {
 }
 const normal = (name) => String(name).replace(/[-\s.]+/g, '_');
 
-/** An output as Workplane shows it: { key, value, sensitive }. `declared` is the template's own flag, when known. */
-export function shownOutput(output, declared) {
-  const value = textOf(output.value);
+/**
+ * An output as Workplane shows it: { key, value, sensitive }. `declared` is the template's own flag, when known.
+ * `ownerEmail` (the configuration's admin_email) is personal: a template that repeats it has it taken out.
+ */
+export function shownOutput(output, declared, ownerEmail = '') {
+  const email = String(ownerEmail || '').trim();
+  const raw = textOf(output.value);
+  const value = email ? raw.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), "(the owner's email)") : raw;
   const cleared = output.sensitive === false ? declared !== true : output.sensitive === undefined || output.sensitive === null ? declared === false : false;
   const show = cleared && !NEVER_SHOW_NAME.test(normal(output.name)) && !NEVER_SHOW_VALUE.test(value);
   return { key: String(output.name), value: show ? value : HIDDEN_VALUE, sensitive: !show };

@@ -23,6 +23,7 @@ export function createFakeIbmCloud({
   versions = { 'cat-1.ver-1': { inputs: ['prefix', 'region', 'resource_group_name'] } },
   settleReads = 1,
   newProjectNotFound = 0,
+  patchDrops = '', // an input the PATCH loses, as a replace-not-merge surprise would
   trustConflicts = 0
 } = {}) {
   const projects = new Map();
@@ -156,6 +157,15 @@ export function createFakeIbmCloud({
       case 'GET ':
         settle(c);
         return reply(200, full(c));
+      case 'PATCH ': {
+        if (!body?.definition) return problem(400, 'bad_request', 'definition is required.');
+        const { inputs, ...rest } = body.definition;
+        // IBM doesn't say whether inputs merge or replace: take the stricter reading.
+        Object.assign(c.definition, rest, inputs ? { inputs: structuredClone(inputs) } : {});
+        if (patchDrops) delete c.definition.inputs[patchDrops];
+        c.state = 'draft';
+        return reply(200, full(c));
+      }
       case 'GET resources':
         return reply(200, { resources_count: 0, resources: [] });
       case 'POST validate':

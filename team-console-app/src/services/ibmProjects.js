@@ -3,6 +3,7 @@ import { keepUpstream, plainText, upstreamDetails, upstreamError } from '../upst
 import { asOutage } from '../outage.js';
 import { sanitizeState } from '../architecture.js';
 import { SCHEMATICS_REGIONS } from './ibmClient.js';
+import { isEmail, OWNER_EMAIL_KEY } from '../../public/ownerEmail.js';
 import { declaredSensitivity, needsDeclaration, shownOutput } from '../outputs.js';
 import { attentionText } from './projectEvents.js';
 import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
@@ -347,7 +348,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, expose: false, message: `Projects API GET ${path} failed (${res.status}): ${detail.slice(0, 200)}` });
+      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, expose: false, message: `Projects API GET ${path} failed (${res.status}): ${plainText(detail)}` });
     }
     return res.json();
   }
@@ -437,7 +438,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         const outputs = Array.isArray(full.outputs) ? full.outputs : [];
         // IBM left the sensitive flag off some outputs: ask what the template declares before showing them.
         const declared = outputs.some(needsDeclaration) ? await outputDeclarations(full.schematics?.workspace_crn) : {};
-        return { ...c, outputs, declared, needs_attention_state: full.needs_attention_state };
+        return { ...c, outputs, declared, inputs: full.definition?.inputs || {}, needs_attention_state: full.needs_attention_state };
       })
     );
   }
@@ -512,7 +513,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           if (Array.isArray(c?.outputs)) {
             for (const o of c.outputs) {
               if (o?.name) {
-                outputs.push({ ...shownOutput(o, c.declared?.[o.name]), configName: c.definition?.name || c.name || c.id });
+                outputs.push({ ...shownOutput(o, c.declared?.[o.name], c.inputs?.[OWNER_EMAIL_KEY]), configName: c.definition?.name || c.name || c.id });
               }
             }
           }
@@ -532,6 +533,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           statusTone: classified.statusTone,
           needsAttentionState: classified.needsAttentionState,
           consoleUrl: `https://cloud.ibm.com/projects/${encodeURIComponent(p.id)}`,
+          // Whether the template was given its owner (never who), and how they sign in, for the first-visit note.
+          ...(configs.some((c) => isEmail(c.inputs?.[OWNER_EMAIL_KEY])) ? { ownerSet: true, ownerSignIn: configs.map((c) => String(c.inputs?.owner_signin || '')).find((m) => ['google', 'password'].includes(m)) || 'both' } : {}),
           architectures: configs
             .filter((c) => c?.definition?.locator_id)
             .map((c) => ({ configName: c.definition?.name || c.name || c.id, locatorId: String(c.definition.locator_id) })),
@@ -638,6 +641,17 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   async function getConfigDetail(projectId, configId) {
     if (config.demoMode) return demoDetail(projectId);
     return apiGetFresh(configPath(projectId, configId));
+  }
+  /**
+   * Set one input on a configuration that hasn't run yet (PATCH …/configs/{id}). IBM calls the body a change delta but
+   * doesn't say whether `inputs` merges or replaces, so every current input is sent along, and the answer is checked:
+   * false when anything else changed.
+   */
+  async function setConfigInput(projectId, configId, inputs, key, value) {
+    const next = { ...inputs, [key]: value };
+    const saved = await apiSend('PATCH', configPath(projectId, configId), { definition: { inputs: next } });
+    const got = saved?.definition?.inputs || {};
+    return Object.keys(next).every((k) => JSON.stringify(got[k]) === JSON.stringify(next[k]));
   }
   /** POST …/configs/{id}/validate: Projects runs the Schematics plan and Code Risk Analyzer checks. */
   async function validateConfig(projectId, configId) {
@@ -1083,6 +1097,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     detachTags,
     undeployConfig,
     getConfigDetail,
+    setConfigInput,
     ensureDeployTrust,
     removeDeployTrust,
     validateConfig,

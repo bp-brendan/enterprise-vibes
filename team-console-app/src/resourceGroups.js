@@ -1,3 +1,4 @@
+import { OWNER_EMAIL_KEY } from '../public/ownerEmail.js';
 import { NETWORK_RULE_KEY } from './deployProfileInputs.js';
 import { httpError } from './errors.js';
 
@@ -155,13 +156,13 @@ function fillableGroups(item, allowed, ids) {
 /**
  * A template's real resource group inputs (read from Catalog Management) added to its known ones, replacing any of
  * the same key: so a template shown with placeholder inputs can be filled and locked like any other. The network rule
- * input comes along too (src/deployProfileInputs.js).
+ * input (src/deployProfileInputs.js) and the owner's email input (public/ownerEmail.js) come along too.
  */
 export function mergeResourceGroupVars(variables, real) {
   const list = Array.isArray(variables) ? variables : [];
   const realList = (Array.isArray(real) ? real : []).filter((v) => v && v.key);
   const { nameKeys, idKeys, useExistingKey } = resourceGroupInputs(realList);
-  const keys = new Set([...nameKeys, ...idKeys, ...(useExistingKey ? [useExistingKey] : []), NETWORK_RULE_KEY]);
+  const keys = new Set([...nameKeys, ...idKeys, ...(useExistingKey ? [useExistingKey] : []), NETWORK_RULE_KEY, OWNER_EMAIL_KEY]);
   const add = realList.filter((v) => keys.has(v.key));
   return [...list.filter((v) => !keys.has(v?.key)), ...add];
 }
