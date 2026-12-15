@@ -41,7 +41,7 @@
           "index": 1,
           "install_type": "fullstack",
           "working_directory": ".",
-          "terraform_version": "1.12.2",
+          "terraform_version": "1.14.9",
           "short_description": "A scale-to-zero Code Engine app with its own bucket and watsonx.ai Lite, behind a scoped trusted profile. $0 on free plans.",
           "iam_permissions": [
             {

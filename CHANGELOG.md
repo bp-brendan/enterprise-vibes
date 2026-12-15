@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **Terraform 1.14.** Every Clubhouse flavor, add-on and starter template now deploys with Terraform 1.14.9 instead of 1.12.2. IBM Cloud Schematics stops all jobs on Terraform 1.12, undeploy included, after 29 January 2027. **Existing deployments need a one-time workspace upgrade before then:** see [docs/support.md](docs/support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027). CI now fails on a missing, mixed or retired Terraform version in the catalog.
+
 ## v2.4.4
 
 - **Webhook deploys answer at once.** `POST /api/hooks/github` checks the signature and payload, replies `202` and deploys in the background, so GitHub no longer reports timeouts for large sites. The Code panel shows the outcome (deploying → deployed, or failed with the reason), stored in the bucket.

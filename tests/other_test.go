@@ -29,7 +29,7 @@ const (
 	testRegion            = "us-south"
 
 	// Keep in sync with "terraform_version" in ibm_catalog.json.
-	terraformVersion = "terraform_v1.12.2"
+	terraformVersion = "terraform_v1.14.9"
 	starterHTML      = "<style>body{font-family:sans-serif}</style><h1>Terratest Live Check</h1>"
 )
 

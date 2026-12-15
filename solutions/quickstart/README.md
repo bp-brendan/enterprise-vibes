@@ -124,6 +124,8 @@ Build-from-source was removed in v2.0.0 (the Code Engine build never ran and had
 
 ## Providers and lock file
 
+The catalog deploys with Terraform 1.14. Deployed earlier, with 1.12? [Upgrade the workspace](../../docs/support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027) before 29 January 2027.
+
 Providers are pinned exactly (`IBM-Cloud/ibm 2.11.0`, `hashicorp/random 3.9.1`, `hashicorp/http 3.6.3`, `Mastercard/restapi 2.0.1`). Commit `.terraform.lock.hcl` once generated: CI runs `terraform providers lock` for linux/darwin and uploads the result as the `terraform-lock-file` artifact.
 
 ## IBM Cloud Projects Management Plane (Day-2 Ops)
