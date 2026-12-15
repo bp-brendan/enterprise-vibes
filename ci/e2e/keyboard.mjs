@@ -114,6 +114,32 @@ async function keyboardFlows(browser, base) {
       await page.keyboard.press('Enter');
     }
   });
+  // Live architecture: tile ⋯ → View architecture by keyboard; arrows pan, + zooms, ] selects and inspects a resource.
+  await keyboardDrawer(page, 'architecture', '.tc-project-more .tc-overflow-btn', async () => {
+    const canvas = page.locator('#tc-drawer .tc-arch-canvas');
+    await canvas.waitFor({ state: 'visible' });
+    await canvas.focus();
+    const transform = () => page.locator('#tc-drawer .tc-arch-world').evaluate((n) => n.style.transform);
+    const t0 = await transform();
+    await page.keyboard.press('ArrowRight');
+    if ((await transform()) === t0) throw new Error('ArrowRight did not pan the diagram');
+    const z0 = await page.locator('#tc-drawer .tc-arch-zoom').textContent();
+    await page.keyboard.press('+');
+    if ((await page.locator('#tc-drawer .tc-arch-zoom').textContent()) === z0) throw new Error('+ did not zoom in');
+    await page.keyboard.press(']');
+    await page.waitForTimeout(150);
+    if ((await page.locator('#tc-drawer .tc-arch-inspect-title').textContent()) === 'Inspect') throw new Error('] did not select a resource');
+    await arrowTabs(page);
+    if (!(await page.locator('#tc-drawer .tc-arch-list-btn').first().isVisible())) throw new Error('the List view did not show');
+  }, {
+    returnTo: '.tc-project-more',
+    open: async () => {
+      await page.locator('.tc-project-more .tc-overflow-btn').first().focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.tc-project-more [role="menuitem"]').first().waitFor({ state: 'visible' });
+      await page.keyboard.press('Enter');
+    }
+  });
   checkErrors(errors, 'keyboard flows');
   await context.close();
 }

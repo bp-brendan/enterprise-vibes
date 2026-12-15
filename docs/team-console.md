@@ -173,6 +173,7 @@ Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app ti
 | `list_projects_and_exports` | List the team's projects with region, status, config count and key outputs (and `expiresAt` for projects on a self-destruct timer) |
 | `get_project_outputs` | Read every output of one project, by ID or name |
 | `get_project_resources` | See what one project deployed: each configuration's state, last deploy result and time, needs-attention items and resources (type, name, CRN, region, status) |
+| `get_project_architecture` | Get a project's live architecture: resources in function lanes, what depends on what, drift and incident flags, a Mermaid flowchart, a text alternative and the team's diagram style. Never includes attribute values. Off when an Admin turns off architecture diagrams for MCP |
 | `get_recent_activity` | Read recent team changes, newest first (`limit`, `since`): deploys, config edits, repo syncs, broadcasts, skill and notes changes; no emails |
 | `get_ibm_cloud_status` | Read IBM Cloud incidents, degradations and maintenance, with the ones that may affect your projects first (cached; `ageSeconds` says how old) |
 | `list_team_catalog` | List the team catalog offerings and curated IBM deployable architectures, each with `source` (`ibm`, `community` or `custom`) and `oneClick` (deploys with zero inputs) |
@@ -456,6 +457,22 @@ The timer lives only in IBM Cloud tags on the project, so there's no separate da
 - **Teardown** (`on`): an hourly Code Engine job from the same image (`APP_ROLE=teardown`, same trusted profile) finds projects whose `teamspace-expires-at` has passed, undeploys each configuration through IBM Cloud Projects (not a raw Schematics destroy), and tags the project `teamspace-torn-down:<time>` once nothing is deployed. The project itself is kept. A failed undeploy is tagged `teamspace-teardown-failed:<time>` and isn't retried until an Admin removes that tag. Projects without the expiry tag are never touched.
 - **What it adds to your account** (only when the mode isn't `off`): the job, its hourly cron subscription and Schematics Reader in the Teamspace resource group. Undeploying and tagging use the Editor role Teamspace already has on its projects. The provider has no cron subscription resource, so the deploy creates it with the IBM Cloud CLI when it can and otherwise prints the one command to run: `ibmcloud ce subscription cron create --name <prefix>-teardown-hourly --destination-type job --destination <prefix>-teardown --schedule '7 * * * *'`. Event Notifications aren't used.
 
+## Live architecture
+
+See what a project actually deployed, as a diagram that follows IBM Carbon and IBM Cloud technical diagram guidance. Open **View architecture** from a project tile's **⋯** menu, from the project's details panel, or from **Architecture** next to its Status pulse item. Members and Admins both see it.
+
+- **What it shows:** each resource in a lane named for what it does (Networking, Compute, Storage, AI, Integration, Other), with security and observability on a rail underneath. Product names (Code Engine, Object Storage) appear on the resources, never on the lanes. IAM policies, credentials and Terraform helpers collapse into one **Access and policies** group so the flow stays readable. Lines show what depends on what.
+- **Where it comes from:** the latest Terraform state of each configuration's Schematics workspace. Teamspace keeps only each resource's type, name, module, ID or CRN, region, dependencies and status. Attribute values, outputs and sensitive attributes are dropped as the state is read and never stored or shown. When the state can't be read, the diagram uses the IBM Cloud Projects resource list instead, without dependency lines, and says so.
+- **Up to date:** Teamspace checks again after each deploy and on **Refresh**. Unchanged state (the same serial) reuses the cached diagram.
+- **Find your way around:** drag or scroll to pan, pinch or Ctrl + scroll to zoom, or use **−**, **+**, **Fit** and **Reset**. A minimap shows where you are, and **Full screen** gives the diagram the whole window. With the diagram focused, arrow keys pan, + and − zoom, 0 fits, and ] and [ step through resources. Select a resource to see its type, region and status, any **Drift** or **Incident** badge, what it depends on and what uses it, and **Open in IBM Cloud ↗**.
+- **Status never relies on colour:** failed, drifted and incident-affected resources carry a word (Failed, Replace, Drift, Incident) as well as a colour.
+- **Accessible:** the **List** view shows the same diagram as headed lists with each resource's dependencies, plus the full text alternative.
+- **Downloads:** SVG, PNG (2×), Mermaid, JSON and the text alternative.
+- **Snapshots:** after each deploy Teamspace sees, it keeps an SVG and JSON snapshot in its own bucket (the last 10 per project). Admins download them from the viewer's **Admin** section, which also links each configuration's Schematics workspace.
+- **Link in project descriptions (Admins, off by default):** turn on **Link in project descriptions**, then **Add link to the IBM Cloud project description**. Teamspace adds or updates one line, `Live architecture: <link>`, through the IBM Cloud Projects API and keeps everything else in the description. Each change shows in Activity. The Platform Team can set or lock it with the fleet key `architecture.descriptionLink`.
+
+**Diagram style is a team skill.** The starter skill `carbon-diagram-style` holds the Carbon rules (left-to-right flow, function-named lanes, orthogonal connectors, 48 × 48 icon containers, IBM Plex, Carbon neutral layers, WCAG contrast, words as well as colours for status) and a small `diagram-style` block the viewer reads: lane order, the rail, lane names (`name.AI: AI and machine learning`), type overrides (`type.ibm_cr_*: Integration`) and colour tokens (`token.text: #161616`). Edit it like any team skill (or through a pull request when the repo governs skills). Teamspace refuses lane names that are product or brand names and colours that fail contrast, keeps the Carbon value, and tells Admins in the viewer. Turn the skill off and the built-in Carbon defaults apply. Agents get the same rules over MCP.
+
 ## Broadcast banners
 
 When something is on fire, Admins tell the whole team at once: Admin view → **Broadcast banner →**.
@@ -473,7 +490,8 @@ The console runs as its own identity (an IBM Cloud trusted profile), not as you.
 - **manage its two team access groups** (`Users` and `Admins`), adding and removing members;
 - **invite people into the account**, only when invites are on (the default);
 - **manage its own App ID instance**, for sign-in options and the sign-in page's look;
-- **see and create projects in its resource group**;
+- **see and create projects in its resource group**, and, when an Admin asks, add one `Live architecture:` line to a project's description;
+- **read Schematics workspace state in its resource group**, for live architecture diagrams and the self-destruct timer (it keeps only resource types, names and dependencies, never values);
 - **read and write its own config bucket** (settings, notes and skills);
 - **use watsonx.ai** for Ask;
 - **manage the team catalog** it created.
@@ -613,6 +631,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 | `statusPulse.repoAlerts` | Status pulse repo alerts | boolean | `true` | yes |
 | `broadcasts.enabled` | Broadcast banners | boolean | `true` | yes |
 | `activity.adminsOnly` | Activity: Admins only | boolean | `true` | yes |
+| `architecture.descriptionLink` | Live architecture: link in project descriptions | boolean | `true` | yes |
 | `assistant.model` | Ask model | string (model id) | deployment default | yes |
 | `mcp.enabled` | MCP server | boolean | `true` | yes |
 | `mcp.userTokens` | MCP: member self-service keys | boolean | `true` | yes |

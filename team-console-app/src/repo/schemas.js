@@ -242,6 +242,13 @@ export const CONSOLE_SCHEMA = {
         adminsOnly: { type: 'boolean' }
       }
     },
+    architecture: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        descriptionLink: { type: 'boolean' }
+      }
+    },
     governance: {
       type: 'object',
       additionalProperties: false,
@@ -288,6 +295,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status pulse repo alerts'],
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
     ['activity.adminsOnly', 'activityAdminsOnly', 'Activity: Admins only'],
+    ['architecture.descriptionLink', 'architectureDescriptionLink', 'Live architecture: link in project descriptions'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
     ['mcp.userTokens', 'mcpUserTokensEnabled', 'MCP: member self-service keys'],
