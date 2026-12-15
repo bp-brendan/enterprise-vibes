@@ -9,13 +9,15 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Creating the project:** Workplane sends its resource group's name, which is what the Projects API takes, instead of its ID, and no longer cuts names off at 40 characters. Its trusted profile gets the access IBM requires to create projects: **Viewer on the resource group itself** and **Schematics Editor and Manager** in that group (it was Reader). Without a known group name it stops and says so.
 - **Regions:** IBM Cloud Projects isn't in every region. For Tokyo and Sydney the project is kept in Dallas and the template still gets your region. Templates with no region input aren't sent one.
 - **Trusting the project:** IAM's `409` means too many updates at once. Workplane took it for "already trusted"; now it waits and tries again.
-- **Reading the template:** the Deploys access group gets **Editor on the team catalog**, so IBM Cloud Projects can read the draft versions Workplane imports.
+- **Reading the template:** the Deploys access group gets **Viewer on the team catalog**. Versions Workplane imports become pre-releases in your private catalog, because drafts are for catalog editors only. Nothing is shared outside your account, and a version that isn't ready says so.
 - **Deploy again** validates again after a failed validation or deploy, instead of reporting the old failure. A project created seconds ago that IBM Cloud can't find yet is waited for. A step that never starts is reported after five minutes, not four hours.
 - **Why it failed** now comes from the Schematics job and the configuration's error, not an event ID.
-- **No leftovers:** if the template can't be added, the empty project is removed, so the same name works again.
+- **No leftovers:** if the template can't be added, Workplane checks that the new project is empty and removes it, so the same name works again.
+- **Outputs stay hidden unless they're known not to be secret:** IBM's flag decides, or the template's own when IBM doesn't say. One-time sign-in links, passwords, secrets, tokens and keys are never shown, to people, Ask or agents.
+- **First sign-in:** for a template with a one-time sign-in link, such as Enterprise Vibes Clubhouse, the project panel tells the person who started it how to use it, without showing the link.
 - **Outputs and needs-attention items** are read from each configuration; IBM's list doesn't include them. More than 50 projects are listed.
 - **Architecture diagrams** read Terraform state from the documented Schematics address, in the workspace's own region.
-- **Self-destruct timer:** a project whose configurations can't be read, or with a version still deployed under an edited draft, is never marked torn down.
+- **Self-destruct timer:** a project whose configurations can't be read, or with an earlier version that may still hold resources (deployed, or a deploy or undeploy that failed partway), is never marked torn down.
 - **Two new checks** (outputs and plan warnings): `projects_authorizations_note` when IBM Cloud Projects isn't set up in the account yet, and `deploy_lite_note` when the account's free Lite instances are in a group deploys can't reach. [More](../docs/team-console.md#one-click-deploy-templates).
 
 **Errors you can read**
