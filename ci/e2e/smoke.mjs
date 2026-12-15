@@ -291,11 +291,11 @@ async function teamspace(browser) {
         await drawer(page, { ...common, name: 'manage-apps', open: '#tc-btn-apps-picker' });
         await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity' });
         await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
-        // Project details (the tile's quiet Details link): the live diagram preview sits at the top.
+        // Project details (the tile's quiet Details link): the action row, then the Architecture accordion with the preview.
         const previewCheck = async () => {
           await page.locator('#tc-drawer .tc-arch-preview-btn, #tc-drawer .tc-arch-preview .tc-empty').first().waitFor({ state: 'visible', timeout: 5000 });
-          const first = await page.locator('#tc-drawer-body > *').first().getAttribute('class').catch(() => '');
-          if (first && !/tc-arch-preview/.test(first)) throw new Error(`the diagram preview is not first in project details (${first})`);
+          const order = await page.evaluate(() => [...document.querySelectorAll('#tc-drawer-body > *')].slice(0, 2).map((n) => `${n.className} ${n.querySelector('.tc-arch-preview') ? 'has-preview' : ''}`));
+          if (!/tc-drawer-actions/.test(order[0] || '') || !/has-preview/.test(order[1] || '')) throw new Error(`project details should open with the action row, then the Architecture accordion (${order.join(' | ')})`);
         };
         await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link', check: previewCheck });
         // Live architecture viewer: from a project tile's diagram icon button (no overflow menu on tiles). Clicking a

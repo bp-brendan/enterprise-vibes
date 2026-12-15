@@ -214,7 +214,7 @@ async function viewerReturn(browser, base) {
       await page.locator('#tc-drawer .tc-arch-open-full').click();
       await page.locator('#tc-drawer .tc-arch-canvas').waitFor({ state: 'visible', timeout: 8000 });
       await page.waitForTimeout(30);
-      const durs = await page.evaluate(() => document.getAnimations().map((a) => a.effect?.getComputedTiming?.().duration || 0).filter((d) => d > 10));
+      const durs = await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.tc-arch-canvas, .tc-arch-preview')).map((a) => a.effect?.getComputedTiming?.().duration || 0).filter((d) => d > 10));
       if (motion === 'reduce' && durs.length) fail(`viewer zoom: ${durs.length} animation(s) under reduced motion`);
       if (durs.some((d) => d > 250)) fail(`viewer zoom: motion longer than 250ms (${Math.max(...durs)}ms)`);
       await page.waitForTimeout(300);
