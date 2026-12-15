@@ -1163,17 +1163,23 @@ resource "ibm_iam_trusted_profile_link" "teardown_ce" {
   }
 }
 
-# Read-only: Status Pulse lists the resource types in a project's Schematics state that may not delete cleanly.
+# Read-only Schematics state in the Teamspace resource group: live architecture diagrams (resource types, names and
+# dependencies; Teamspace keeps no attribute values) and the self-destruct timer's check for resources that may not
+# delete cleanly. Free (an IAM policy).
 resource "ibm_iam_trusted_profile_policy" "teardown_schematics" {
-  count       = local.teardown_enabled ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Self-destruct timer: read Schematics workspace state in the Teamspace resource group to flag resources that may not delete cleanly."
+  description = "Read Schematics workspace state in the Teamspace resource group: live architecture diagrams and the self-destruct timer's cleanup check."
   roles       = ["Reader"]
 
   resources {
     service           = "schematics"
     resource_group_id = local.resource_group_id
   }
+}
+
+moved {
+  from = ibm_iam_trusted_profile_policy.teardown_schematics[0]
+  to   = ibm_iam_trusted_profile_policy.teardown_schematics
 }
 
 # Hourly cron subscription for the job. The IBM provider has no Code Engine cron subscription resource (and the Code

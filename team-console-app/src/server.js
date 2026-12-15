@@ -27,6 +27,7 @@ import { createIamService } from './services/ibmIam.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
+import { createArchitectureService, DESCRIPTION_PREFIX, MAX_DESCRIPTION, withArchitectureLine } from './architecture.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { createAiProvider } from './services/aiProvider.js';
 import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
@@ -175,6 +176,7 @@ const CONFIG_FIELD_LABELS = {
   mcpEnabled: 'MCP server',
   mcpUserTokensEnabled: 'MCP member keys',
   activityAdminsOnly: 'Activity visibility',
+  architectureDescriptionLink: 'Live architecture description links',
   mcpOauthEnabled: 'MCP OAuth sign-in',
   mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
@@ -254,6 +256,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return { config: saved, loginUiSync };
   }
   const statusService = overrides.statusService || createStatusService(config, { projectsService, fetchImpl: ibmClient.wrap(globalThis.fetch) });
+  // Live architecture diagrams (src/architecture.js): Terraform state → sanitized graph, cached by state serial.
+  const architectureService = overrides.architectureService || createArchitectureService({ config, projectsService, store, statusService });
+  const architectureRefreshLimiter = createRateLimiter({ perMinute: 6, perHour: 60 });
   // URL previews for custom apps and shortcuts (src/urlPreview.js): Admin only, rate-limited, audited.
   const urlPreviewer = overrides.urlPreviewer || createUrlPreviewer();
   const previewLimiter = createRateLimiter({ perMinute: 10, perHour: 120 });
@@ -1004,6 +1009,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     projectsService,
     catalogService,
     statusService,
+    architectureService,
     config,
     docsBuilder,
     repoSync,
@@ -1097,9 +1103,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             .replace('src="app.js"', `src="app.js?v=${v}"`),
           'utf8'
         );
-      } else if (clean === 'app.js') {
+      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1952,6 +1958,46 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const extendMatch = pathname.match(/^\/api\/projects\/([^/]+)\/extend$/);
         if (extendMatch && method === 'POST') {
           return sendJson(res, 200, await extendTimer(decodeURIComponent(extendMatch[1]), session));
+        }
+
+        // Live architecture: members and Admins; Admins also get workspace links, state serials and snapshots.
+        const archMatch = pathname.match(/^\/api\/projects\/([^/]+)\/architecture$/);
+        if (archMatch && method === 'GET') {
+          const refresh = ['1', 'true'].includes(String(url.searchParams.get('refresh') || ''));
+          if (refresh && !architectureRefreshLimiter.take(session.email || 'someone')) throw httpError(429, 'Refreshed a lot just now. Wait a minute and try again.');
+          const arch = await architectureService.getArchitecture(decodeURIComponent(archMatch[1]), { admin: isAdmin, refresh });
+          if (isAdmin) {
+            const cfgNow = await store.getConfig();
+            arch.admin = { ...arch.admin, descriptionLink: { enabled: cfgNow.architectureDescriptionLink === true, link: `${auth.getBaseUrl(req)}/#architecture=${encodeURIComponent(arch.project.id)}` } };
+          }
+          return sendJson(res, 200, arch);
+        }
+        const archSnapMatch = pathname.match(/^\/api\/projects\/([^/]+)\/architecture\/snapshots\/([0-9TZ-]{10,40})\.(svg|json)$/);
+        if (archSnapMatch && method === 'GET') {
+          auth.requireAdmin(session);
+          const buf = await store.getArchitectureSnapshot(decodeURIComponent(archSnapMatch[1]), archSnapMatch[2], archSnapMatch[3]);
+          if (!buf) throw httpError(404, 'That snapshot is no longer kept (the last 10 deploys are).');
+          res.writeHead(200, { 'Content-Type': archSnapMatch[3] === 'svg' ? 'image/svg+xml' : 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="architecture-${archSnapMatch[2]}.${archSnapMatch[3]}"`, 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+          return res.end(buf);
+        }
+        // Write-back: one "Live architecture: <link>" line in the IBM Cloud project's description (Admin, setting on).
+        const archLinkMatch = pathname.match(/^\/api\/projects\/([^/]+)\/architecture\/description-link$/);
+        if (archLinkMatch && method === 'POST') {
+          requireFreshAdmin(session);
+          const cfgNow = await store.getConfig();
+          if (cfgNow.architectureDescriptionLink !== true) throw httpError(409, 'Turn on "Link in project descriptions" first (Live architecture settings).');
+          const { projects } = await safeListProjects(projectsService);
+          const proj = projects.find((p) => p.id === decodeURIComponent(archLinkMatch[1]));
+          if (!proj) throw httpError(404, 'Project not found.');
+          if (proj.sample) throw httpError(400, 'Sample projects are not in IBM Cloud, so there is no description to update.');
+          const link = `${auth.getBaseUrl(req)}/#architecture=${encodeURIComponent(proj.id)}`;
+          const result = await projectsService.updateProjectDescription(proj.id, (before) => {
+            const next = withArchitectureLine(before, link);
+            if (next.length > MAX_DESCRIPTION) throw httpError(400, `The project description would be over ${MAX_DESCRIPTION} characters. Shorten it in IBM Cloud Projects, then try again.`);
+            return next;
+          });
+          if (!result.unchanged) await recordEdit(session, `add the live architecture link to ${proj.name}'s IBM Cloud project description`);
+          return sendJson(res, 200, { ok: true, unchanged: Boolean(result.unchanged), line: `${DESCRIPTION_PREFIX} ${link}`, description: result.after });
         }
 
         const projOutputsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/outputs$/);
