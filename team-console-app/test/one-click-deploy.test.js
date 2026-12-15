@@ -14,22 +14,23 @@ test('decide: the documented Projects states map to the next step', () => {
   assert.equal(decide(rec(), { state: 'draft' }, at).action, 'validate');
   assert.equal(decide(rec({ validateSentAt: new Date(T0).toISOString() }), { state: 'draft' }, at).action, 'wait');
   assert.equal(decide(rec(), { state: 'validating' }, at).action, 'wait');
-  assert.deepEqual(decide(rec(), { state: 'validated', last_validated: { result: 'passed' } }, at), { action: 'approve', stage: 'approving' });
-  assert.equal(decide(rec({ approveSentAt: 'x' }), { state: 'validated' }, at).action, 'wait');
+  assert.deepEqual(decide(rec(), { state: 'validated', last_validated: { result: 'succeeded' } }, at), { action: 'approve', stage: 'approving' });
+  assert.equal(decide(rec({ approveSentAt: new Date(T0).toISOString() }), { state: 'validated' }, at).action, 'wait');
   assert.deepEqual(decide(rec(), { state: 'approved' }, at), { action: 'deploy', stage: 'deploying' });
-  assert.equal(decide(rec({ deploySentAt: 'x' }), { state: 'approved' }, at).action, 'wait');
+  assert.equal(decide(rec({ deploySentAt: new Date(T0).toISOString() }), { state: 'approved' }, at).action, 'wait');
   assert.equal(decide(rec(), { state: 'deploying' }, at).stage, 'deploying');
-  assert.deepEqual(decide(rec(), { state: 'deployed', last_deployed: { result: 'passed' } }, at), { action: 'done', stage: 'deployed' });
+  assert.deepEqual(decide(rec(), { state: 'deployed', last_deployed: { result: 'succeeded' } }, at), { action: 'done', stage: 'deployed' });
   assert.equal(decide(rec(), { state: 'some_new_state' }, at).action, 'wait', 'an unknown state keeps watching');
 });
 
 test('decide: failure paths give a reason and the job ID', () => {
   const at = T0 + 60_000;
-  const vf = decide(rec(), { state: 'validating_failed', last_validated: { result: 'failed', job: { id: 'job-1' } }, needs_attention_state: [{ message: 'CRA found 2 failed goals' }] }, at);
+  const sent = { validateSentAt: new Date(T0).toISOString() };
+  const vf = decide(rec(sent), { state: 'validating_failed', last_validated: { result: 'failed', job: { id: 'job-1' } }, needs_attention_state: [{ message: 'CRA found 2 failed goals' }] }, at);
   assert.deepEqual(vf, { action: 'fail', stage: 'failed', reason: 'CRA found 2 failed goals', jobId: 'job-1' });
-  assert.equal(decide(rec(), { state: 'validated', last_validated: { result: 'failed' } }, at).action, 'fail');
-  const df = decide(rec(), { state: 'deploying_failed', last_deployed: { result: 'failed', job: { id: 'job-2' } } }, at);
-  assert.equal(df.reason, 'Deploy failed.');
+  assert.equal(decide(rec(sent), { state: 'validated', last_validated: { result: 'failed' } }, at).action, 'fail');
+  const df = decide(rec({ ...sent, deploySentAt: sent.validateSentAt }), { state: 'deploying_failed', last_deployed: { result: 'failed', job: { id: 'job-2' } } }, at);
+  assert.equal(df.reason, 'Deploy failed. IBM Cloud Projects shows the log.');
   assert.equal(df.jobId, 'job-2');
   assert.match(decide(rec(), { state: 'draft', state_code: 'awaiting_input' }, at).reason, /needs inputs/);
   assert.match(decide(rec(), { state: 'superseded' }, at).reason, /changed in IBM Cloud Projects/);
@@ -128,7 +129,7 @@ test('pipeline: a refused validate fails at once with the transaction ID', async
   const h = harness(fakeProjects({ failOn: 'validate' }));
   const r = await h.pipeline.start({ projectId: 'p1', configId: 'c1', projectName: 'web-dev', consoleUrl: 'u', actor: {} });
   assert.equal(r.stage, 'failed');
-  assert.match(r.reason, /couldn't start validation \(403\)/);
+  assert.match(r.reason, /couldn't start validation\. IBM Cloud didn't allow Workplane to do this\. Ask an Admin/);
   assert.equal(r.transactionId, 'txn-403');
   assert.equal(r.failedStage, 'validating');
   assert.match(deployStageActivity(r), /failed: .*transaction ID txn-403/);
@@ -337,7 +338,7 @@ test('createProject: returns the config ID, adds the deploy trusted profile when
     if (url.endsWith('/configs')) return new Response(JSON.stringify({ id: 'cfg-1' }), { status: 201 });
     return new Response(JSON.stringify({ id: 'p1', crn: 'crn:p1', definition: { name: 'web-dev' } }), { status: 201 });
   };
-  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
+  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, resourceGroupName: 'team-rg', projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
   const created = await svc.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', versionLocator: 'cat.v1', inputs: {} });
   assert.equal(created.configId, 'cfg-1');
   assert.equal(created.statusLabel, 'Draft');
@@ -349,7 +350,7 @@ test('createProject: returns the config ID, adds the deploy trusted profile when
   const h = harness({ ...svc, getConfigDetail: async () => ({ state: 'draft' }) });
   const r = await h.pipeline.start({ projectId: 'p1', configId: 'cfg-1', projectName: 'web-dev', consoleUrl: 'u', actor: {} });
   assert.equal(r.stage, 'failed');
-  assert.match(r.reason, /^IBM Cloud Projects couldn't start validation \(400\)\. IBM Cloud said: The authorization method is not set\. One click deploy needs Workplane's deploy profile on this configuration/);
+  assert.match(r.reason, /^IBM Cloud Projects couldn't start validation\. IBM Cloud said: The authorization method is not set\. One click deploy needs Workplane's deploy profile on this configuration/);
   assert.doesNotMatch(r.reason, /API key/i, 'never suggests an API key');
   assert.equal(r.transactionId, 'txn-v');
 });
@@ -399,7 +400,7 @@ test('deploy trust: a refusal to add the project is logged and the configuration
   const origError = console.error;
   console.error = () => {};
   try {
-    const svc = createProjectsService({ projectsApiUrl: 'https://p', iamUrl: 'https://iam.test', demoMode: false, projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient, fetchImpl });
+    const svc = createProjectsService({ projectsApiUrl: 'https://p', iamUrl: 'https://iam.test', demoMode: false, resourceGroupName: 'team-rg', projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient, fetchImpl });
     const created = await svc.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', versionLocator: 'cat.v1', inputs: {} });
     assert.equal(created.configId, 'cfg-1');
     assert.ok(calls.includes('https://iam.test/v1/profiles/Profile-deploy/identities/crn'));
@@ -407,7 +408,7 @@ test('deploy trust: a refusal to add the project is logged and the configuration
     console.error = origError;
   }
   calls.length = 0;
-  const plain = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, teamName: 'Team' }, { iamClient, fetchImpl });
+  const plain = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, resourceGroupName: 'team-rg', teamName: 'Team' }, { iamClient, fetchImpl });
   await plain.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', versionLocator: 'cat.v1', inputs: {} });
   assert.ok(!calls.some((u) => u.includes('/identities/')), 'no deploy profile: no trust call');
 });

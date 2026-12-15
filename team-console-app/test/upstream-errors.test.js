@@ -28,9 +28,9 @@ test('errorPayload: Admins get upstream status and IDs, members a quiet message'
   assert.equal(err.statusCode, 502);
   const admin = errorPayload(err, { admin: true });
   assert.equal(admin.status, 502);
-  assert.deepEqual(admin.body, { error: 'Projects failed (500)', upstream: { service: 'IBM Cloud Projects', status: 500, transactionId: 'txn-9', requestId: '' } });
+  assert.deepEqual(admin.body, { error: 'Projects failed. Try again in a minute.', transactionId: 'txn-9', upstream: { service: 'IBM Cloud Projects', status: 500, transactionId: 'txn-9', requestId: '' } });
   const member = errorPayload(err, { admin: false });
-  assert.deepEqual(member.body, { error: MEMBER_UPSTREAM_MESSAGE });
+  assert.deepEqual(member.body, { error: MEMBER_UPSTREAM_MESSAGE, transactionId: 'txn-9' });
   // A 4xx from upstream can pass through as our status.
   assert.equal(upstreamError('IAM', ibmResponse(409, ''), { statusCode: 409 }).statusCode, 409);
 });

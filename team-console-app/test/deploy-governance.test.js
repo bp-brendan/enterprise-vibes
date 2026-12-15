@@ -77,7 +77,7 @@ test('classification: placeholder inputs are "checking" (never Admins only); ID 
   assert.equal(picker.resourceGroupIdentifier, 'rg_id');
   assert.deepEqual(resourceGroupInputs([picker, { key: 'resource_group_name' }]), { nameKeys: ['resource_group_name'], idKeys: ['rg'], useExistingKey: null });
   // IDs come from Workplane's own group and Terraform's map; bad entries are dropped.
-  assert.deepEqual(parseGroupIds('{"Sandbox":"abc123","bad/name":"x","ok":"not an id!"}'), { sandbox: 'abc123' });
+  assert.deepEqual(parseGroupIds('{"Sandbox":"abc123","bad<name>":"x","ok":"not an id!"}'), { sandbox: 'abc123' });
   const ids = resourceGroupIds({ resourceGroupName: 'team-rg', resourceGroupId: 'rgid1', deployResourceGroupIds: { sandbox: 'rgid2' } });
   assert.deepEqual(ids, { sandbox: 'rgid2', 'team-rg': 'rgid1' });
   const item = withResourceGroupPolicy({ label: 'Web', variables: [{ key: 'resource_group_id', default: '' }] }, ['team-rg', 'sandbox'], ids);
@@ -215,7 +215,7 @@ test('Admins-only templates: created without the deploy profile, never one click
     if (url.endsWith('/configs')) return jsonResponse({ id: 'cfg-1' }, 201);
     return jsonResponse({ id: 'p1', crn: 'crn:p1', definition: { name: 'lz-a' } }, 201);
   };
-  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
+  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, resourceGroupName: 'team-rg', projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
   const created = await svc.createProject({ name: 'lz-a', catalogId: 'cat', offeringId: 'off', versionLocator: 'cat.v1', inputs: {}, useDeployProfile: false });
   assert.equal(posts.some((p) => p.url.includes('/identities/')), false);
   assert.equal(posts.find((p) => p.url.endsWith('/configs')).body.definition.authorizations, undefined);

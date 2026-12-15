@@ -1,7 +1,9 @@
 import { TEARDOWN_FAILED_TAG, TEARDOWN_TXN_TAG, TORN_DOWN_TAG, formatExpiry } from './ephemeral.js';
 
 /** Configuration states with nothing left to undeploy. */
-const AT_REST = new Set(['', 'draft', 'validated', 'validating_failed', 'approved', 'undeployed', 'not_deployed', 'deleted', 'superseded']);
+const AT_REST = new Set(['', 'draft', 'validated', 'validating_failed', 'approved', 'undeployed', 'not_deployed', 'deleted', 'discarded', 'superseded']);
+/** Nothing running for this configuration: at rest, and no earlier version still deployed under an edited draft. */
+const atRest = (c) => AT_REST.has(String(c.state || '').toLowerCase()) && !c.deployed;
 /** States that mean a run is still going: wait for the next hourly pass. */
 const IN_PROGRESS = new Set(['deploying', 'undeploying', 'validating', 'installing', 'uninstalling', 'applying', 'destroying']);
 /** States that mean an undeploy we asked for failed. */
@@ -40,6 +42,11 @@ export async function runTeardown({ config, projectsService, now = () => new Dat
       log({ level: 'warn', msg: 'Self-destruct timer ran out (warn-only: nothing removed)', projectId: p.id, expiresAt: sd.expiresAt });
       continue;
     }
+    if (p.configsUnavailable) {
+      log({ level: 'warn', msg: 'Configurations unreadable; trying again next pass', projectId: p.id });
+      summary.waiting += 1;
+      continue;
+    }
     const configs = Array.isArray(p.configs) ? p.configs : [];
     const states = configs.map((c) => String(c.state || '').toLowerCase());
     if (states.some((s) => UNDEPLOY_FAILED.has(s))) {
@@ -51,7 +58,7 @@ export async function runTeardown({ config, projectsService, now = () => new Dat
       summary.waiting += 1;
       continue;
     }
-    const toUndeploy = configs.filter((c) => !AT_REST.has(String(c.state || '').toLowerCase()));
+    const toUndeploy = configs.filter((c) => !atRest(c));
     if (!toUndeploy.length) {
       await projectsService.attachTags(p.id, [`${TORN_DOWN_TAG}:${stamp}`], { crn: p.crn });
       log({ level: 'info', msg: 'Project torn down by its self-destruct timer', projectId: p.id });

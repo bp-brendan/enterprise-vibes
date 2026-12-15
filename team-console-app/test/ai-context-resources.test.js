@@ -103,19 +103,19 @@ test('projects service: resources from the Projects API, marked unavailable when
   let failResources = false;
   const fetchImpl = async (url) => {
     const u = String(url);
-    if (u.endsWith('/v1/projects?limit=50')) return jsonResponse({ projects: [{ id: 'p1', definition: { name: 'payments-prod' }, location: 'us-south' }] });
-    if (u.includes('/configs?limit=50')) return jsonResponse({ configs: [{ id: 'c1', definition: { name: 'app' }, state: 'deployed' }] });
+    if (u.endsWith('/v1/projects?limit=100')) return jsonResponse({ projects: [{ id: 'p1', definition: { name: 'payments-prod' }, location: 'us-south' }] });
+    if (u.includes('/configs?limit=100')) return jsonResponse({ configs: [{ id: 'c1', definition: { name: 'app' }, state: 'deployed' }] });
     if (u.endsWith('/configs/c1/resources')) {
       return failResources
         ? new Response('nope', { status: 500 })
         : jsonResponse({ resources_count: 1, resources: [{ resource_crn: 'crn:v1:bluemix:public:codeengine:eu-de:a/acct::app1::', resource_name: 'app1', resource_type: 'ibm_code_engine_app' }] });
     }
-    if (u.endsWith('/configs/c1')) return jsonResponse({ state: 'deployed', last_deployed: { result: 'passed', job: { updated_at: '2026-12-14T07:00:00Z' } } });
+    if (u.endsWith('/configs/c1')) return jsonResponse({ state: 'deployed', modified_at: '2026-12-14T07:00:00Z', last_deployed: { result: 'succeeded', job: { id: 'job-1' } } });
     return new Response('?', { status: 404 });
   };
   const live = createProjectsService(loadConfig({ STORAGE_MODE: 'local', DEMO_MODE: 'false' }), { iamClient, fetchImpl });
   const r = await live.getProjectResources('p1');
-  assert.deepEqual(r.configs[0].lastDeploy, { result: 'passed', at: '2026-12-14T07:00:00Z' });
+  assert.deepEqual(r.configs[0].lastDeploy, { result: 'succeeded', at: '2026-12-14T07:00:00Z' });
   assert.deepEqual(r.configs[0].resources[0], { type: 'ibm_code_engine_app', name: 'app1', crn: 'crn:v1:bluemix:public:codeengine:eu-de:a/acct::app1::', region: 'eu-de', status: 'active' });
 
   failResources = true;

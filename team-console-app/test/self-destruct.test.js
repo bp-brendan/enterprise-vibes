@@ -104,7 +104,7 @@ test('projects read their timer from IBM Cloud tags only when teardown is on', a
   const fetchImpl = async (raw) => {
     const url = String(raw);
     calls.push(url);
-    if (url.endsWith('/v1/projects?limit=50')) return jsonResponse({ projects: [{ id: 'p1', crn: 'crn:v1:bluemix:public:project:us-south:a/acc:p1::', definition: { name: 'sandbox' } }] });
+    if (url.endsWith('/v1/projects?limit=100')) return jsonResponse({ projects: [{ id: 'p1', crn: 'crn:v1:bluemix:public:project:us-south:a/acc:p1::', definition: { name: 'sandbox' } }] });
     if (url.includes('/configs?')) return jsonResponse({ configs: [{ id: 'c1', state: 'deployed', definition: { name: 'cfg' } }] });
     if (url.startsWith('https://tags.global-search-tagging.cloud.ibm.com/v3/tags?')) return jsonResponse({ items: [{ name: `${EXPIRES_TAG}:2026-12-14t10:00z` }, { name: `${OWNER_TAG}:abc` }] });
     return jsonResponse({}, 404);

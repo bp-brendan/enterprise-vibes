@@ -1,7 +1,7 @@
 // A large, realistic but entirely synthetic Terraform v4 state for the sample project "retail-platform-prod" (a
 // fictional retailer), used by DEMO_MODE and sample data to pressure-test the architecture diagram, and as a test
 // fixture (test/fixtures/architecture/g-retail-platform-prod.state.json is this output for us-south / us-east).
-// No real IDs or secrets: CRNs use a placeholder account, names use teamspace.example, and every "sensitive" value
+// No real IDs or secrets: CRNs use a placeholder account, names use workplane.example, and every "sensitive" value
 // is a marker string that sanitizeState must drop (its tests check that none of them leak).
 
 export const RETAIL_SECRET_MARKER = 'retail-demo-secret-never-shown'; // pragma: allowlist secret
@@ -252,7 +252,7 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
     serial: 318,
     lineage: '00000000-0000-4000-8000-000000000318',
     outputs: {
-      api_url: { value: 'https://api.shop.teamspace.example', type: 'string' },
+      api_url: { value: 'https://api.shop.workplane.example', type: 'string' },
       postgres_admin_password: { value: RETAIL_SECRET_MARKER, type: 'string', sensitive: true }
     },
     resources: [

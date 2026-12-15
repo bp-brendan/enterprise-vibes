@@ -15,7 +15,7 @@ import { buildAgentOauthPrompt, buildAgentsMd, buildAgentSetupPrompt, buildDesig
 import { createIamClient } from './iam.js';
 import { createIbmClient, ibmEndpoints } from './services/ibmClient.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
-import { errorPayload } from './upstream.js';
+import { errorPayload, shownMessage } from './upstream.js';
 import { MCP_ACTIVE_KEY_LIMIT, MEMBER_KEY_LIMIT, OAUTH_SIGNINS_PER_PERSON, limitMessages } from './platformLimits.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { buildLlmsTxt, createMcpHandler, mcpScopeOf, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
@@ -331,7 +331,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     try {
       loginUiSync = await appIdUiService.applyLoginUi(saved.loginUi);
     } catch (err) {
-      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.message}`, ...(err.upstream ? { upstream: err.upstream } : {}) };
+      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.upstream ? shownMessage(err) : err.message}`, ...(err.upstream ? { upstream: err.upstream } : {}) };
     }
     return { config: saved, loginUiSync };
   }
@@ -647,6 +647,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       offeringId: item.privateOfferingId || item.id,
       versionLocator: privateVersion?.locator || '',
       flavorName: body?.flavorName || item.flavor,
+      // A template whose known inputs have no region doesn't get one: Projects would be sent an input it doesn't declare.
+      sendRegion: item.inputsKnown === false || !item.variables?.length || item.variables.some((v) => v?.key === 'region'),
       useDeployProfile: !groups.adminsOnly
     });
     await projectOwners.recordStarted(created.id, session);
@@ -680,7 +682,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
       // What the new configuration really authorizes deploys with: Workplane's deploy profile, when it set one.
       const authorized = config.demoMode || Boolean(auth.trustedProfileId);
-      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
+      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, isNew: true, ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
       return withDeployment(project, record);
     };
     if (!timer) {

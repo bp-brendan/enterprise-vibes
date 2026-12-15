@@ -5,7 +5,7 @@
  "lineage": "00000000-0000-4000-8000-000000000318",
  "outputs": {
   "api_url": {
-   "value": "https://api.shop.teamspace.example",
+   "value": "https://api.shop.workplane.example",
    "type": "string"
   },
   "postgres_admin_password": {

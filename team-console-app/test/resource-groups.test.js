@@ -41,7 +41,7 @@ test('allowed groups: the Admin setting kept to the groups the deploy profile re
   assert.deepEqual(allowedResourceGroups({ deploy: { allowedResourceGroups: ['elsewhere'] } }, config), ['team-rg'], 'nothing reachable falls back to Workplane’s group');
   assert.deepEqual(allowedResourceGroups({}, {}), []);
   assert.deepEqual(parseGroupList('["a","b","a"]'), ['a', 'b']);
-  assert.deepEqual(parseGroupList('a, b ,,bad/name'), ['a', 'b']);
+  assert.deepEqual(parseGroupList('a, b ,,bad<name>'), ['a', 'b']);
   assert.deepEqual(parseGroupList(''), []);
 });
 
@@ -86,7 +86,7 @@ test('reject: any other group is refused with a clear message; members cannot st
 test('setting: a fleet key, valid console.json, written to the repo only when set', () => {
   assert.ok(FLEET_KEYS.includes('deploy.allowedResourceGroups'));
   assert.deepEqual(validate(CONSOLE_SCHEMA.properties.deploy, { allowedResourceGroups: ['team-rg', 'sandbox'] }), []);
-  assert.ok(validate(CONSOLE_SCHEMA.properties.deploy, { allowedResourceGroups: ['bad/name'] }).length);
+  assert.ok(validate(CONSOLE_SCHEMA.properties.deploy, { allowedResourceGroups: ['bad<name>'] }).length);
   assert.equal(consoleJsonFromConfig({ deploy: { allowedResourceGroups: [] } }).deploy, undefined);
   assert.deepEqual(consoleJsonFromConfig({ deploy: { allowedResourceGroups: ['sandbox'] } }).deploy, { allowedResourceGroups: ['sandbox'] });
   assert.deepEqual(configPatchFromConsoleJson({ title: 'x', deploy: { allowedResourceGroups: ['sandbox'] } }).deploy, { allowedResourceGroups: ['sandbox'] });
