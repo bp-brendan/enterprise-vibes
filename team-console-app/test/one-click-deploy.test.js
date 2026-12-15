@@ -318,16 +318,23 @@ test('createProject: returns the config ID, adds the deploy trusted profile when
 
 test('review fixes: a fixed project drops the failed overlay; a missing deploy authorization says how to finish', async () => {
   const failed = rec({ stage: 'failed', reason: 'Validation failed.' });
-  for (const status of ['deployed', 'validating', 'deploying', 'needs_attention']) {
+  for (const status of ['deployed', 'validating', 'deploying']) {
     const p = withDeployment({ id: 'p1', status, statusLabel: 'Live', statusTone: 'green' }, failed);
     assert.equal(p.deployment, undefined, `${status}: IBM's live state wins`);
     assert.equal(p.statusLabel, 'Live');
   }
   assert.equal(withDeployment({ id: 'p1', status: 'draft' }, failed).statusLabel, 'Deploy failed', 'still a draft: the failure stays');
   assert.equal(withDeployment({ id: 'p1', status: 'validating_failed' }, failed).statusLabel, 'Deploy failed');
+  // A draft with an IBM attention item (validate refused) keeps the failure, its reason and IDs.
+  const attention = withDeployment({ id: 'p1', status: 'needs_attention', statusLabel: 'Needs attention', statusTone: 'yellow' }, rec({ stage: 'failed', reason: 'No auth.', transactionId: 't9' }));
+  assert.equal(attention.statusLabel, 'Deploy failed');
+  assert.equal(attention.deployment.reason, 'No auth.');
+  assert.equal(attention.deployment.transactionId, 't9');
 
   const { AUTH_HINT, withAuthHint } = await import('../src/services/deployPipeline.js');
   assert.match(withAuthHint('The authorization method is not set.'), /needs a deploy authorization/);
+  assert.doesNotMatch(AUTH_HINT, /Admin|guide/, 'only the action that works today');
+  assert.match(AUTH_HINT, /isn't available yet/);
   assert.equal(withAuthHint('Plan failed'), 'Plan failed');
   // No deploy authorization on the config: a validation failure carries the hint.
   const h = harness(fakeProjects({ failState: 'validating_failed' }));

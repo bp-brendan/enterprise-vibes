@@ -135,10 +135,11 @@ export function publicDeployment(record) {
   };
 }
 
-const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying', 'needs_attention']);
+// Only evidence that someone moved the configuration on clears a failure; needs_attention can be a never-validated draft.
+const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying']);
 
 /** Words for a failure caused by a configuration with no authentication method (no deploy authorization set). */
-export const AUTH_HINT = 'One click deploy needs a deploy authorization: set the configuration\'s authentication (a trusted profile or API key) in IBM Cloud Projects, then Validate and Deploy there. To make One click deploy work for every new project, an Admin sets a deploy trusted profile (see the Workplane guide, One click deploy templates).';
+export const AUTH_HINT = 'One click deploy needs a deploy authorization: set the configuration\'s authentication (a trusted profile or API key) in IBM Cloud Projects, then Validate and Deploy there. Setting a deploy authorization automatically for new projects isn\'t available yet.';
 const AUTH_RE = /authori[sz]ation|authenticat|trusted[ _-]?profile|api[ _-]?key/i;
 
 /** A failure reason, with the deploy authorization hint when IBM Cloud's words point at a missing one. */
