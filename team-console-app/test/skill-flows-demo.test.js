@@ -193,6 +193,16 @@ test('index.html is served with the team look inline (tokens, title, uploaded lo
     assert.match(html, new RegExp(`<img src="${png.replace(/[+/=.]/g, '\\$&')}" alt="" />`));
     assert.match(html, /<link rel="icon" id="tc-favicon" href="data:image\/png/);
     assert.doesNotMatch(html, /tc-brand-pending/);
+    assert.doesNotMatch(html, /data-icon-pack|modulepreload/, 'Carbon (default) needs no pack');
+
+    // A team icon pack is named on <html> and preloaded (versioned), so icons draw once in that pack.
+    await srv.store.updateConfig({ iconPack: 'lucide' });
+    html = await (await fetch(`${srv.baseUrl}/`, { headers: { Cookie: srv.cookieFor(USER, 'user') } })).text();
+    assert.match(html, /<html lang="en" data-theme-mode="light" data-icon-pack="lucide">/);
+    assert.match(html, /<link rel="modulepreload" href="iconPacks\/lucide\.js\?v=[a-f0-9]{12}" \/>/);
+    const pack = await fetch(`${srv.baseUrl}/iconPacks/lucide.js`);
+    assert.equal(pack.status, 200);
+    assert.match(pack.headers.get('content-type'), /javascript/);
   });
 });
 
