@@ -380,7 +380,7 @@ test('scope and write gating: mcp:write only with agent actions on; members foll
     const client = await (await register(srv)).json();
     const refused = await fetch(authorizeUrl(srv, client.client_id, { challenge: pkce().challenge }), { headers: { Cookie: member(srv) } });
     assert.equal(refused.status, 403);
-    assert.match(await refused.text(), /turned off personal agent connections/);
+    assert.match(await refused.text(), /turned off personal agent keys and connections/);
     const memRefresh = await tokenRequest(srv, { grant_type: 'refresh_token', refresh_token: mem.tokens.refresh_token, client_id: mem.client.client_id });
     assert.equal((await memRefresh.json()).error, 'invalid_grant');
   } finally {

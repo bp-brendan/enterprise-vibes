@@ -10,6 +10,7 @@
 //   a sync that fails is retried later, and deploys send the team's defaults anyway.
 // - A background check notes newer public versions ("Update available"); nothing changes until an Admin pulls one in.
 import { logError } from './errors.js';
+import { friendlyFromError } from './platformLimits.js';
 import { createMutex } from './mutex.js';
 import { compareVersions, flavorMatches, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, upstreamOf } from './services/ibmCatalog.js';
 
@@ -24,6 +25,9 @@ const sameId = (d, id) => String(d?.id || '').toLowerCase() === String(id || '')
 function importFailure(err) {
   const status = err?.statusCode || err?.status || err?.upstream?.status || 0;
   if (status === 422 && err?.message) return err.message;
+  // A catalog quota or rate limit: the shared plain-words mapping (platformLimits.js).
+  const friendly = friendlyFromError(err, { action: 'import this into the team catalog' });
+  if (friendly) return friendly.message;
   if (status === 401 || status === 403) return "Workplane isn't allowed to add offerings to the team catalog. Check its trusted profile has the Editor role on Catalog Management.";
   if (status === 404) return "This architecture or version isn't in the IBM Cloud catalog any more.";
   if (status === 409) return 'The team catalog already has an offering with this name. Remove it in Catalog Management, then retry.';

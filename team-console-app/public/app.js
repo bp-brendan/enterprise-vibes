@@ -19,6 +19,7 @@ import { STARTER_NOTES } from './starterNotes.js';
 import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 import { renderNotificationsTab } from './notificationsPanel.js';
+import { memberCapabilities } from './memberCapabilities.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -6121,6 +6122,31 @@ function openTeamMember(email, name) {
   openTeamDrawer({ focusEmail: em });
 }
 
+/**
+ * Manage team: "What members can and can't do", collapsed by default. Built from the current settings (allowed resource
+ * groups, key limits, sandbox limit, Ask allowance) by memberCapabilities.js, so it never drifts from what's enforced.
+ */
+function capabilitiesSummary() {
+  const sum = memberCapabilities({ me: state.me || {}, config: state.config || {} });
+  const list = (heading, items) => {
+    const id = `tc-caps-${heading.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+    return el('div', { class: 'tc-caps-group' }, [
+      el('h3', { class: 'tc-caps-heading', id, text: heading }),
+      el('ul', { class: 'tc-caps-list', 'aria-labelledby': id }, items.map((t) => el('li', { text: t })))
+    ]);
+  };
+  return ui.collapsibleSection({
+    title: 'What members can and can’t do',
+    subtitle: 'From your team’s current settings',
+    id: 'tc-team-capabilities',
+    children: [
+      list('Members can', sum.members.can),
+      list('Members can’t', sum.members.cant),
+      list('Admins can also', sum.admins)
+    ]
+  });
+}
+
 /** Manage team: People (N) and, for Admins, Invite. `tab` picks one; `focusEmail` spotlights a member in People. */
 function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
   let pendingFocus = String(focusEmail || '').trim().toLowerCase();
@@ -6156,7 +6182,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
       if (key === 'invite') invitePanel.querySelector('input')?.focus();
     }
     body.append(teamTabs.element, peoplePanel, invitePanel);
-    peoplePanel.append(searchRow);
+    peoplePanel.append(searchRow, capabilitiesSummary());
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     // Members added in this browser session (email → when), for the "New" tag and the highlight.
     if (!state.recentlyAddedMembers) state.recentlyAddedMembers = new Map();

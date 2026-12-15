@@ -1,4 +1,5 @@
 import { httpError } from './errors.js';
+import { friendlyIbmError } from './platformLimits.js';
 import { EN_PREFIX } from '../public/notificationEvents.js';
 
 /**
@@ -45,8 +46,13 @@ export function createEventNotifications({ config, iamClient, fetchImpl = global
     });
     const text = await res.text().catch(() => '');
     if (!res.ok) {
-      const err = httpError(res.status === 403 || res.status === 401 ? 403 : 502, `Event Notifications answered ${res.status}${res.status === 403 ? ' (Workplane does not have that permission on this instance)' : ''}.`);
+      // A plan cap (Lite: topics, destinations, subscriptions, webhooks) or rate limit: plain words, from one helper.
+      const friendly = friendlyIbmError({ status: res.status, text, service: 'Event Notifications' });
+      const err = friendly
+        ? httpError(res.status === 429 ? 429 : 409, friendly.message)
+        : httpError(res.status === 403 || res.status === 401 ? 403 : 502, `Event Notifications answered ${res.status}${res.status === 403 ? ' (Workplane does not have that permission on this instance)' : ''}.`);
       err.enStatus = res.status;
+      if (friendly) err.friendly = friendly;
       throw err;
     }
     try {

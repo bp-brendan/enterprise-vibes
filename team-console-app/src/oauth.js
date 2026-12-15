@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { agentsPolicyOf, createRateLimiter } from './agentActions.js';
 import { logError } from './errors.js';
+import { MCP_ACTIVE_KEY_LIMIT, OAUTH_SIGNINS_PER_PERSON, limitMessages } from './platformLimits.js';
 
 /**
  * MCP authorization (spec 2025-06-18) for coding agents: OAuth 2.1 with this Workplane as both the protected resource
@@ -23,8 +24,8 @@ const WRITE_MAX_SESSION_DAYS = 7;
 const CODE_TTL_MS = 2 * 60 * 1000;
 const CONSENT_TTL_MS = 10 * 60 * 1000;
 const MAX_CLIENTS = 200;
-const MAX_GRANTS_PER_PERSON = 5;
-const MAX_ACTIVE_TOKENS = 25;
+const MAX_GRANTS_PER_PERSON = OAUTH_SIGNINS_PER_PERSON;
+const MAX_ACTIVE_TOKENS = MCP_ACTIVE_KEY_LIMIT;
 const MAX_FORM_BYTES = 16 * 1024;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
@@ -276,7 +277,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
   function consentRules(session, { cfg, oauth, agents }) {
     if (cfg.mcpEnabled === false) return { refuse: 'The Workplane MCP server is turned off, so agents can’t connect right now.' };
     const admin = session.role === 'admin';
-    if (!admin && cfg.mcpUserTokensEnabled === false) return { refuse: 'Your Admin turned off personal agent connections. Ask an Admin for access.' };
+    if (!admin && cfg.mcpUserTokensEnabled === false) return { refuse: limitMessages.memberKeysOff() };
     return { writeAllowed: Boolean(agents.writeEnabled && !agents.readOnly), maxSessionDays: oauth.maxSessionDays };
   }
 
@@ -420,10 +421,10 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       });
       const active = next.filter((rec) => auth.isTokenActive(rec, nowMs));
       if (active.filter((rec) => rec.source === 'oauth' && rec.ownerEmail === code.email).length >= MAX_GRANTS_PER_PERSON) {
-        throw Object.assign(new Error(`You already have ${MAX_GRANTS_PER_PERSON} agents signed in; revoke one in Work with AI → Access first.`), { oauthCode: 'access_denied' });
+        throw Object.assign(new Error(limitMessages.oauthPerPerson(MAX_GRANTS_PER_PERSON)), { oauthCode: 'access_denied' });
       }
       if (active.length >= MAX_ACTIVE_TOKENS) {
-        throw Object.assign(new Error(`This Workplane already has ${MAX_ACTIVE_TOKENS} active MCP keys and agents; an Admin must revoke one first.`), { oauthCode: 'access_denied' });
+        throw Object.assign(new Error(limitMessages.teamKeys(MAX_ACTIVE_TOKENS)), { oauthCode: 'access_denied' });
       }
       return auth.pruneTokens([record, ...next], nowMs);
     });

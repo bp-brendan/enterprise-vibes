@@ -462,8 +462,8 @@ test('guard: one drawer shell, one tabs builder, one notice, one empty state', (
 
 test('components.js is served with the cache-busting version like the other modules', async () => {
   const server = await fs.readFile(new URL('../src/server.js', import.meta.url), 'utf8');
-  assert.match(server, /'components\.js', 'emptyStates\.js', 'activityText\.js', 'starterNotes\.js', 'notificationsPanel\.js', 'notificationEvents\.js'\]/);
-  assert.match(server, /\|components\|emptyStates\|activityText\|starterNotes\|notificationsPanel\|notificationEvents\)\\\.js';/);
+  assert.match(server, /'components\.js', 'emptyStates\.js', 'activityText\.js', 'starterNotes\.js', 'notificationsPanel\.js', 'notificationEvents\.js', 'memberCapabilities\.js'\]/);
+  assert.match(server, /\|components\|emptyStates\|activityText\|starterNotes\|notificationsPanel\|notificationEvents\|memberCapabilities\)\\\.js';/);
   assert.match(appJs, /from '\.\/components\.js';/);
   assert.doesNotMatch(componentsJs, /\.innerHTML\s*=/, 'components never parse HTML');
 });

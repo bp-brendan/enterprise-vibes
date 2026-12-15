@@ -16,6 +16,7 @@ import { createIamClient } from './iam.js';
 import { createIbmClient, ibmEndpoints } from './services/ibmClient.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
+import { MCP_ACTIVE_KEY_LIMIT, MEMBER_KEY_LIMIT, OAUTH_SIGNINS_PER_PERSON, limitMessages } from './platformLimits.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { buildLlmsTxt, createMcpHandler, mcpScopeOf, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
 import { appsForRole, shortcutsForRole } from './agentViews.js';
@@ -1314,7 +1315,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1358,7 +1359,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         );
       } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'notificationsPanel.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1748,6 +1749,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             watsonxEnabled: config.watsonxEnabled,
             invitesEnabled: config.invitesEnabled !== false,
             mcpUserTokensEnabled: consoleConfig.mcpUserTokensEnabled !== false,
+            // Key limits for Manage team's "What members can and can't do" (platformLimits.js).
+            limits: { memberKeys: MEMBER_KEY_LIMIT, oauthSigninsPerPerson: OAUTH_SIGNINS_PER_PERSON, mcpActiveKeys: MCP_ACTIVE_KEY_LIMIT },
             aiMonthlyTokensPerPersonDefault: config.aiMonthlyTokensPerPerson,
             aiTeamMonthlyTokenLimit: config.watsonxMonthlyTokenLimit,
             recommendedSaas,
@@ -1854,7 +1857,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const cfg = await store.getConfig();
           const userTokensEnabled = cfg.mcpUserTokensEnabled !== false;
           if (!isAdmin && !userTokensEnabled) {
-            return sendJson(res, 403, { error: 'Self-service MCP keys are turned off by your Admin.' });
+            return sendJson(res, 403, { error: limitMessages.memberKeysOff() });
           }
           const all = await auth.listMcpTokens();
           const tokens = isAdmin ? all : all.filter((t) => String(t.ownerEmail || '').toLowerCase() === String(session.email || '').toLowerCase());
@@ -1864,7 +1867,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const cfg = await store.getConfig();
           const userTokensEnabled = cfg.mcpUserTokensEnabled !== false;
           if (!isAdmin && !userTokensEnabled) {
-            return sendJson(res, 403, { error: 'Self-service MCP keys are turned off by your Admin.' });
+            return sendJson(res, 403, { error: limitMessages.memberKeysOff() });
           }
           if (!isAdmin && cfg.mcpEnabled === false) {
             return sendJson(res, 503, { error: 'The Workplane MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
@@ -1906,7 +1909,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const mcpRegenMatch = pathname.match(/^\/api\/mcp-tokens\/([^/]+)\/regenerate$/);
         if (mcpRegenMatch && method === 'POST') {
           const cfg = await store.getConfig();
-          if (!isAdmin && cfg.mcpUserTokensEnabled === false) return sendJson(res, 403, { error: 'Self-service MCP keys are turned off by your Admin.' });
+          if (!isAdmin && cfg.mcpUserTokensEnabled === false) return sendJson(res, 403, { error: limitMessages.memberKeysOff() });
           if (!isAdmin && cfg.mcpEnabled === false) return sendJson(res, 503, { error: 'The Workplane MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
           const ap = agentsPolicyOf(cfg);
           const regenerated = await auth.regenerateMcpToken(decodeURIComponent(mcpRegenMatch[1]), {
@@ -2893,14 +2896,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (isExposable(err) && err.code === 'key_cap') extra.replace = err.replace || null;
       // IBM Cloud is down (IAM, Projects, catalog, COS, App ID): everyone gets the plain message and the status link;
       // Admins also get the upstream status and IDs.
-      const outage = asOutage(err, 'Workplane');
+      // A known IBM Cloud limit is an answer, not an outage: its plain message wins (platformLimits.js).
+      const outage = err?.friendly ? null : asOutage(err, 'Workplane');
       if (outage) {
         const who = await auth.authenticateRequest(req).catch(() => null);
         const admin = who?.role === 'admin' && !String(who?.scope || '').startsWith('mcp');
         return sendJson(res, 503, { error: outage.message, code: OUTAGE_CODE, outage: true, statusUrl: IBM_STATUS_URL, ...(admin ? { upstream: { ...outage.upstream } } : {}) });
       }
       // Upstream (IBM Cloud) failures: Admins see the upstream status and IBM transaction/request IDs; members a quiet message.
-      if (err?.upstream) {
+      if (err?.upstream || err?.friendly) {
         const who = await auth.authenticateRequest(req).catch(() => null);
         const payload = errorPayload(err, { admin: who?.role === 'admin' && !String(who?.scope || '').startsWith('mcp') });
         return sendJson(res, payload.status, { ...payload.body, ...extra });
