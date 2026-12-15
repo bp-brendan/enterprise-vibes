@@ -38,6 +38,11 @@ NEVER_OFFER_PAID_ADDONS_ON = {"quickstart"}
 # Image inputs must default to "" so the image follows release.tf's release_version. IBM Cloud catalog updates
 # keep a workspace's stored hidden inputs, so a pinned default would keep running the old image after an update.
 IMAGE_INPUTS = {"app_image_reference"}
+
+# Variables kept in Terraform but left out of a product's catalog flavors on purpose: the Workplane subscription
+# inputs stay off the catalog until the workplane service and its broker are live in the IBM Cloud catalog
+# (enabling them before then fails the deploy). Terraform defaults (false, "lite") apply.
+CATALOG_OMITTED_VARS = {"team-console": {"workplane_plan", "create_service_instance"}}
 # release.tf -> (changelog whose newest "## vX.Y.Z" heading must match, package.json that must match or None)
 RELEASE_FILES = {
     "modules/team-console-core/release.tf": ("team-console-app/CHANGELOG.md", "team-console-app/package.json"),
@@ -121,7 +126,11 @@ def main():
                 failures.append(f"{name}: working_directory {workdir} does not exist")
                 continue
             tf_vars, tf_outs = terraform_names(workdir)
+            omitted = CATALOG_OMITTED_VARS.get(product["name"], set())
+            tf_vars = tf_vars - omitted
             cfg = [c["key"] for c in flavor.get("configuration", [])]
+            for key in sorted(omitted & set(cfg)):
+                failures.append(f"{name}: {key} must stay out of the catalog until its service is live")
             outs = [o["key"] for o in flavor.get("outputs", [])]
             for kind, keys in (("configuration", cfg), ("outputs", outs)):
                 dupes = {k for k in keys if keys.count(k) > 1}
