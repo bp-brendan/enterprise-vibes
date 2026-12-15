@@ -55,6 +55,7 @@ import { createNotifySecrets } from './notifySecrets.js';
 import { createEventNotifications } from './eventNotifications.js';
 import { EN_LITE_LIMITS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_BY_ID, NOTIFICATION_EVENTS, NOTIFICATION_GROUPS, sanitizeNotifications } from '../public/notificationEvents.js';
 import { REPLAY_WINDOW_SECONDS } from './safeWebhook.js';
+import { DEPLOYABLE_TYPE } from './offeringTypes.js';
 import { allowedResourceGroups, availableResourceGroups, checkConfigResourceGroup, enforceResourceGroup, mergeResourceGroupVars, resourceGroupIds, unavailableGroups, withResourceGroupPolicy } from './resourceGroups.js';
 import {
   EXPIRES_TAG,
@@ -482,20 +483,36 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return catalog;
   }
 
+  /** The team catalog, knowing which offerings Workplane imported from catalog.json (see src/offeringTypes.js). */
+  async function readTeamCatalog(cfg, { flavor = '' } = {}) {
+    const spec = await store.getCatalogSpec().catch(() => ({ offerings: [] }));
+    return catalogService.getTeamCatalog(cfg, { flavor, imported: spec.offerings || [] });
+  }
+
+  /** Refuse (409) a template Workplane can't deploy: another product type, or no ready version. */
+  function requireDeployable(item) {
+    if (item?.deployable === false) throw httpError(409, `${item.label || item.name} can't be started from Workplane. ${item.deployReason || ''}`.trim());
+  }
+
   /** The team catalog item a create request names (by catalogId + offeringId, and flavor when given), or a 400. */
   async function teamCatalogItemFor(body, cfg) {
     const offeringKey = String(body?.offeringId || '').trim().toLowerCase();
     if (!offeringKey) throw httpError(400, 'Pick a template from the team catalog to start a project.');
-    const catalog = await flagSpecEphemeral(await catalogService.getTeamCatalog(cfg));
+    // "Default" is how a private offering's only variation used to be named.
+    const flavor = String(body?.flavorName || '').trim().toLowerCase().replace(/^default$/, '');
+    const catalog = await flagSpecEphemeral(await readTeamCatalog(cfg, { flavor }));
     const item = (catalog.privateOfferings || []).find((o) => [o.id, o.privateOfferingId].some((v) => v && String(v).toLowerCase() === offeringKey));
     if (!item) throw httpError(400, "Projects can only be started from the team catalog, and this template isn't in it. Ask an Admin to add it.");
     const catalogKey = String(body?.catalogId || '').trim().toLowerCase();
     if (catalogKey && item.catalogId && catalogKey !== String(item.catalogId).toLowerCase()) {
       throw httpError(400, "That template's catalog doesn't match the team catalog entry.");
     }
-    const flavor = String(body?.flavorName || '').trim().toLowerCase();
-    if (flavor) {
-      const allowed = [item.flavor, ...(Array.isArray(item.flavors) ? item.flavors : []), ...(Array.isArray(item.oneClickFlavors) ? item.oneClickFlavors : [])]
+    // Not a deployable type, or no ready version: the caller refuses it with the reason (requireDeployable).
+    if (flavor && !(item.liveOffering && !item.deployable)) {
+      if ((item.flavorsNotReady || []).some((f) => f.toLowerCase() === flavor)) {
+        throw httpError(409, `The ${String(body.flavorName).slice(0, 60)} variation of ${item.label || item.name} has no version that's ready to deploy. An Admin validates one in Catalog Management.`);
+      }
+      const allowed = [item.flavor, ...(item.liveOffering ? item.privateVersions.flatMap((v) => [v.flavor, v.label]) : []), ...(Array.isArray(item.flavors) ? item.flavors : []), ...(Array.isArray(item.oneClickFlavors) ? item.oneClickFlavors : [])]
         .map((f) => String((f && typeof f === 'object' ? f.label || f.name : f) || '').trim().toLowerCase())
         .filter(Boolean);
       if (allowed.length && !allowed.includes(flavor)) throw httpError(400, `The ${item.label || item.name} template in the team catalog has no "${String(body.flavorName).slice(0, 60)}" flavor.`);
@@ -564,6 +581,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     // A template still being copied into the team catalog (or whose copy failed) can't start projects yet.
     if (item.importState === 'importing' && !item.privateVersions?.length) throw httpError(409, `${item.label || item.name} is still being added to the team catalog. Try again in a minute.`);
     if (item.importState === 'failed' && !item.privateVersions?.length && !config.demoMode) throw httpError(409, `${item.label || item.name} isn't ready: its import into the team catalog didn't finish. Ask an Admin to retry it.`);
+    requireDeployable(item);
     // One click deploy: only on a template (and flavor) the team catalog marks One click, so it needs no inputs.
     const deploy = body?.deploy === true;
     if (deploy) {
@@ -691,7 +709,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   async function catalogItemForLocator(locator, cfg) {
     const loc = String(locator || '').trim();
     if (!loc) return null;
-    const catalog = await catalogService.getTeamCatalog(cfg).catch(() => null);
+    const catalog = await readTeamCatalog(cfg).catch(() => null);
     return (catalog?.privateOfferings || []).find((o) => (o.privateVersions || []).some((v) => v.locator === loc) || (o.catalogId && loc === `${o.catalogId}.${o.privateOfferingId || o.id}`)) || null;
   }
 
@@ -734,14 +752,25 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const authz = def.authorizations || detail?.authorizations || {};
     const profileId = String(authz.trusted_profile_id || authz.trusted_profile?.id || '');
     const usesProfile = Boolean(config.projectDeployTrustedProfileId) && profileId === config.projectDeployTrustedProfileId;
+    const cfgNow = await store.getConfig();
+    const lowerName = (d) => String(d?.name || '').toLowerCase();
+    const item = config.demoMode ? null : await catalogItemForLocator(def.locator_id, cfgNow);
+    // Another product type, or a version that was never validated, is refused for Admins too. A version deprecated since
+    // the project was created still deploys: existing projects keep working.
+    const found = config.demoMode ? null : catalogService.privateVersionStatus?.(def.locator_id);
+    if (found?.known && !found.deployableType) {
+      throw httpError(409, `${proj.name} can't be deployed from Workplane: it uses a catalog product of another type (${found.label}), and Workplane deploys Terraform deployable architectures only.`);
+    }
+    // A copy Workplane imported for a saved entry stays a draft in Catalog Management, and is fine.
+    if (found?.status === 'draft' && !(cfgNow.teamCatalogDAs || []).some((d) => (d.privateOfferingId ? d.privateOfferingId === found.offeringId : lowerName(d) === lowerName({ name: found.offeringName })))) {
+      throw httpError(409, `${proj.name} uses a catalog version that isn't ready to deploy. An Admin validates it in Catalog Management, or picks a ready version in IBM Cloud Projects.`);
+    }
     if (!admin && !config.demoMode) {
       if (!usesProfile) {
         throw httpError(403, config.projectDeployTrustedProfileId
           ? `${proj.name}'s configuration doesn't deploy with Workplane's deploy profile, so only an Admin can deploy it. An Admin sets Workplane's deploy profile on this configuration in IBM Cloud Projects (or deploys it there).`
           : `Workplane has no deploy profile (One Click Deploy Profile is off), so only an Admin can deploy ${proj.name}.`);
       }
-      const cfgNow = await store.getConfig();
-      const item = await catalogItemForLocator(def.locator_id, cfgNow);
       checkConfigResourceGroup(def.inputs, { item, allowed: allowedResourceGroups(cfgNow, config), ids: resourceGroupIds(config), label: proj.name });
     }
     // No authorization at all (an Admins-only template Workplane created without its deploy profile): IBM Cloud
@@ -945,6 +974,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (!o.repo) continue;
       const arch = await repoSync.repoArchitecture(o.repo, o.name).catch(() => null);
       const existing = list.find((x) => String(x.name || '').toLowerCase() === o.name.toLowerCase());
+      if (existing?.deployable === false) continue;
       const oneClickFlavors = existing?.oneClick ? existing.oneClickFlavors : arch?.oneClickFlavors || [];
       const extra = {
         oneClick: oneClickFlavors.length > 0,
@@ -955,7 +985,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         ...(!existing?.variables?.length && arch?.variables?.length ? { variables: arch.variables } : {})
       };
       if (existing) Object.assign(existing, extra);
-      else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, source: 'custom', ...extra });
+      else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, source: 'custom', ...extra, productType: DEPLOYABLE_TYPE, productTypeLabel: 'Deployable architecture', deployable: false, deployReason: "Workplane can't find it in the team's private catalog right now (it's imported from catalog.json on a sync).", oneClick: false, oneClickFlavors: [] });
     }
     return catalog;
   }
@@ -980,7 +1010,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       notesWithSamples(consoleConfig),
       store.listEnabledSkills(),
       safeListProjects(projectsService).catch((err) => (logError('AI context projects', err), { projects: [], error: PROJECTS_UNAVAILABLE_MESSAGE })),
-      catalogService.getTeamCatalog(consoleConfig),
+      readTeamCatalog(consoleConfig),
       repoSync.describeForAgents(),
       iamService.listTeam().catch(() => null),
       auditLog(60, consoleConfig).catch(() => null)
@@ -1148,6 +1178,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (!String(a.name || '').trim()) throw httpError(400, 'name is required.');
         const cfg = await store.getConfig();
         const item = await teamCatalogItemFor({ offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name }, cfg);
+        requireDeployable(item);
         // Refuse a resource group outside the allowed ones (or a member starting an Admins-only template) before approval.
         await resourceGroupPlan(item, { chosen: a.resource_group, cfg, role: owner?.role, flavor: a.flavor_name || item.flavor });
       },
@@ -1311,7 +1342,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     repoSync,
     getCatalog: async () => {
       const cfg = await store.getConfig();
-      return await markSelfDestruct(await addRepoOfferingDiagrams(await catalogService.getTeamCatalog(cfg)), cfg);
+      return await markSelfDestruct(await addRepoOfferingDiagrams(await readTeamCatalog(cfg)), cfg);
     }
   });
 
@@ -2474,7 +2505,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/catalog' && method === 'GET') {
           const consoleConfig = await store.getConfig();
-          return sendJson(res, 200, await markSelfDestruct(await catalogService.getTeamCatalog(consoleConfig), consoleConfig, session));
+          return sendJson(res, 200, await markSelfDestruct(await readTeamCatalog(consoleConfig), consoleConfig, session));
         }
 
         if (pathname === '/api/catalog/public-das' && method === 'GET') {

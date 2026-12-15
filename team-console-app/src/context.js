@@ -257,8 +257,10 @@ export function buildTeamContextMd({
     if (!items.length) out.push('- Empty.');
     for (const o of items.slice(0, 30)) {
       const kind = o.source === 'community' ? 'community architecture' : ibmIds.has(String(o.id || o.name).toLowerCase()) ? 'IBM architecture' : 'offering';
+      // A private offering Workplane can't deploy says what it is, so nobody is told to start it.
+      const blocked = o.deployable === false ? `, ${o.productTypeLabel || 'other type'}, can't be deployed from Workplane` : '';
       const meta = [o.version, o.variations?.length ? `variations: ${o.variations.join(', ')}` : ''].filter(Boolean).join('; ');
-      out.push(`- **${o.label || o.name}** [${kind}${o.oneClick ? ', one click deploy' : ''}]${meta ? ` (${meta})` : ''}${o.description ? `: ${truncate(o.description, 160)}` : ''}${o.consoleUrl ? ` · ${o.consoleUrl}` : ''}`);
+      out.push(`- **${o.label || o.name}** [${kind}${blocked}${o.oneClick ? ', one click deploy' : ''}]${meta ? ` (${meta})` : ''}${o.description ? `: ${truncate(o.description, 160)}` : ''}${o.consoleUrl ? ` · ${o.consoleUrl}` : ''}`);
       out.push(...diagramLines(o.diagrams));
     }
     out.push('');

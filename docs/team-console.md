@@ -354,6 +354,14 @@ Adding an IBM Cloud catalog or community registry architecture to the team catal
 
 **Team catalog sync.** After each apply, Workplane imports any new offering or version from `catalog.json` into the deployment's private team catalog. It uses its own trusted profile, which already has `globalcatalog-collection` Editor. The sync only adds by default. To remove offerings that are no longer listed, set `"prune": true`; architectures added from the console's catalog picker are kept.
 
+### What can be deployed
+
+Workplane deploys through IBM Cloud Projects, so it starts **Terraform deployable architectures** only. Anything else in your private catalog is still listed, labeled with its type, with **Open in IBM Cloud catalog** instead of **Deploy**: deployable architecture stacks, Terraform modules and software, Helm charts, operators, virtual server images, and products whose type Catalog Management doesn't say.
+
+- **Version:** for each variation (flavor), Workplane uses the newest version that is **validated** or **consumable** and not deprecated. Drafts and prereleases are skipped. Its inputs, diagram and deployed version all come from that one version. With no ready version, the tile says why and has no Deploy.
+- **Templates Workplane imports itself** (from the catalog picker or `catalog.json`) are drafts in Catalog Management and deploy at the version your team chose, without validating them there.
+- **On the server too:** starting a project (the form, **Deploy** or the MCP tool) is refused with the reason. **Deploy** on an existing project is refused when it uses another type of product or a version that was never validated; a version deprecated since still deploys. Agents see `productType`, `deployable` and `deployReason` in `list_team_catalog`.
+
 ### Connect a repo
 
 1. **Create a fine-grained GitHub token** for the one repo, with **Contents: read and write** and **Pull requests: read and write**. Skip this for a public repo you only want to read.

@@ -155,12 +155,14 @@ test('demo flavor starters (live team catalog offerings) are "Deploys to your gr
   for (const name of ['serverless-ai-starter', 'regulated-microservice']) {
     const json = JSON.parse(await fs.readFile(new URL(`../../starter-templates/${name}/ibm_catalog.json`, import.meta.url), 'utf8'));
     const flavor = json.products[0].flavors[0];
-    starters.push({ id: `priv-${name}`, name, label: json.products[0].label, kinds: [{ versions: [{ version: '1.0.0', version_locator: `teamcat.v-${name}`, flavor: { name: flavor.name, label: flavor.label }, configuration: flavor.configuration }] }] });
+    starters.push({ id: `priv-${name}`, name, label: json.products[0].label, product_kind: 'solution', kinds: [{ format_kind: 'terraform', install_kind: 'terraform', versions: [{ version: '1.0.0', state: { current: 'new' }, version_locator: `teamcat.v-${name}`, flavor: { name: flavor.name, label: flavor.label }, configuration: flavor.configuration }] }] });
   }
   const iamClient = { isConfigured: () => true, getAccessToken: async () => 't' };
   const catalogFetch = async (url) => (String(url).includes('/catalogs/teamcat/offerings') ? jsonResponse({ resources: starters }) : new Response('offline', { status: 503 }));
   const { srv, call, sent } = await server({ TEAM_CATALOG_ID: 'teamcat' }, { catalogFetch, iamClient });
   try {
+    // Workplane imports them from catalog.json and never validates them in Catalog Management: they still deploy.
+    await srv.store.saveCatalogSpec({ offerings: starters.map((s) => ({ name: s.name, version: 'v1.0.0' })) });
     const cat = (await call(USER, 'GET', '/api/catalog')).data;
     for (const s of starters) {
       const item = cat.privateOfferings.find((o) => o.name === s.name);
@@ -169,6 +171,7 @@ test('demo flavor starters (live team catalog offerings) are "Deploys to your gr
       const res = await call(USER, 'POST', '/api/projects', { name: `${s.name.slice(0, 20)}-dev`, offeringId: item.id });
       assert.equal(res.status, 201, JSON.stringify(res.data));
       assert.equal(sent.at(-1).inputs.resource_group_name, 'team-rg');
+      assert.equal(sent.at(-1).versionLocator, `teamcat.v-${s.name}`);
     }
   } finally {
     await srv.close();

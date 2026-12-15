@@ -5270,6 +5270,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       const tag = (text, title = '') => el('span', { class: 'tc-tag tc-tag-quiet', ...(title ? { title } : {}), text });
       const community = item.source === 'community';
       if (community) out.push(tag('Community', 'From the IBM Cloud community registry.'));
+      if (item.deployable === false && item.productTypeLabel && !['importing', 'failed'].includes(item.importState)) out.push(tag(item.productTypeLabel));
       if (item.oneClick) {
         const flavors = (item.oneClickFlavors || []).map(cleanFlavorLabel).join(', ');
         out.push(tag('One click deploy', `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`));
@@ -5985,6 +5986,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       const importing = onTeamTab && item.importState === 'importing';
       const failed = onTeamTab && item.importState === 'failed';
       const notReady = (importing || failed) && !(item.privateVersions || []).length;
+      // A private offering of another type, or with no ready version: a link instead of Deploy (the server refuses it too).
+      const blocked = onTeamTab && !notReady && item.deployable === false;
       const retryImport = (control) =>
         optimistic({
           key: `team-da-import:${item.id}`,
@@ -6010,6 +6013,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       } else if (!onTeamTab && admin && item.inTeamCatalog && variationsLeft(item).length) {
         // Some variations of this template are in the team catalog; another one can still be added (its own tile).
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add another variation', disabled: isInFlight(`team-da:${item.id}`), onClick: (e) => { e.stopPropagation(); addToTeam(); } });
+      } else if (blocked) {
+        primary = el('a', { class: 'tc-btn-subtle tc-btn-sm', href: safeExternalUrl(item.consoleUrl || cat.teamCatalogUrl), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Open in IBM Cloud catalog: ${item.label} (opens in a new tab)`, text: 'Open in IBM Cloud catalog ↗' });
       } else if (launchable && item.deployTarget === 'own-group' && !admin) {
         // No team resource group input: only Admins can start it (the server refuses members too).
         primary = el('span', { class: 'tc-why-wrap' }, [
@@ -6030,11 +6035,12 @@ function openNewProjectDrawer(initialTab = 'team') {
       const statusLine = (parts, cls = '') => el('p', { class: `tc-import-status${cls}`, role: 'status' }, parts);
       if (importing) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), 'Importing into your team catalog…']);
       else if (failed) status = statusLine([item.importError || 'The import didn’t finish.'], ' is-blocking');
+      else if (blocked && item.deployReason) status = statusLine([item.deployReason]);
       else if (onTeamTab && item.updating?.error) status = statusLine([item.updating.error], ' is-blocking');
       else if (onTeamTab && item.updating) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), `Updating to v${item.updating.version}… (v${item.version || '?'} still deploys)`]);
       const extra = [];
       // Entries added before one-variation tiles keep every flavor they imported (kept as they were, nothing lost).
-      if (onTeamTab && !item.variation && (item.privateVersions || []).length > 1) extra.push(el('span', { class: 'tc-muted-sm', title: 'Added before each variation got its own tile. It keeps working as it is; remove it and add variations one at a time if you prefer.', text: `Includes ${item.privateVersions.length} variations: ${item.privateVersions.map((v) => v.label || v.flavor).join(', ')}` }));
+      if (onTeamTab && !item.liveOffering && !item.variation && (item.privateVersions || []).length > 1) extra.push(el('span', { class: 'tc-muted-sm', title: 'Added before each variation got its own tile. It keeps working as it is; remove it and add variations one at a time if you prefer.', text: `Includes ${item.privateVersions.length} variations: ${item.privateVersions.map((v) => v.label || v.flavor).join(', ')}` }));
       if (onTeamTab && justReady.has(item.id) && item.importState === 'ready' && !item.updating) extra.push(el('span', { class: 'tc-tag tc-tag-quiet', text: 'Ready ✓' }));
       if (onTeamTab && admin && item.updating?.error) extra.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Retry update', onClick: (e) => retryImport(e.currentTarget) }));
       if (onTeamTab && admin && item.importState === 'shell') {
@@ -6151,7 +6157,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         showPreview ? previewBox(item, null) : null,
         el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint, ...extra].filter(Boolean)),
         status,
-        deployConfirm.has(item.id) ? deployConfirmBox(item) : null,
+        !blocked && deployConfirm.has(item.id) ? deployConfirmBox(item) : null,
         !onTeamTab && variationPick.has(item.id) ? variationPicker(item, addToTeam) : null
       ]);
     }
