@@ -16,8 +16,8 @@ const CURATED_IBM_ARCHITECTURES = [
     // Evidence for the cost badge: every service in the Quickstart is on a free plan (see ibm_catalog.json).
     pricing: 'free',
     consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deployable-architectures',
-    // No version here: Clubhouse isn't in IBM's public catalog yet, so the import finds it in the Community catalog
-    // or the account's private catalogs and takes the newest version of the chosen flavor from there.
+    // No version here: Clubhouse isn't in IBM's public catalog, so the import finds it in the Community catalog and
+    // takes the newest version of the chosen flavor from there.
     variations: ['quickstart', 'carbon', 'internal-tools'],
     diagrams: [
       {
@@ -497,13 +497,13 @@ export function isReadyVersion(v) {
   return v?.deprecated !== true && ['consumable', 'validated'].includes(String(v?.state?.current || '').toLowerCase());
 }
 
-/** The offering with only its ready versions (for sources outside IBM's public catalog: no drafts). */
+/** The offering with only its ready versions (for the Community catalog: no drafts). */
 export function readyVersionsOnly(offering) {
   if (!offering) return offering;
   return { ...offering, kinds: (Array.isArray(offering.kinds) ? offering.kinds : []).map((k) => ({ ...k, versions: (Array.isArray(k?.versions) ? k.versions : []).filter(isReadyVersion) })) };
 }
 
-/** True for one of our curated templates, by its offering name only: an entry's ID is whatever its author typed. */
+/** True for one of our curated templates, by its offering name. */
 export function isCuratedArchitecture(entry) {
   const name = String(entry?.name || '').trim().toLowerCase();
   return CURATED_IBM_ARCHITECTURES.some((c) => c.name.toLowerCase() === name);
@@ -511,23 +511,10 @@ export function isCuratedArchitecture(entry) {
 
 /**
  * True when an entry's offering is looked up by name on import, so catalog and offering IDs aren't kept in the repo: a
- * curated template that came from the Community catalog or a private catalog (those IDs mean nothing elsewhere).
+ * curated template that came from the Community catalog (its ID means nothing in IBM's public catalog).
  */
 export function isFoundByName(entry, catalogId) {
   return isCuratedArchitecture(entry) && !/^(ibm|cr)-/.test(String(entry?.id || '')) && String(catalogId || '') !== PUBLIC_CATALOG_ID;
-}
-
-/**
- * Team catalog entries as a client may save them: where an entry was imported from and its private versions are
- * Workplane's own records, kept from the saved entry with that ID and never taken from a request.
- */
-export function withOwnImportFields(list, saved = []) {
-  return list.map((d) => {
-    if (!d || typeof d !== 'object') return d;
-    const { upstream: _u, upstreamCatalogId: _c, privateVersions: _p, ...rest } = d;
-    const have = (Array.isArray(saved) ? saved : []).find((x) => String(x.id).toLowerCase() === String(d.id || '').toLowerCase());
-    return { ...rest, ...(have?.upstream ? { upstream: have.upstream } : {}), ...(have?.privateVersions ? { privateVersions: have.privateVersions } : {}) };
-  });
 }
 
 /** True when a Catalog Management version is the named flavor (by name or label, case ignored). */
@@ -591,7 +578,7 @@ export function upstreamOf(item) {
   const fromUrl = String(item?.consoleUrl || '').match(/\/catalog\/([0-9a-f-]{20,})\/architecture\//i);
   if (!m && !item?.offeringId) return null;
   return {
-    catalogId: item?.upstreamCatalogId || (fromUrl ? fromUrl[1] : community ? COMMUNITY_CATALOG_ID : PUBLIC_CATALOG_ID),
+    catalogId: fromUrl ? fromUrl[1] : community ? COMMUNITY_CATALOG_ID : PUBLIC_CATALOG_ID,
     offeringId: item?.offeringId || m[2],
     source: community ? 'community' : 'ibm'
   };
@@ -647,7 +634,7 @@ export function withTeamSettings(item) {
   const up = upstreamOf(item);
   const sourceInfo = up
     ? {
-        kind: up.source === 'community' || up.source === 'account' ? up.source : 'ibm',
+        kind: up.source === 'community' ? 'community' : 'ibm',
         offering: String(item.upstream?.label || item.label || item.name || ''),
         version: String(item.version || ''),
         url: String(item.upstream?.url || item.consoleUrl || '')
@@ -1193,12 +1180,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     if (community) return communityArchitecture(community);
     const ibm = ibmItems.get(key);
     if (ibm) return communityArchitecture(ibm);
-    // Any other version ID is read without Workplane's token, which can see every private catalog in the account;
-    // only the team catalog's own versions use it.
-    if (config.demoMode) return null;
-    if (config.teamCatalogId && key.startsWith(`${config.teamCatalogId}.`)) return getArchitecture(key).catch(() => null);
-    const offering = key.includes('.') ? await publicVersion(key) : null;
-    return offering ? architectureFromOffering(offering) : null;
+    return getArchitecture(key).catch(() => null);
   }
 
   /** The curated set with badges (the picker's offline list and getTeamCatalog's curatedOfferings). */
@@ -1379,7 +1361,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     }
     // Where it comes from is worked out here, never taken from the caller. Files written before carry IDs that only
     // mean something in another catalog: a template found by name is looked up again instead.
-    const [da] = withOwnImportFields([requested]);
+    const { upstream: _upstream, ...da } = requested;
     if (isFoundByName(da, da.catalogId)) delete da.offeringId;
     const existing = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
     // One variation at a time: each added variation is its own entry ("<Template> — <Variation>", ID
@@ -1599,8 +1581,14 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return res.json().catch(() => ({}));
   }
 
-  /** Get offering: `GET /catalogs/{catalog_id}/offerings/{offering_id}`. Null on 404. */
+  /**
+   * Get offering: `GET /catalogs/{catalog_id}/offerings/{offering_id}`. Null on 404. Only from IBM's public catalog,
+   * the Community catalog and the team catalog, whatever catalog an entry's link or IDs name.
+   */
   async function cmGetOffering(catalogId, offeringId) {
+    if (![PUBLIC_CATALOG_ID, COMMUNITY_CATALOG_ID, config.teamCatalogId].filter(Boolean).includes(String(catalogId))) {
+      throw httpError(422, "Workplane copies templates only from IBM's public catalog and the Community catalog. An Admin can add templates from a private catalog directly to the team catalog in Catalog Management.");
+    }
     const res = await fetchImpl(`${cmRoot()}/catalogs/${encodeURIComponent(catalogId)}/offerings/${encodeURIComponent(offeringId)}`, { headers: await cmHeaders() });
     if (res.status === 404) return null;
     return cmJson(res, 'Get offering');
@@ -1632,7 +1620,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const full = [];
     for (const id of ids) {
       const o = await cmGetOffering(catalogId, id);
-      if (o?.id) full.push({ ...o, _catalogId: String(catalogId) });
+      if (o?.id) full.push(o);
     }
     return full;
   }
@@ -1654,49 +1642,15 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return best?.offering || null;
   }
 
-  let accountCatalogsCache = null;
-  /** IDs of this account's own catalogs, disabled ones included (list catalogs; cached 15 minutes unless `fresh`). Throws when it can't be read. */
-  async function cmAccountCatalogIds({ fresh = false } = {}) {
-    if (!fresh && accountCatalogsCache && Date.now() - accountCatalogsCache.at < 15 * 60 * 1000) return accountCatalogsCache.ids;
-    const res = await fetchImpl(`${cmRoot()}/catalogs`, { headers: await cmHeaders() });
-    if (res.status === 401 || res.status === 403) {
-      logError('List catalogs refused', new Error(`List catalogs returned ${res.status}`));
-      throw httpError(422, "Workplane can't read this account's private catalogs: its trusted profile needs the Viewer role on Catalog Management. Update Workplane, then retry.");
-    }
-    const data = await cmJson(res, 'List catalogs');
-    const list = (Array.isArray(data?.resources) ? data.resources : []).filter((c) => c?.id);
-    const ids = list.map((c) => String(c.id));
-    accountCatalogsCache = { at: Date.now(), ids, disabled: new Set(list.filter((c) => c.disabled === true).map((c) => String(c.id))) };
-    return ids;
-  }
-
   /**
-   * Find one of our curated templates that isn't in IBM's public catalog: first in the Community catalog, then in
-   * this account's own private catalogs, never the team catalog itself. Only names in the curated list are looked up,
-   * so nobody can copy an arbitrary private offering in the account to the team. Returns `{ catalogId, offeringId,
-   * source }` or null. Listing the account's catalogs needs Catalog Management Viewer.
+   * Find one of our curated templates in the Community catalog, for when IBM's public catalog doesn't have it. Returns
+   * `{ catalogId, offeringId, source }` or null.
    */
-  async function cmFindOffering({ name, flavor = '' } = {}) {
+  async function cmFindInCommunity({ name, flavor = '' } = {}) {
     const curated = CURATED_IBM_ARCHITECTURES.find((c) => c.name.toLowerCase() === String(name || '').trim().toLowerCase());
     if (!curated) return null;
-    const community = pickOffering(await cmOfferingsNamed(COMMUNITY_CATALOG_ID, name, curated.label).catch((err) => (logError('Community catalog lookup failed', err), [])), name, flavor);
-    if (community) return { catalogId: COMMUNITY_CATALOG_ID, offeringId: String(community.id), source: 'community' };
-    let ids;
-    try {
-      ids = await cmAccountCatalogIds();
-    } catch (err) {
-      if (err.statusCode === 422) err.message = err.message.replace(/^Workplane/, "Not found in IBM's public catalog or the Community catalog, and Workplane");
-      throw err;
-    }
-    const skip = new Set([String(config.teamCatalogId || ''), COMMUNITY_CATALOG_ID, PUBLIC_CATALOG_ID].map((id) => id.toLowerCase()));
-    // The best match across every catalog, not the first one listed.
-    const found = [];
-    for (const id of ids.filter((c) => !skip.has(c.toLowerCase()) && !accountCatalogsCache.disabled.has(c)).slice(0, 50)) {
-      const hit = pickOffering(await cmOfferingsNamed(id, name, curated.label).catch((err) => (logError(`Catalog ${id} lookup failed`, err), [])), name, flavor);
-      if (hit) found.push(hit);
-    }
-    const best = pickOffering(found, name, flavor);
-    return best ? { catalogId: best._catalogId, offeringId: String(best.id), source: 'account' } : null;
+    const hit = pickOffering(await cmOfferingsNamed(COMMUNITY_CATALOG_ID, name, curated.label), name, flavor);
+    return hit ? { catalogId: COMMUNITY_CATALOG_ID, offeringId: String(hit.id), source: 'community' } : null;
   }
 
   /**
@@ -1742,8 +1696,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     getOffering: cmGetOffering,
     getTeamOffering: (id) => cmGetOffering(config.teamCatalogId, id),
     findTeamOffering: cmFindTeamOffering,
-    findOffering: cmFindOffering,
-    accountCatalogIds: cmAccountCatalogIds,
+    findInCommunity: cmFindInCommunity,
     importVersion: cmImportVersion,
     replaceOffering: cmReplaceOffering
   };

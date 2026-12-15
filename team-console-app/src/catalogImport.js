@@ -12,7 +12,7 @@
 import { httpError, logError } from './errors.js';
 import { friendlyFromError } from './platformLimits.js';
 import { createMutex } from './mutex.js';
-import { COMMUNITY_CATALOG_ID, compareVersions, flavorMatches, hasTeamSettings, isCuratedArchitecture, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, PUBLIC_CATALOG_ID, readyVersionsOnly, upstreamOf } from './services/ibmCatalog.js';
+import { COMMUNITY_CATALOG_ID, compareVersions, flavorMatches, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, readyVersionsOnly, upstreamOf } from './services/ibmCatalog.js';
 
 const SWEEP_MS = 30_000;
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
@@ -29,7 +29,7 @@ function importFailure(err) {
   const friendly = friendlyFromError(err, { action: 'import this into the team catalog' });
   if (friendly) return friendly.message;
   if (status === 401 || status === 403) return "Workplane isn't allowed to add offerings to the team catalog. Check its trusted profile has the Editor role on Catalog Management.";
-  if (status === 404 && err?.notFoundAnywhere) return "Not found in IBM's public catalog, the Community catalog or this account's private catalogs. Check the offering is published to one of them, then retry.";
+  if (status === 404 && err?.notFoundAnywhere) return "Not found in IBM's public catalog or the Community catalog. An Admin can add templates from a private catalog directly to the team catalog in Catalog Management.";
   if (status === 404) return "This architecture or version isn't in the IBM Cloud catalog any more.";
   if (status === 409) return 'The team catalog already has an offering with this name. Remove it in Catalog Management, then retry.';
   if (status === 429 || status >= 500 || status === 0) return "IBM Cloud didn't answer in time. Your entry is safe; retry in a minute.";
@@ -110,8 +110,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
 
   /**
    * The offering an entry came from. An entry without one is looked up by name in IBM's public catalog; a curated
-   * template not published there (like our own) is then looked for in the Community catalog and this account's
-   * private catalogs, for an offering with a ready version of the entry's flavor.
+   * template not published there (like our own) is then looked for in the Community catalog.
    */
   async function resolveUpstream(entry) {
     const up = upstreamOf(entry);
@@ -119,35 +118,16 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     const page = await catalogService.searchPublicDAs({ q: entry.name, limit: 50 }).catch(() => null);
     const hit = (page?.live ? page.architectures : []).find((a) => String(a.name).toLowerCase() === String(entry.name).toLowerCase());
     if (hit) return upstreamOf(hit);
-    // Only our curated templates are looked for elsewhere: a name from the picker or a repo never reads other catalogs.
-    if (!isCuratedArchitecture(entry) || !cm.findOffering) return null;
-    return cm.findOffering({ name: entry.name, flavor: scopeOf(entry) });
+    const found = await cm.findInCommunity({ name: entry.name, flavor: scopeOf(entry) });
+    // "Not found" only when IBM's public catalog really answered; otherwise it's a retry.
+    if (!found && !page?.live) throw httpError(503, "IBM's public catalog didn't answer");
+    return found;
   }
 
-  const NOT_ALLOWED = "Workplane copies templates only from IBM's public catalogs, the Community catalog and, for its own curated templates, this account's private catalogs. Add your own offerings to the team catalog in Catalog Management instead.";
-  const readyOnlySource = (up) => up?.source === 'account' || up?.source === 'community';
-
-  /**
-   * Read the offering an entry imports from, within what Workplane may copy: IBM's public catalogs and the Community
-   * catalog for anything; one of this account's own private catalogs only for a curated template found there (same
-   * name). Outside IBM's public catalog only ready versions (consumable or validated) are offered, never drafts.
-   */
-  async function readUpstream(entry, up) {
-    const id = String(up.catalogId || '').toLowerCase();
-    if (id !== PUBLIC_CATALOG_ID && id !== COMMUNITY_CATALOG_ID) {
-      if (up.source === 'account') {
-        if (!isCuratedArchitecture(entry)) throw httpError(422, NOT_ALLOWED);
-      } else {
-        // Another public catalog is fine; one of this account's own private catalogs isn't. A list that can't be read stops here, with its own reason.
-        const own = cm.accountCatalogIds ? await cm.accountCatalogIds({ fresh: true }) : [];
-        if (own.some((c) => String(c).toLowerCase() === id)) throw httpError(422, NOT_ALLOWED);
-      }
-    }
+  /** The offering an entry imports from. From the Community catalog, only its ready versions: never drafts. */
+  async function readUpstream(up) {
     const source = await cm.getOffering(up.catalogId, up.offeringId);
-    if (!source) return null;
-    // The offering itself must be the curated template, whatever the entry says.
-    if (up.source === 'account' && (!isCuratedArchitecture(source) || String(source.name).trim().toLowerCase() !== String(entry.name).trim().toLowerCase())) throw httpError(422, NOT_ALLOWED);
-    return readyOnlySource(up) ? readyVersionsOnly(source) : source;
+    return up.catalogId === COMMUNITY_CATALOG_ID ? readyVersionsOnly(source) : source;
   }
 
   /** One import (or update) job, start to finish. Never throws: the outcome is saved on the entry. */
@@ -173,13 +153,13 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     try {
       const up = await resolveUpstream(entry);
       if (!up) throw Object.assign(new Error('not found'), { statusCode: 404, notFoundAnywhere: true });
-      const source = await readUpstream(entry, up);
+      const source = await readUpstream(up);
       if (!source) throw Object.assign(new Error('not found'), { statusCode: 404 });
       const scope = scopeOf(entry);
       const version = (updating ? entry.updating.version : entry.targetVersion) || latestVersionOf(source, scope);
       // One variation: only that flavor is imported, as a version of the template's shared private offering.
       const picks = scope ? versionsAt(source, version, scope) : versionsAt(source, version);
-      if (!picks.length && readyOnlySource(up)) throw httpError(422, version ? `Version ${version} of this variation isn't ready in its catalog (only consumable or validated versions are copied).` : "This variation has no ready version in its catalog yet (only consumable or validated versions are copied).");
+      if (!picks.length && up.catalogId === COMMUNITY_CATALOG_ID) throw httpError(422, version ? `Version ${version} of this variation isn't ready in its catalog (only consumable or validated versions are copied).` : "This variation has no ready version in its catalog yet (only consumable or validated versions are copied).");
       if (!picks.length) throw Object.assign(new Error('version not found'), { statusCode: 404 });
 
       const siblingId = (await entries()).find((d) => d !== entry && !sameId(d, entry.id) && String(d.name || '').toLowerCase() === String(entry.name || '').toLowerCase() && d.privateOfferingId)?.privateOfferingId;
@@ -305,7 +285,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     for (const d of await entries()) {
       if (d.importState !== 'ready' || !d.version || !d.upstream) continue;
       try {
-        const source = await readUpstream(d, d.upstream);
+        const source = await readUpstream(d.upstream);
         // "Update available" is per variation: only a newer version of this entry's flavor counts.
         const latest = latestVersionOf(source, scopeOf(d));
         checked += 1;
@@ -331,7 +311,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     if (!target || config.demoMode || !cm?.isLive()) {
       return { current: entry.version || '', latest: target, notes: [], description: '', inputs: { added: [], removed: [], changed: [] }, settingsKept: [], settingsDropped: [] };
     }
-    const source = await readUpstream(entry, entry.upstream);
+    const source = await readUpstream(entry.upstream);
     const flavor = scopeOf(entry) || entry.privateVersions?.[0]?.flavor || '';
     const pick = (ver) => versionsAt(source, ver, flavor)[0] || (scopeOf(entry) ? null : versionsAt(source, ver)[0]);
     const from = pick(entry.version);

@@ -233,7 +233,7 @@ export function catalogJsonFromState(catalogSpec = {}, teamCatalogDAs = []) {
         if (d.templateLabel) entry.templateLabel = d.templateLabel;
       }
       // Where it was imported from (not for a template found by name: it's looked up again), the version the team is on and the team's settings for it.
-      if (d.upstream?.catalogId && d.upstream?.offeringId && d.upstream.source !== 'account' && !isFoundByName(d, d.upstream.catalogId)) {
+      if (d.upstream?.catalogId && d.upstream?.offeringId && !isFoundByName(d, d.upstream.catalogId)) {
         entry.catalogId = d.upstream.catalogId;
         entry.offeringId = d.upstream.offeringId;
       }

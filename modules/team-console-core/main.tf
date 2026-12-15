@@ -601,18 +601,6 @@ resource "ibm_iam_trusted_profile_policy" "console_catalog" {
   }
 }
 
-# Read-only, account-wide: the team catalog import finds templates that aren't in IBM's public catalog (our own
-# products, for one) in the account's other private catalogs. List catalogs only returns catalogs the caller can view.
-resource "ibm_iam_trusted_profile_policy" "console_catalog_read" {
-  profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Find offerings to import in this account's private catalogs (read only)."
-  roles       = ["Viewer"]
-
-  resources {
-    service = "globalcatalog-collection"
-  }
-}
-
 resource "ibm_iam_trusted_profile_policy" "console_projects" {
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "List, inspect outputs, create, validate, approve and deploy projects in the Workplane resource group."
@@ -1480,7 +1468,6 @@ resource "time_sleep" "iam_propagation" {
   depends_on = [
     ibm_iam_trusted_profile_policy.console_cos,
     ibm_iam_trusted_profile_policy.console_catalog,
-    ibm_iam_trusted_profile_policy.console_catalog_read,
     ibm_iam_trusted_profile_policy.console_projects,
     ibm_iam_trusted_profile_link.console_ce
   ]

@@ -3666,7 +3666,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor on the team catalog and Viewer on the account's catalogs (read only, to find templates to import that aren't in IBM's public catalog)."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
             },
             {
               "service_name": "schematics",
@@ -4700,7 +4700,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor on the team catalog and Viewer on the account's catalogs (read only, to find templates to import that aren't in IBM's public catalog)."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
             },
             {
               "service_name": "schematics",
@@ -5734,7 +5734,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor on the team catalog and Viewer on the account's catalogs (read only, to find templates to import that aren't in IBM's public catalog)."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
             },
             {
               "service_name": "schematics",
