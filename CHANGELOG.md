@@ -2,7 +2,7 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.4.4
 
 - **Webhook deploys answer at once.** `POST /api/hooks/github` checks the signature and payload, replies `202` and deploys in the background, so GitHub no longer reports timeouts for large sites. The Code panel shows the outcome (deploying → deployed, or failed with the reason), stored in the bucket.
 - **Duplicate deliveries are skipped.** A redelivered `X-GitHub-Delivery` id (last 50 kept) or a push of the commit that is already live or deploying gets `200` "already deployed" and uses no quota.

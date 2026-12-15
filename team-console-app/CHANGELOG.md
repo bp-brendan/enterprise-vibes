@@ -2,7 +2,7 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## v2.8.0
 
 **One click deploy runs end to end: the deploy trusted profile** ([docs](../docs/team-console.md#one-click-deploy-templates)). New input `one_click_deploy_profile` (all flavors, default true, $0) creates the trusted profile IBM Cloud Projects deploys with, following IBM's documented model, and sets `PROJECT_DEPLOY_TRUSTED_PROFILE_ID` on the app, so Deploy goes from validate to deployed without anyone setting authentication in IBM Cloud Projects.
 
