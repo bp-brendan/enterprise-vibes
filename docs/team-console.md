@@ -748,6 +748,8 @@ Change settings through the project configuration in IBM Cloud Projects (open th
 
 A catalog **Update** runs the image of the new version: `app_image_reference` is empty by default and the image follows the release (`team-console:v<version>`, from `modules/team-console-core/release.tf`). A workspace that still stores an older official tag (from versions before 2.6.1) is upgraded too; you can also clear that value in the workspace variables. Set `app_image_reference` only to override deliberately, such as a digest (`…/team-console@sha256:…`) or your own registry. The sign-in page look you set in **Customize** is kept: Terraform sets it only when it creates it. Check the running release at `<console>/healthz` (`version`).
 
+Deployed with Terraform 1.12? [Upgrade the workspace's Terraform version](support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027) before 29 January 2027, for Workplane and for projects on a self-destruct timer.
+
 ### Fleet policy: settings the Platform Team sets or locks
 
 A Platform Team running many Workplanes can set Admin settings for all of them with the `fleet_policy` input (JSON). Empty, the default, changes nothing.

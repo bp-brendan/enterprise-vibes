@@ -6,6 +6,7 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 
 **Deploying**
 
+- **Terraform 1.14.** Every Clubhouse flavor, add-on and starter template now deploys with Terraform 1.14.9 instead of 1.12.2. IBM Cloud Schematics stops all jobs on Terraform 1.12, undeploy included, after 29 January 2027. **Existing deployments need a one-time workspace upgrade before then:** see [docs/support.md](docs/support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027). CI now fails on a missing, mixed or retired Terraform version in the catalog.
 - **The network rule is optional.** New hidden input `enable_cbr` (default `true`, so existing deployments are unchanged): `false` creates no Context-Based Restrictions zone or rule, for deployers without that account-level role, such as Workplane's one click deploy. The `cbr_rule_id` output is then empty and Security Posture says the rule is off.
 - **Least privilege for watsonx.ai.** The studio's trusted profile gets **Viewer and Writer** on watsonx.ai Runtime instead of Viewer and Editor, the same as Workplane.
 - **Internal Tools uses a current model.** The flavor preset the withdrawn `ibm/granite-3-3-8b-instruct`; it now uses `ibm/granite-4-h-small` like the others.
