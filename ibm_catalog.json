@@ -3639,14 +3639,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Editor on that one catalog, so IBM Cloud Projects can read its draft versions."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Viewer on that one catalog, so IBM Cloud Projects can read its templates."
             },
             {
               "service_name": "schematics",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there); Reader covers live architecture diagrams and the self-destruct cleanup check."
+              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there) and cover every workspace in the group; Reader covers live architecture diagrams and the self-destruct cleanup check."
             },
             {
               "service_name": "codeengine",
@@ -4681,14 +4681,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Editor on that one catalog, so IBM Cloud Projects can read its draft versions."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Viewer on that one catalog, so IBM Cloud Projects can read its templates."
             },
             {
               "service_name": "schematics",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there); Reader covers live architecture diagrams and the self-destruct cleanup check."
+              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there) and cover every workspace in the group; Reader covers live architecture diagrams and the self-destruct cleanup check."
             },
             {
               "service_name": "codeengine",
@@ -5723,14 +5723,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Editor on that one catalog, so IBM Cloud Projects can read its draft versions."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Viewer on that one catalog, so IBM Cloud Projects can read its templates."
             },
             {
               "service_name": "schematics",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there); Reader covers live architecture diagrams and the self-destruct cleanup check."
+              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there) and cover every workspace in the group; Reader covers live architecture diagrams and the self-destruct cleanup check."
             },
             {
               "service_name": "codeengine",

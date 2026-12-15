@@ -750,12 +750,13 @@ resource "ibm_iam_access_group_policy" "deploy_services" {
   }
 }
 
-# IBM Cloud Projects reads the template from the team catalog with the deploy profile's access. Versions Workplane imports
-# stay drafts there, and IBM makes drafts available to people with Editor on the catalog, so Editor on this one catalog.
+# IBM Cloud Projects reads the template from the team catalog with the deploy profile's access. Viewer, never Editor: a
+# deploy must not be able to change the templates Admins approved. Drafts need Editor, so Workplane (catalog Editor
+# through its own profile) makes the versions it imports pre-releases, which Viewers can use.
 resource "ibm_iam_access_group_policy" "deploy_catalog" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id
-  roles           = ["Editor"]
+  roles           = ["Viewer"]
   resources {
     service              = "globalcatalog-collection"
     resource_instance_id = ibm_cm_catalog.team_catalog.id
@@ -1450,7 +1451,9 @@ resource "ibm_iam_trusted_profile_link" "teardown_ce" {
 # Schematics in the Workplane resource group, where IBM Cloud Projects puts each project's workspaces. Editor and Manager
 # are what IBM documents for creating projects (docs: secure-enterprise "Creating a project", Before you begin); the app
 # itself only reads: live architecture diagrams (resource types, names and dependencies; Workplane keeps no attribute
-# values) and the self-destruct timer's check for resources that may not delete cleanly. Free (an IAM policy).
+# values) and the self-destruct timer's check for resources that may not delete cleanly. Manager covers every workspace
+# in the group, not only Workplane's projects: in the account's Default group that includes other teams' workspaces.
+# Free (an IAM policy).
 resource "ibm_iam_trusted_profile_policy" "teardown_schematics" {
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "Create projects (IBM Cloud Projects sets up Schematics workspaces in the Workplane resource group) and read their state: live architecture diagrams and the self-destruct timer's cleanup check."

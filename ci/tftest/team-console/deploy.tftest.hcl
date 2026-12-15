@@ -23,8 +23,8 @@ run "deploy_profile_least_privilege" {
     error_message = "The Deploys access group gets exactly five policies: IAM Identity, its own group, the resource group, the services in it and the team catalog."
   }
   assert {
-    condition     = toset(one([for p in module.team_console_core.deploy_access_policies : p.roles if p.service == "globalcatalog-collection"])) == toset(["Editor"])
-    error_message = "IBM Cloud Projects reads the team catalog's draft versions as the deploy profile: Editor on that catalog."
+    condition     = toset(one([for p in module.team_console_core.deploy_access_policies : p.roles if p.service == "globalcatalog-collection"])) == toset(["Viewer"])
+    error_message = "The deploy profile reads the team catalog and must not be able to change approved templates: Viewer only."
   }
   assert {
     condition     = toset(one([for p in module.team_console_core.deploy_access_policies : p.roles if p.service == "iam-identity"])) == toset(["Service ID creator", "User API key creator", "Administrator"])
