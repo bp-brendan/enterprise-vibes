@@ -641,3 +641,20 @@ test('empty Admin Home: one-click use-case tiles with Undo; apps cap at two rows
   assert.match(appJs, /action: \{ label: 'Undo', onClick: \(\) => \{ state\.appStarter = null; saveConfigPatch\(\{ apps: before \}/);
   assert.match(appJs, /const APP_ROWS_CAP = 2;/);
 });
+
+test('el() refuses a plain object child instead of printing "[object Object]"', () => {
+  assert.throws(() => ui.el('div', {}, [{ element: ui.el('span') }]), /not a Node/);
+  const chips = ui.filterChips({ options: [['all', 'All'], ['people', 'People']] });
+  const box = ui.el('div', {}, [chips.element, 3]);
+  assert.ok(!box.textContent.includes('[object Object]'));
+});
+
+test('Activity drawer: filter chips appended as a node, plain labels, Admin actor links open Manage team', () => {
+  const drawer = appJs.slice(appJs.indexOf('function openActivityDrawer'), appJs.indexOf('function outOfTokensActions'));
+  for (const m of drawer.matchAll(/ui\.filterChips\(\{[\s\S]*?\}\)(\.element)?/g)) assert.ok(m[1], 'filterChips() must append .element');
+  assert.ok(!/Rollback…/.test(drawer));
+  assert.match(drawer, /openTeamMember\(/);
+  assert.match(appJs, /function openTeamDrawer\(\{ focusEmail = '' \} = \{\}\)/);
+  assert.match(appJs, /isn’t on the team anymore/);
+  assert.match(appJs, /scrollIntoView\?\.\(\{ block: 'center'/);
+});

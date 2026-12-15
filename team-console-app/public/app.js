@@ -881,6 +881,17 @@ function openActivityDrawer() {
         if (state.me?.user) addPerson(state.me.user);
         for (const m of state.team?.members || []) addPerson(m);
 
+        // The meta line; for Admins the person's name in it opens Manage team on them. Members get plain text.
+        const actorMeta = (text, name, email) => {
+          const i = name ? text.indexOf(name) : -1;
+          if (!isAdmin() || i < 0 || name === 'Teamspace' || name === 'its owner') return el('span', { class: 'tc-muted-sm', text });
+          return el('span', { class: 'tc-muted-sm' }, [
+            text.slice(0, i),
+            el('a', { href: '#team', class: 'tc-link-inline tc-activity-actor', title: `Show ${name} in Manage team`, text: name, onClick: (e) => { e.preventDefault(); openTeamMember(email, name); } }),
+            text.slice(i + name.length)
+          ]);
+        };
+
         const entryRow = (a) => {
           const canRollbackSnapshot = Boolean(a.snapshotId);
           const canRollbackRepo = !canRollbackSnapshot && repoConnected && Boolean(a.commitSha);
@@ -906,7 +917,7 @@ function openActivityDrawer() {
 
           if (canRollback) {
             const openBtn = ui.toggleButton({
-              labels: ['Rollback…', 'Rollback…'],
+              labels: ['Rollback', 'Rollback'],
               className: 'tc-btn-subtle tc-btn-xs',
               onToggle: (open) => { confirmWrap.hidden = !open; }
             });
@@ -979,7 +990,7 @@ function openActivityDrawer() {
               a.detail && a.detail.replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '') !== headline ? el('p', { class: 'tc-activity-detail', text: a.detail }) : null,
               el('div', { class: 'tc-activity-meta' }, [
                 actorAvatar,
-                el('span', { class: 'tc-muted-sm', text: metaText }),
+                actorMeta(metaText, actorDisplay, matched?.email || a.actorEmail || ''),
                 agentBadge(a.agent)
               ]),
               canRollback ? confirmWrap : null
@@ -1007,7 +1018,7 @@ function openActivityDrawer() {
             failed ? el('p', { class: 'tc-activity-detail', text: `${failed} call${failed === 1 ? '' : 's'} failed.` }) : null,
             el('div', { class: 'tc-activity-meta' }, [
               agentClientTag(agentClientFor(g.calls[0]?.clientName, g.calls[0]?.tokenLabel), { title: g.calls[0]?.clientName || '' }),
-              el('span', { class: 'tc-muted-sm', text: `via ${g.agent} for ${ownerName} · Agent` }),
+              actorMeta(`via ${g.agent} for ${ownerName} · Agent`, ownerName, owner?.email || (String(g.owner || '').includes('@') ? g.owner : '')),
               agentBadge({ label: g.agent })
             ]),
             detail
@@ -1027,7 +1038,7 @@ function openActivityDrawer() {
             options: [['all', 'All'], ['people', 'People'], ['agents', 'Agents']],
             value: 'all',
             onChange: (v) => draw(v)
-          }),
+          }).element,
           rows
         );
         draw('all');
@@ -4919,7 +4930,35 @@ function teamspaceLinkRow() {
   return ui.copyButton({ text: url, label: 'Copy Teamspace link', ariaLabel: 'Copy Teamspace link', title: url, className: 'tc-btn-subtle tc-btn-xs tc-copy-link', onCopied: () => showToast('Copied Teamspace link') });
 }
 
-function openTeamDrawer() {
+/**
+ * Bring one member's card in Manage team into view (centred), move focus to it and highlight it for ~2s.
+ * Returns false when no card matches.
+ */
+function spotlightMember(root, email) {
+  const card = [...root.querySelectorAll('[data-member-email]')].find((c) => c.dataset.memberEmail === email);
+  if (!card) return false;
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  card.setAttribute('tabindex', '-1');
+  card.scrollIntoView?.({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+  card.focus({ preventScroll: true });
+  card.classList.add('is-spotlight');
+  setTimeout(() => card.classList.remove('is-spotlight'), 2000);
+  return true;
+}
+
+/** Activity → actor name (Admins): open Manage team on that person, or say they've left. */
+function openTeamMember(email, name) {
+  const em = String(email || '').trim().toLowerCase();
+  const onTeam = em && (state.team?.members || []).some((m) => String(m.email || '').toLowerCase() === em);
+  if (state.team && !onTeam) {
+    showToast(`${name || 'This person'} isn’t on the team anymore`);
+    return;
+  }
+  openTeamDrawer({ focusEmail: em });
+}
+
+function openTeamDrawer({ focusEmail = '' } = {}) {
+  let pendingFocus = String(focusEmail || '').trim().toLowerCase();
   const teamTitle = isAdmin() ? 'Manage team' : 'Your team';
   const teamSubtitle = isAdmin() ? 'Backed by IAM access groups (Users & Admins)' : 'Everyone in this Teamspace and how to reach them';
   openDrawer('team', teamTitle, teamSubtitle, 460, (body) => {
@@ -5082,7 +5121,7 @@ function openTeamDrawer() {
         const isNew = recentlyAdded.has(memberEmail);
         const flash = isNew && Date.now() - recentlyAdded.get(memberEmail) < 3000;
         listWrap.appendChild(
-          el('div', { class: `tc-list-box${flash ? ' is-new-flash' : ''}`, ...(isNew ? { 'data-new-member': '1' } : {}) }, [
+          el('div', { class: `tc-list-box${flash ? ' is-new-flash' : ''}`, 'data-member-email': memberEmail, ...(isNew ? { 'data-new-member': '1' } : {}) }, [
             el('div', { class: 'tc-member-head' }, [
               el('div', { style: 'display:flex;align-items:center;gap:0.65rem;min-width:0;flex:1;' }, [
                 avatarEl,
@@ -5110,6 +5149,11 @@ function openTeamDrawer() {
             ]) : null
           ])
         );
+      }
+      if (pendingFocus) {
+        const target = pendingFocus;
+        pendingFocus = '';
+        spotlightMember(listWrap, target);
       }
     }
 
