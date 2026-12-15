@@ -3217,13 +3217,21 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   border-radius: 12px;
   background: var(--tc-surface);
 }
-.tc-activity-top { display: flex; justify-content: space-between; gap: 0.6rem; align-items: center; font-size: 0.86rem; }
+.tc-activity-list > .tc-chip-scroller { margin-bottom: 0.1rem; }
+.tc-activity-rows { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-activity-top { display: flex; justify-content: space-between; gap: 0.6rem; align-items: flex-start; font-size: 0.86rem; }
+.tc-activity-headline { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.tc-activity-top > div { flex: none; }
+.tc-activity-actor { display: inline; }
 .tc-activity-row-actions { display: inline-flex; align-items: center; gap: 0.35rem; }
 .tc-activity-detail { margin: 0; font-size: 0.84rem; color: var(--tc-ink-secondary); overflow-wrap: anywhere; }
 .tc-activity-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin-top: 0.1rem;
 }
 .tc-activity-rollback-box {
@@ -4087,6 +4095,9 @@ body.tc-is-dragging, body.tc-is-dragging *, .tc-sortable.is-dragging { cursor: g
 /* Manage team: a member just added gets a short accent highlight (no motion under prefers-reduced-motion). */
 .tc-list-box.is-new-flash { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface)); transition: background-color 600ms ease; }
 @media (prefers-reduced-motion: reduce) { .tc-list-box.is-new-flash { transition: none; } }
+@keyframes tc-spotlight { from { background: color-mix(in srgb, var(--tc-accent-blue) 18%, var(--tc-surface)); } to { background: var(--tc-surface); } }
+.tc-list-box.is-spotlight { animation: tc-spotlight 2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .tc-list-box.is-spotlight { animation: none; background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface)); } }
 
 /* Customize → Style → Fonts: a live sample of the three roles. */
 .tc-font-preview {
