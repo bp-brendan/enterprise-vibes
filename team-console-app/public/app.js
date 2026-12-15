@@ -7762,7 +7762,7 @@ const KEY_WAYS = [
   { id: 'ci', name: 'CI / scripts' },
   { id: 'other-key', name: 'Other client without sign-in' }
 ];
-async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysChanged, onSeeAccess = null }) {
+async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysChanged, onSeeAccess = null, initialClient = '' }) {
   const me = state.me || {};
   const mcpUrl = me.mcpUrl || `${location.origin}/mcp`;
   // Demo mode previews the sign-in path (its own sign-in is simulated).
@@ -8017,10 +8017,16 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     timer = setTimeout(() => poll(baseline, startedAt), POLL_INTERVAL_MS);
   }
 
-  // Each group is self-contained: its chips, then the chosen way's panel (moved into whichever group was picked).
-  const groupBlock = (title, hint, g, tint) => (g ? ui.band([el('h4', { class: 'tc-connect-group-title', text: title }), el('p', { class: 'tc-muted-sm tc-connect-group-hint', text: hint }), g.element], { className: `tc-connect-group is-${tint}`, label: title }) : null);
-  const signInBlock = groupBlock('Sign in (recommended)', 'Your agent signs in through your browser. No key to copy or rotate.', signInGroup, 'signin');
-  const keyGroupBlock = groupBlock('Use a key', 'A key in an environment variable or connection, for watsonx Orchestrate, CI and other tools.', keyGroup, 'key');
+  // Three stacked accordion sections (ui.collapsibleSection): Sign in open, the others collapsed, each independent.
+  // The chosen way's panel (stepper + action) moves into whichever section's chips were picked, and opens it.
+  const groupBlock = (title, hint, g, open) => (g ? ui.collapsibleSection({ title, subtitle: hint, open, children: [g.element] }) : null);
+  const signInBlock = groupBlock('Sign in (recommended)', 'Your agent signs in through your browser. No key to copy or rotate.', signInGroup, true);
+  const keyGroupBlock = groupBlock('Use a key', 'A key in an environment variable or connection, for watsonx Orchestrate, CI and other tools.', keyGroup, !signInGroup);
+  const filesBlock = ui.collapsibleSection({
+    title: 'Prefer files?',
+    subtitle: 'AGENTS.md, MCP config and team skills to add to your repo.',
+    children: [el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, ['Download the ', kitLink(), ': AGENTS.md, MCP config and team skills to add to your repo.'])]
+  });
   const signInNote = oauth ? el('p', { class: 'tc-muted-sm tc-connect-signin', text: 'Sign in when your agent asks: Teamspace opens in your browser, you approve, and there’s no key to copy.' }) : null;
   const pane = el('div', { class: 'tc-connect-pane' }, [stepper, actionBox, signInNote, status]);
   function placePane(g) {
@@ -8028,22 +8034,27 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     if (!block) return;
     actionBox.hidden = false;
     if (signInNote) signInNote.hidden = g === keyGroup;
-    if (pane.parentNode !== block) { block.append(pane); pane.classList.remove('is-revealed'); void pane.offsetWidth; pane.classList.add('is-revealed'); }
+    block.setOpen?.(true);
+    const body = block.querySelector('.tc-settings-accordion-body') || block;
+    if (pane.parentNode !== body) { body.append(pane); pane.classList.remove('is-revealed'); void pane.offsetWidth; pane.classList.add('is-revealed'); }
   }
   placePane(first ? signInGroup : null);
   if (!first && keyGroupBlock && !signInBlock) placePane(keyGroup);
   panel.append(
-    el('div', { class: 'tc-settings-section' }, [
+    el('div', { class: 'tc-settings-section tc-connect-ways' }, [
       el('h3', { class: 'tc-settings-section-title', text: 'How do you want to connect?' }),
       signInBlock,
       keyGroupBlock,
       signInBlock || keyGroupBlock ? null : pane,
-      ui.band([
-        el('h4', { class: 'tc-connect-group-title', text: 'Prefer files?' }),
-        el('p', { class: 'tc-muted-sm tc-connect-group-hint' }, ['Download the ', kitLink(), ': AGENTS.md, MCP config and team skills to add to your repo.'])
-      ], { className: 'tc-connect-group is-files', label: 'Prefer files?' })
+      filesBlock
     ])
   );
+  // Deep link: preselect a client, which opens its section.
+  if (initialClient) {
+    const g = KEY_WAYS.some((w) => w.id === initialClient) ? keyGroup : signInGroup;
+    const chipEl = g?.element.querySelector(`.tc-filter-chip[data-value="${CSS.escape(initialClient)}"]`);
+    if (chipEl) { if (chipEl.getAttribute('aria-checked') === 'true') placePane(g); else chipEl.click(); }
+  }
   poll(null, Date.now());
   return { stop };
 }
@@ -8182,9 +8193,13 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
 }
 
 /* 6. Work with AI drawer (460px right panel): three tabs, Skills (Team | Starter inside) | Connect | Access (N).
-   Deep links: 'skills', 'team', 'starter' → Skills; 'connect' → Connect; 'access', 'connected', 'keys', 'tokens' → Access. */
+   Deep links: 'skills', 'team', 'starter' → Skills; 'connect' → Connect ('connect:<client id>', or { client }, opens that
+   client's section with it preselected); 'access', 'connected', 'keys', 'tokens' → Access. */
 const WAI_DEEP_LINKS = { skills: 'skills', team: 'skills', starter: 'skills', connect: 'connect', access: 'access', connected: 'access', keys: 'access', tokens: 'access' };
-function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '' } = {}) {
+function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '', client = '' } = {}) {
+  let initialClient = String(client || '');
+  if (typeof initialTab === 'string' && initialTab.startsWith('connect:')) { initialClient = initialTab.slice(8); initialTab = 'connect'; }
+  if (initialClient && !initialTab) initialTab = 'connect';
   const aiOn = state.config?.aiEnabled !== false;
   const admin = isAdmin();
   const canMint = admin || state.config?.mcpUserTokensEnabled !== false;
@@ -8229,7 +8244,9 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
         return;
       }
       if (view === 'connect') {
-        renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysChanged: () => api('/api/mcp-tokens').then((r) => setCount((r.tokens || []).filter((t) => t.active).length)).catch(() => {}), onSeeAccess: () => switcher.select('access', { focus: true }) })
+        const presetClient = initialClient;
+        initialClient = '';
+        renderConnectTab(panel, { canMint, setupPrompt, kitUrl, initialClient: presetClient, onKeysChanged: () => api('/api/mcp-tokens').then((r) => setCount((r.tokens || []).filter((t) => t.active).length)).catch(() => {}), onSeeAccess: () => switcher.select('access', { focus: true }) })
           .then((ctl) => { connectCtl = ctl; })
           .catch((e) => showToast(e.message));
         return;
