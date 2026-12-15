@@ -141,6 +141,8 @@ export function loadConfig(env = process.env) {
 
     sessionSecret: (env.SESSION_SECRET || '').trim(),
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
+    // When Terraform issued the launch token (RFC 3339). The link works for 7 days from then; missing or invalid = expired.
+    bootstrapTokenIssuedAt: (env.BOOTSTRAP_TOKEN_ISSUED_AT || '').trim(),
     mcpApiToken: (env.MCP_API_TOKEN || '').trim(),
     mcpUserTokensEnabled: parseBool(env.MCP_USER_TOKENS_ENABLED, true),
     // Optional watsonx Orchestrate instance (tile deep link + guided setup). Never created or changed by Workplane.

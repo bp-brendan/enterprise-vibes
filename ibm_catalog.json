@@ -4170,6 +4170,15 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "rotate_bootstrap_token",
+              "display_name": "New Launch Link",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to issue a new one-time workplane_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in."
+            },
+            {
               "key": "rotate_repo_webhook_secret",
               "display_name": "Rotate Repo Webhook Secret",
               "type": "number",
@@ -4507,7 +4516,7 @@
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",
@@ -5204,6 +5213,15 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "rotate_bootstrap_token",
+              "display_name": "New Launch Link",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to issue a new one-time workplane_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in."
+            },
+            {
               "key": "rotate_repo_webhook_secret",
               "display_name": "Rotate Repo Webhook Secret",
               "type": "number",
@@ -5541,7 +5559,7 @@
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",
@@ -6238,6 +6256,15 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "rotate_bootstrap_token",
+              "display_name": "New Launch Link",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to issue a new one-time workplane_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in."
+            },
+            {
               "key": "rotate_repo_webhook_secret",
               "display_name": "Rotate Repo Webhook Secret",
               "type": "number",
@@ -6575,7 +6602,7 @@
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",

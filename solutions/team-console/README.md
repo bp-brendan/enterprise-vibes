@@ -28,8 +28,9 @@ Set `team_repo` (plus `github_token` to save changes) to keep the Workplane conf
 ## After you deploy
 
 1. When the deploy finishes, IBM Cloud Projects shows the configuration's next steps with an **Open Workplane** link (`next_step_primary_url`). If you don't see it, open the configuration's **Outputs** and use `workplane_url`.
-2. First visit: reveal the sensitive `workplane_launch_url` output in the same Outputs list and open it. It signs the deployer in once as Admin, without a password.
+2. First visit: reveal the sensitive `workplane_launch_url` output in the same Outputs list and open it. It signs the deployer in once as Admin, without a password, and expires 7 days after it was issued.
 3. Later visits: sign in at `workplane_url` with your IBM Cloud email (Google, or email and password). Only members of the Workplane `Users` or `Admins` access group get in.
+4. Can't sign in? Set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), deploy, and open the new `workplane_launch_url`.
 
 
 The [owner and developer guide](../../docs/team-console.md) covers:

@@ -382,6 +382,12 @@ variable "orchestrate_write_access" {
   nullable    = false
 }
 
+variable "rotate_bootstrap_token" {
+  type        = string
+  description = "Change this to any new value (for example today's date) to issue a new one-time workplane_launch_url on the next deploy, even if the old link was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in. Leave null to keep the current link."
+  default     = null
+}
+
 variable "rotate_repo_webhook_secret" {
   type        = number
   description = "Increase by 1 (0 → 1 → 2 …) to rotate the GitHub webhook secret on the next deploy. The new value is the repo_webhook_secret output; the previous secret keeps working for 7 days (overlap) so you can update the webhook in GitHub without missed deliveries. Default 0 (never rotated). Only ever increase it."
