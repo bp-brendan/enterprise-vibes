@@ -64,7 +64,7 @@ test('retail: sanitization keeps no attribute values, sensitive values, outputs 
     renderSvg(layout, DEFAULT_DIAGRAM_STYLE, { title: 't', interactive: true }),
     toCatalogSvg(catalogLayout(overviewGraph(g)), DEFAULT_DIAGRAM_STYLE, { title: 't' })
   ].join('\n');
-  for (const leak of [RETAIL_SECRET_MARKER, 'teamspace.example', 'env:prod', 'owner:platform-team', 'retail-vpc', 'adminpassword', 'preshared_key', 'credentials_json', 'postgres_admin_password', 'ibm_iam_account_settings', 'lineage']) {
+  for (const leak of [RETAIL_SECRET_MARKER, 'workplane.example', 'env:prod', 'owner:platform-team', 'retail-vpc', 'adminpassword', 'preshared_key', 'credentials_json', 'postgres_admin_password', 'ibm_iam_account_settings', 'lineage']) {
     assert.ok(!out.includes(leak), `${leak} leaked`);
   }
 });

@@ -97,9 +97,10 @@ export function loadConfig(env = process.env) {
     region: (env.IBM_REGION || 'us-south').trim(),
     accountId: (env.ACCOUNT_ID || '').trim(),
     resourceGroupId: (env.RESOURCE_GROUP_ID || '').trim(),
-    // Workplane's own resource group by name (deploys fill templates' resource group inputs with it), and the extra
+    // Workplane's own resource group by name, never shortened (the Projects API takes the name, and deploys fill
+    // templates' resource group inputs with it), and the extra
     // groups the deploy trusted profile was given access to (deploy_allowed_resource_groups, JSON list or commas).
-    resourceGroupName: (env.RESOURCE_GROUP_NAME || (demoMode ? 'workplane-demo' : '')).trim().slice(0, 40),
+    resourceGroupName: (env.RESOURCE_GROUP_NAME || (demoMode ? 'workplane-demo' : '')).trim(),
     deployAllowedResourceGroups: parseGroupList(env.DEPLOY_ALLOWED_RESOURCE_GROUPS),
     // Their IDs by name (Terraform), for templates whose resource group input takes an ID.
     deployResourceGroupIds: parseGroupIds(env.DEPLOY_ALLOWED_RESOURCE_GROUP_IDS),

@@ -90,7 +90,7 @@ locals {
 
   resource_group_note = (
     local.use_existing_rg ? "Workplane uses the existing resource group ${try(trimspace(var.existing_resource_group_name), "")}." :
-    local.rg_lite_fallback ? "This is a Lite account, which allows only one resource group, so Workplane uses the default resource group. After upgrading the account, set resource_group_mode = dedicated to give Workplane its own group." :
+    local.rg_lite_fallback ? "This is a Lite account, which allows only one resource group, so Workplane uses the default resource group. Code Engine, which Workplane runs on, needs a Pay-As-You-Go (or Subscription) account: upgrade it first, then set resource_group_mode = dedicated to give Workplane its own group." :
     local.create_rg ? "Workplane has its own resource group; the Users and Admins access groups and Team Catalog projects are scoped to it." :
     "Workplane uses the account's default resource group (resource_group_mode = default)."
   )
@@ -154,6 +154,33 @@ locals {
   auto_cos_crn        = try(terraform_data.lite_reuse["cos"].input, "") != "" ? terraform_data.lite_reuse["cos"].input : null
   auto_wx_runtime_crn = try(terraform_data.lite_reuse["wx_runtime"].input, "") != "" ? terraform_data.lite_reuse["wx_runtime"].input : null
   auto_wx_studio_crn  = try(terraform_data.lite_reuse["wx_studio"].input, "") != "" ? terraform_data.lite_reuse["wx_studio"].input : null
+
+  # IBM's one-time authorizations for IBM Cloud Projects (data.http.service_authorizations), and which the deployer can't
+  # see. An unreadable list counts as nothing missing: the app explains a validation that fails for this reason.
+  iam_api                      = var.provider_visibility == "private" ? "https://private.iam.cloud.ibm.com" : "https://iam.cloud.ibm.com"
+  service_authorizations       = try(data.http.service_authorizations[0].status_code == 200 ? jsondecode(data.http.service_authorizations[0].response_body).policies : null, null)
+  projects_authorizations_need = { schematics = "Schematics", resource-group = "resource groups", globalcatalog-collection = "Catalog Management" }
+  projects_authorizations_have = flatten([
+    for p in coalesce(local.service_authorizations, []) : [
+      for r in try(p.resources, []) : [for a in try(r.attributes, []) : a.value if contains(["serviceName", "resourceType"], a.name)]
+    ] if anytrue(flatten([for s in try(p.subjects, []) : [for a in try(s.attributes, []) : a.name == "serviceName" && a.value == "project"]]))
+  ])
+  projects_authorizations_missing = local.service_authorizations == null ? [] : [for k, label in local.projects_authorizations_need : label if !contains(local.projects_authorizations_have, k)]
+  projects_authorizations_note = length(local.projects_authorizations_missing) == 0 ? "" : join(" ", [
+    "IBM Cloud Projects may not be set up in this account yet: the deploying identity can't see its authorizations for ${join(", ", local.projects_authorizations_missing)}, and projects can't validate or deploy without them.",
+    "Once, as the account owner or an administrator, create any project at https://cloud.ibm.com/projects (IBM Cloud adds the authorizations; you can delete the project again).",
+  ])
+
+  # Lite instances Workplane found in the account (one per service per account) outside the groups deploys reach. Templates
+  # that reuse them, such as Enterprise Vibes Clubhouse, look with the deploy profile's access and wouldn't see them.
+  deploy_group_ids = concat([local.resource_group_id], [for g in data.ibm_resource_group.deploy_allowed : g.id])
+  lite_outside = var.one_click_deploy_profile ? distinct(flatten([
+    for k, list in local.lite_candidates : [for r in list : { name = try(r.name, k), group = try(r.resource_group_id, "") } if try(r.resource_group_id, "") != "" && !contains(local.deploy_group_ids, try(r.resource_group_id, ""))]
+  ])) : []
+  deploy_lite_note = length(local.lite_outside) == 0 ? "" : join(" ", [
+    "Templates that reuse the account's free Lite instances can't see ${join(", ", [for i in local.lite_outside : i.name])}: one click deploys reach only Workplane's resource group and deploy_allowed_resource_groups.",
+    "IBM Cloud allows one Lite instance per service, so such a deploy fails. To allow it, add the instances' resource group (${join(", ", distinct([for i in local.lite_outside : try([for g in local.account_resource_groups : g.name if g.id == i.group][0], i.group)]))}) to deploy_allowed_resource_groups; deploys can then manage everything in that group.",
+  ])
 
   effective_tags = distinct(concat(
     var.resource_tags,

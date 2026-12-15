@@ -18,6 +18,7 @@ Checks:
 - every starter template in starter-templates/<name>/ has the same input/output parity with its own ibm_catalog.json;
 - image inputs (IMAGE_INPUTS) have an empty default in the catalog and in Terraform, so catalog updates never
   keep a pinned image, and each release.tf release_version matches its changelog (and package.json);
+- each product's version equals the release_version it deploys (the add-ons follow Clubhouse's);
 - watsonx.ai model presets and defaults are models the app supports (IBM withdraws models over time);
 - the Clubhouse release notes links and the image tag named in its docs match release.tf;
 - placeholder dependency IDs (TODO-...) fail: offer an add-on only once it is listed and has a real offering ID
@@ -63,6 +64,13 @@ TERRAFORM_WARN_DAYS = 180
 RELEASE_FILES = {
     "modules/team-console-core/release.tf": ("team-console-app/CHANGELOG.md", "team-console-app/package.json"),
     "solutions/quickstart/release.tf": ("CHANGELOG.md", None),
+}
+# Product name -> the release.tf its version follows. The add-ons have no release of their own: they ship with Clubhouse.
+PRODUCT_RELEASES = {
+    "enterprise-vibes": "solutions/quickstart/release.tf",
+    "enterprise-vibes-saml-sso": "solutions/quickstart/release.tf",
+    "enterprise-vibes-devsecops": "solutions/quickstart/release.tf",
+    "team-console": "modules/team-console-core/release.tf",
 }
 
 # Terraform folder -> the app source that lists the watsonx.ai models it supports (id: '...').
@@ -138,6 +146,20 @@ def check_image_defaults_and_versions(failures):
                             f"{released and released.group(1)}")
         if pkg and m and json.load(open(pkg)).get("version") != m.group(1):
             failures.append(f"{pkg}: version must equal {path} release_version {m.group(1)}")
+
+
+def check_product_versions(catalog, failures):
+    """Each product's catalog version is the release it deploys. IBM's Add product takes this field as the version when a
+    product is added to another catalog, so a stale one can't be corrected there."""
+    for product in catalog["products"]:
+        path = PRODUCT_RELEASES.get(product["name"])
+        if not path:
+            failures.append(f'{product["name"]}: add it to PRODUCT_RELEASES with the release.tf its version follows')
+            continue
+        with open(path) as f:
+            release = re.search(r'release_version\s*=\s*"([\d.]+)"', f.read()).group(1)
+        if product.get("version") != release:
+            failures.append(f'{product["name"]}: version {product.get("version")} must equal {path} release_version {release}')
 
 
 def check_terraform_versions(catalog, failures, warnings, today=None):
@@ -220,6 +242,7 @@ def main():
     products = {p["name"]: p for p in catalog["products"]}
     checked = check_starter_templates(failures)
     check_image_defaults_and_versions(failures)
+    check_product_versions(catalog, failures)
     check_models(catalog, failures)
     check_release_mentions(catalog, failures)
 

@@ -1,3 +1,4 @@
+import { OWNER_EMAIL_KEY } from '../public/ownerEmail.js';
 import { NETWORK_RULE_KEY } from './deployProfileInputs.js';
 import { httpError } from './errors.js';
 
@@ -8,8 +9,8 @@ import { httpError } from './errors.js';
  * resource group input Workplane can fill make their own group or use the account's Default group: Admins only.
  */
 
-/** IBM Cloud resource group names: letters, digits, spaces, hyphens and underscores, at most 40 characters. */
-export const RESOURCE_GROUP_NAME_PATTERN = '^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$';
+/** Resource group names as the Projects API takes them: up to 64 characters, no quotes, backticks or <>{}, no outer spaces. */
+export const RESOURCE_GROUP_NAME_PATTERN = '^[^\\s\'"`<>{}](?:[^\'"`<>{}\\x00-\\x1F]{0,62}[^\\s\'"`<>{}])?$';
 const NAME_RE = new RegExp(RESOURCE_GROUP_NAME_PATTERN);
 export const MAX_ALLOWED_RESOURCE_GROUPS = 5;
 
@@ -155,13 +156,13 @@ function fillableGroups(item, allowed, ids) {
 /**
  * A template's real resource group inputs (read from Catalog Management) added to its known ones, replacing any of
  * the same key: so a template shown with placeholder inputs can be filled and locked like any other. The network rule
- * input comes along too (src/deployProfileInputs.js).
+ * input (src/deployProfileInputs.js) and the owner's email input (public/ownerEmail.js) come along too.
  */
 export function mergeResourceGroupVars(variables, real) {
   const list = Array.isArray(variables) ? variables : [];
   const realList = (Array.isArray(real) ? real : []).filter((v) => v && v.key);
   const { nameKeys, idKeys, useExistingKey } = resourceGroupInputs(realList);
-  const keys = new Set([...nameKeys, ...idKeys, ...(useExistingKey ? [useExistingKey] : []), NETWORK_RULE_KEY]);
+  const keys = new Set([...nameKeys, ...idKeys, ...(useExistingKey ? [useExistingKey] : []), NETWORK_RULE_KEY, OWNER_EMAIL_KEY]);
   const add = realList.filter((v) => keys.has(v.key));
   return [...list.filter((v) => !keys.has(v?.key)), ...add];
 }
@@ -247,7 +248,7 @@ export function enforceResourceGroup(item, { chosen, inputs, allowed = [], role 
   }
   const { nameKeys, idKeys, useExistingKey } = resourceGroupInputs(item.variables);
   const usable = fillableGroups(item, allowed, ids);
-  const refuse = (value) => httpError(400, `Deploys can only go to ${groupsText(usable)}, set by your Admins. "${String(value).slice(0, 40)}" isn't allowed.`);
+  const refuse = (value) => httpError(400, `Deploys can only go to ${groupsText(usable)}, set by your Admins. "${String(value).slice(0, 64)}" isn't allowed.`);
   const match = (value) => usable.find((n) => n.toLowerCase() === String(value ?? '').trim().toLowerCase());
   const matchId = (value) => usable.find((n) => ids[n.toLowerCase()] && ids[n.toLowerCase()] === String(value ?? '').trim());
   const hasChoice = chosen !== undefined && chosen !== null && String(chosen).trim() !== '';

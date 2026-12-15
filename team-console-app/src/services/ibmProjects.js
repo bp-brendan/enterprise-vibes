@@ -1,7 +1,11 @@
 import { httpError, logError } from '../errors.js';
-import { keepUpstream, upstreamDetails, upstreamError } from '../upstream.js';
+import { keepUpstream, plainText, upstreamDetails, upstreamError } from '../upstream.js';
 import { asOutage } from '../outage.js';
 import { sanitizeState } from '../architecture.js';
+import { SCHEMATICS_REGIONS } from './ibmClient.js';
+import { isEmail, OWNER_EMAIL_KEY } from '../../public/ownerEmail.js';
+import { declaredSensitivity, needsDeclaration, shownOutput } from '../outputs.js';
+import { attentionText } from './projectEvents.js';
 import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
 
 const DEMO_PROJECTS = [
@@ -108,8 +112,8 @@ const DEMO_PROJECTS = [
     consoleUrl: 'https://cloud.ibm.com/projects/proj-retail',
     architectures: [{ configName: 'retail-platform', locatorId: 'ibm-cloud-curated.da-retail-platform' }],
     outputs: [
-      { key: 'api_url', value: 'https://api.shop.teamspace.example', sensitive: false },
-      { key: 'storefront_url', value: 'https://www.shop.teamspace.example', sensitive: false },
+      { key: 'api_url', value: 'https://api.shop.workplane.example', sensitive: false },
+      { key: 'storefront_url', value: 'https://www.shop.workplane.example', sensitive: false },
       { key: 'cluster_ingress', value: 'retail-ocp-prod.us-south.containers.appdomain.example', sensitive: false },
       { key: 'event_streams_brokers', value: 'broker-0.retail-es.us-south.eventstreams.example:9093,broker-1.retail-es.us-south.eventstreams.example:9093', sensitive: false },
       { key: 'postgres_host', value: 'retail-pg.private.us-south.databases.example:31432', sensitive: false },
@@ -193,27 +197,24 @@ function classifyProjectState(configs = []) {
   for (const c of configs) {
     if (Array.isArray(c?.needs_attention_state)) {
       for (const item of c.needs_attention_state) {
-        attention.push({
-          configName: c.name || c.id,
-          event_id: item.event_id || 'attention',
-          message: item.message || (item.event_id ? stateLabel(item.event_id) : 'Needs attention')
-        });
+        const message = attentionText(item);
+        if (message) attention.push({ configName: c.definition?.name || c.name || c.id, event_id: item.event_id || 'attention', message });
       }
     }
   }
-  const failed = states.find((s) => ['deploy_failed', 'deploying_failed', 'validating_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed'].includes(s));
+  const failed = states.find((s) => ['deploy_failed', 'deploying_failed', 'validating_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed', 'undeploying_failed', 'apply_failed'].includes(s));
   if (failed) {
     return { status: failed, statusLabel: stateLabel(failed), statusTone: 'red', needsAttentionState: attention };
   }
   // A validate or deploy running in IBM Cloud Projects (from Workplane or the console) shows as such, never as Draft.
-  const running = ['deploying', 'validating'].find((s) => states.includes(s));
+  const running = ['deploying', 'undeploying', 'validating'].find((s) => states.includes(s));
   if (running) {
     return { status: running, statusLabel: `${stateLabel(running)}…`, statusTone: 'neutral', needsAttentionState: attention };
   }
   if (attention.length > 0) {
     return { status: 'needs_attention', statusLabel: 'Needs attention', statusTone: 'yellow', needsAttentionState: attention };
   }
-  if (states.some((s) => s === 'deployed' || s === 'installed')) {
+  if (states.some((s) => s === 'deployed' || s === 'installed' || s === 'applied')) {
     return { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', needsAttentionState: [] };
   }
   return { status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [] };
@@ -222,6 +223,30 @@ function classifyProjectState(configs = []) {
 const MAX_RESOURCE_CONFIGS = 5;
 const MAX_RESOURCES_PER_CONFIG = 25;
 const RESOURCE_CACHE_MS = 60 * 1000;
+const TRUST_ATTEMPTS = 4;
+const TRUST_RETRY_MS = 3000;
+const NEW_PROJECT_ATTEMPTS = 4;
+const NEW_PROJECT_RETRY_MS = 2000;
+
+/**
+ * The state of an earlier version that may still hold resources under an edited draft or a failed validation: deployed,
+ * partly deployed (a failed deploy leaves what it made), or on its way in or out. '' when there's none.
+ */
+const HOLDING_STATES = new Set(['deployed', 'applied', 'deploying_failed', 'deploy_failed', 'apply_failed', 'undeploying_failed', 'deploying', 'undeploying']);
+function heldState(c) {
+  const state = (v) => String(v?.state || '').toLowerCase();
+  // Any deployed version counts, whatever its state says now: validating it again (Deploy again) makes it read
+  // validating_failed, validated or superseded while its resources are still there.
+  if (c?.deployed_version) return HOLDING_STATES.has(state(c.deployed_version)) ? state(c.deployed_version) : 'deployed';
+  if (HOLDING_STATES.has(state(c?.approved_version))) return state(c.approved_version);
+  // A deploy that failed partway and was validated again may leave no version marked: the last run still says so.
+  return c?.last_deployed && lastUndeploy(c) !== 'succeeded' ? 'deployed' : '';
+}
+/** How the last undeploy ended ('succeeded', 'failed'), or '' when there was none or IBM Cloud didn't say. */
+function lastUndeploy(c) {
+  const r = String(c?.last_undeployed?.result || '').toLowerCase();
+  return r === 'passed' ? 'succeeded' : r;
+}
 
 /** Region from a CRN (crn:v1:bluemix:public:<service>:<region>:a/<account>:<instance>::). */
 export function crnRegion(crn) {
@@ -287,16 +312,38 @@ export function ibmErrorMessage(bodyText) {
   try {
     const body = JSON.parse(bodyText || '{}');
     const msg = body?.errors?.[0]?.message || body?.message || '';
-    return String(msg).replace(/\s+/g, ' ').trim().slice(0, 200);
+    const text = typeof msg === 'string' ? msg : msg?.message || '';
+    // Some messages wrap another service's JSON: words only, never markup or JSON.
+    return plainText(text, 200);
   } catch {
     return '';
   }
 }
 
+/** The regions IBM Cloud Projects keeps projects in (Projects API: create a project, `location`). */
+export const PROJECT_LOCATIONS = ['us-south', 'us-east', 'eu-gb', 'eu-de', 'ca-tor'];
+/** Where a project lives for a region Projects isn't in: the nearest one. Its resources still go to the region asked for. */
+export function projectLocation(region) {
+  const r = String(region || '').trim().toLowerCase();
+  if (PROJECT_LOCATIONS.includes(r)) return r;
+  return r.startsWith('eu-') ? 'eu-de' : r.startsWith('ca-') ? 'ca-tor' : 'us-south';
+}
+
+/**
+ * A workspace's ID and region from a configuration's `schematics.workspace_crn`
+ * (crn:v1:bluemix:public:schematics:<region>:a/<account>:<guid>:workspace:<workspace ID>), or null.
+ */
+export function workspaceFromCrn(crn) {
+  const id = String(crn || '').match(/:workspace:([A-Za-z0-9._-]{1,128})$/)?.[1] || '';
+  if (!id) return null;
+  const region = [crnRegion(crn), id.split('.')[0]].find((r) => SCHEMATICS_REGIONS.includes(r)) || '';
+  return { id, region };
+}
+
 /** A catalog version's locator: `<catalog ID>.<version ID>`. */
 export const isVersionLocator = (v) => /^[\w-]+\.[\w.-]+$/.test(String(v || ''));
 
-export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false, importedProjectIds = async () => [], now = () => new Date() } = {}) {
+export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false, importedProjectIds = async () => [], now = () => new Date(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const demoState = structuredClone(DEMO_PROJECTS);
   // Demo: the sandbox runs on a self-destruct timer that's 100 minutes from the start, so the warning shows.
   const demoTags = new Map([['proj-sandbox', [`${EXPIRES_TAG}:${formatExpiry(new Date(now().getTime() + 100 * 60 * 1000))}`, `${OWNER_TAG}:demo`]]]);
@@ -312,7 +359,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, expose: false, message: `Projects API GET ${path} failed (${res.status}): ${detail.slice(0, 200)}` });
+      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, expose: false, message: `Projects API GET ${path} failed (${res.status}): ${plainText(detail)}` });
     }
     return res.json();
   }
@@ -339,24 +386,72 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return Object.defineProperty(body && typeof body === 'object' ? body : {}, '__transactionId', { value: transactionId, enumerable: false });
   }
 
-  async function apiPost(path, payload) {
+  /** `alreadyOk`: a 304 or 409 ("the entity is already in the requested state") is an answer, not a failure. */
+  async function apiSend(method, path, payload, { alreadyOk = false } = {}) {
     const token = await iamClient.getAccessToken();
     const res = await fetchImpl(`${config.projectsApiUrl}${path}`, {
-      method: 'POST',
+      method,
       headers: {
         Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
+        ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
         Accept: 'application/json'
       },
-      body: JSON.stringify(payload)
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) })
     });
+    const text = await res.text().catch(() => '');
+    if (alreadyOk && (res.status === 304 || res.status === 409)) return { already: true };
     if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      const err = upstreamError('IBM Cloud Projects', res, { bodyText: detail, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502, message: `IBM Cloud Projects API error (${res.status}): ${detail.slice(0, 200)}` });
-      err.ibmMessage = ibmErrorMessage(detail);
+      const err = upstreamError('IBM Cloud Projects', res, { bodyText: text, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502 });
+      err.ibmMessage = ibmErrorMessage(text);
       throw err;
     }
-    return res.json();
+    try {
+      return text ? JSON.parse(text) : {};
+    } catch {
+      return {};
+    }
+  }
+  const apiPost = (path, payload, opts) => apiSend('POST', path, payload, opts);
+
+  /** Every page of a list (`limit` is at most 100; `next.href` carries the `token` for the next page). */
+  async function apiList(path, key, maxPages = 5) {
+    const out = [];
+    let token = '';
+    for (let page = 0; page < maxPages; page += 1) {
+      const resp = await apiGet(`${path}?limit=100${token ? `&token=${encodeURIComponent(token)}` : ''}`);
+      if (Array.isArray(resp?.[key])) out.push(...resp[key]);
+      try {
+        token = resp?.next?.href ? new URL(resp.next.href, config.projectsApiUrl).searchParams.get('token') || '' : '';
+      } catch {
+        token = '';
+      }
+      if (!token) break;
+    }
+    return out;
+  }
+
+  /**
+   * A project's configurations. The list gives only a summary (name, state, versions); outputs, needs-attention items
+   * and the workspace come with each configuration's own record, read for the ones that have run (`details`).
+   */
+  async function listConfigs(projectId, { details = false } = {}) {
+    const base = `/v1/projects/${encodeURIComponent(projectId)}/configs`;
+    const list = await apiList(base, 'configs');
+    if (!details) return list;
+    let budget = MAX_RESOURCE_CONFIGS;
+    return Promise.all(
+      list.map(async (c) => {
+        const ran = !['', 'draft'].includes(String(c?.state || '').toLowerCase()) || c?.deployed_version || c?.approved_version;
+        if (!c?.id || !ran || budget <= 0) return c;
+        budget -= 1;
+        const full = await apiGet(`${base}/${encodeURIComponent(c.id)}`).catch(() => null);
+        if (!full) return { ...c, unread: true };
+        const outputs = Array.isArray(full.outputs) ? full.outputs : [];
+        // IBM left the sensitive flag off some outputs: ask what the template declares before showing them.
+        const declared = outputs.some(needsDeclaration) ? await outputDeclarations(full.schematics?.workspace_crn) : {};
+        return { ...c, outputs, declared, inputs: full.definition?.inputs || {}, needs_attention_state: full.needs_attention_state, last_deployed: full.last_deployed, last_undeployed: full.last_undeployed };
+      })
+    );
   }
 
   /** Sample projects shown next to real ones when an Admin (or the DA) turns sample data on. Marked, never written. */
@@ -411,29 +506,25 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
     }
     try {
-      const list = await apiGet('/v1/projects?limit=50');
-      const items = Array.isArray(list?.projects) ? list.projects : [];
+      const items = await apiList('/v1/projects', 'projects');
       const results = [];
-      for (const p of items) {
-        let configs = [];
-        try {
-          const cfgResp = await apiGet(`/v1/projects/${encodeURIComponent(p.id)}/configs?limit=50`);
-          configs = Array.isArray(cfgResp?.configs) ? cfgResp.configs : [];
-        } catch (err) {
-          logError(`Failed listing configs for project ${p.id}`, err);
-        }
+      const configsOf = await Promise.all(
+        items.map((p) =>
+          listConfigs(p.id, { details: true }).catch((err) => {
+            logError(`Failed listing configs for project ${p.id}`, err);
+            return null;
+          })
+        )
+      );
+      for (const [i, p] of items.entries()) {
+        const configs = configsOf[i] || [];
         const classified = classifyProjectState(configs);
         const outputs = [];
         for (const c of configs) {
           if (Array.isArray(c?.outputs)) {
             for (const o of c.outputs) {
               if (o?.name) {
-                outputs.push({
-                  key: String(o.name),
-                  value: o.sensitive ? '••••••••' : String(o.value ?? ''),
-                  sensitive: Boolean(o.sensitive),
-                  configName: c.name || c.id
-                });
+                outputs.push({ ...shownOutput(o, c.declared?.[o.name], c.inputs?.[OWNER_EMAIL_KEY]), configName: c.definition?.name || c.name || c.id });
               }
             }
           }
@@ -441,16 +532,20 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         results.push({
           id: p.id,
           crn: String(p.crn || ''),
-          configs: configs.filter((c) => c?.id).map((c) => ({ id: String(c.id), name: String(c.definition?.name || c.name || c.id), state: String(c.state || '') })),
+          configs: configs.filter((c) => c?.id).map((c) => ({ id: String(c.id), name: String(c.definition?.name || c.name || c.id), state: String(c.state || ''), ...(heldState(c) ? { heldState: heldState(c) } : {}), ...(lastUndeploy(c) ? { lastUndeploy: lastUndeploy(c) } : {}), ...(c.unread ? { unread: true } : {}) })),
           name: p.definition?.name || p.id,
           region: p.location || config.region,
           resourceGroupId: p.resource_group_id || '',
           configCount: configs.length,
+          // The teardown job must not take "couldn't read them" for "nothing left to undeploy".
+          ...(configsOf[i] ? {} : { configsUnavailable: true }),
           status: classified.status,
           statusLabel: classified.statusLabel,
           statusTone: classified.statusTone,
           needsAttentionState: classified.needsAttentionState,
           consoleUrl: `https://cloud.ibm.com/projects/${encodeURIComponent(p.id)}`,
+          // Whether the template was given its owner (never who), and how they sign in, for the first-visit note.
+          ...(configs.some((c) => isEmail(c.inputs?.[OWNER_EMAIL_KEY])) ? { ownerSet: true, ownerSignIn: configs.map((c) => String(c.inputs?.owner_signin || '')).find((m) => ['google', 'password'].includes(m)) || 'both' } : {}),
           architectures: configs
             .filter((c) => c?.definition?.locator_id)
             .map((c) => ({ configName: c.definition?.name || c.name || c.id, locatorId: String(c.definition.locator_id) })),
@@ -558,6 +653,17 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     if (config.demoMode) return demoDetail(projectId);
     return apiGetFresh(configPath(projectId, configId));
   }
+  /**
+   * Set one input on a configuration that hasn't run yet (PATCH …/configs/{id}). IBM calls the body a change delta but
+   * doesn't say whether `inputs` merges or replaces, so every current input is sent along, and the answer is checked:
+   * false when anything else changed.
+   */
+  async function setConfigInput(projectId, configId, inputs, key, value) {
+    const next = { ...inputs, [key]: value };
+    const saved = await apiSend('PATCH', configPath(projectId, configId), { definition: { inputs: next } });
+    const got = saved?.definition?.inputs || {};
+    return Object.keys(next).every((k) => JSON.stringify(got[k]) === JSON.stringify(next[k]));
+  }
   /** POST …/configs/{id}/validate: Projects runs the Schematics plan and Code Risk Analyzer checks. */
   async function validateConfig(projectId, configId) {
     if (config.demoMode) {
@@ -566,30 +672,58 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       if (/fail/i.test(proj?.name || '')) demoConfigs.get(projectId).fail = true;
       return { state: 'validating' };
     }
-    return apiPost(`${configPath(projectId, configId)}/validate`, {});
+    return apiPost(`${configPath(projectId, configId)}/validate`, undefined, { alreadyOk: true });
   }
-  /** POST …/configs/{id}/approve, with a comment saying who approved it and why. */
+  /** POST …/configs/{id}/approve, with a comment saying who approved it and why (it only takes a validated configuration). */
   async function approveConfig(projectId, configId, comment = '') {
     if (config.demoMode) return demoMove(projectId, 'approved');
-    return apiPost(`${configPath(projectId, configId)}/approve`, { comment: String(comment).slice(0, 256) });
+    return apiPost(`${configPath(projectId, configId)}/approve`, { comment: String(comment || 'Approved in Workplane').slice(0, 256) }, { alreadyOk: true });
   }
   /** POST …/configs/{id}/deploy: Projects runs the Schematics apply for the approved version. */
   async function deployConfig(projectId, configId) {
     if (config.demoMode) return demoMove(projectId, 'deploying');
-    return apiPost(`${configPath(projectId, configId)}/deploy`, {});
+    return apiPost(`${configPath(projectId, configId)}/deploy`, undefined, { alreadyOk: true });
   }
 
   /** Undeploy one configuration through IBM Cloud Projects (which runs the Schematics destroy for it). */
   async function undeployConfig(projectId, configId) {
     if (config.demoMode) return { state: 'undeploying' };
-    return apiPost(`/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(configId)}/undeploy`, {});
+    return apiPost(`${configPath(projectId, configId)}/undeploy`, undefined, { alreadyOk: true });
   }
 
-  async function schematicsGet(path) {
+  async function schematicsGet(region, path) {
     const token = await iamClient.getAccessToken();
-    const res = await fetchImpl(`${config.schematicsApiUrl}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    // A workspace answers at its own region's endpoint; an overridden URL (tests, private endpoints) is used as given.
+    const base = region && /^https:\/\/schematics\.cloud\.ibm\.com$/.test(config.schematicsApiUrl || '') ? `https://${region}.schematics.cloud.ibm.com` : config.schematicsApiUrl;
+    const res = await fetchImpl(`${base}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
     if (!res.ok) throw upstreamError('IBM Cloud Schematics', res, { bodyText: await res.text().catch(() => ''), expose: false });
     return res.json();
+  }
+
+  /**
+   * Which of a workspace's outputs its template declares sensitive (GET /v2/workspaces/{id}/output_values): names and
+   * flags only. {} when it can't be read, so the outputs IBM didn't mark stay hidden.
+   */
+  async function outputDeclarations(workspaceCrn) {
+    const ws = workspaceFromCrn(workspaceCrn);
+    if (!ws) return {};
+    return schematicsGet(ws.region, `/v2/workspaces/${encodeURIComponent(ws.id)}/output_values`).then(declaredSensitivity, () => ({}));
+  }
+
+  /**
+   * The Terraform state of a configuration's Schematics workspace (GET /v1/workspaces/{id}, then
+   * …/runtime_data/{template ID}/state_store), or null before it has one. IBM marks state_store deprecated, without a
+   * date; its replacement is GET /v2/jobs/{job_id}/files?file_type=state_file, with the job ID of the last deploy
+   * (the configuration's last_deployed.job.id). Move to it once a live deploy has shown what that returns.
+   */
+  async function readState(projectId, configId) {
+    const detail = await apiGet(configPath(projectId, configId));
+    const ws = workspaceFromCrn(detail?.schematics?.workspace_crn);
+    if (!ws) return null;
+    const base = `/v1/workspaces/${encodeURIComponent(ws.id)}`;
+    const tid = String((await schematicsGet(ws.region, base))?.template_data?.[0]?.id || '');
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(tid)) return null;
+    return { workspaceId: ws.id, state: await schematicsGet(ws.region, `${base}/runtime_data/${encodeURIComponent(tid)}/state_store`) };
   }
 
   /**
@@ -601,17 +735,9 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     if (!iamClient?.isConfigured()) return [];
     const out = [];
     try {
-      const resp = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}/configs?limit=20`);
-      for (const c of (Array.isArray(resp?.configs) ? resp.configs : []).slice(0, 5)) {
-        const detail = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(c.id)}`).catch(() => null);
-        const wsCrn = String(detail?.schematics?.workspace_crn || '');
-        const wid = wsCrn.split(':').filter(Boolean).pop();
-        if (!wid || !/^[A-Za-z0-9._-]{1,128}$/.test(wid)) continue;
-        const ws = await schematicsGet(`/v1/workspaces/${encodeURIComponent(wid)}`);
-        const tid = ws?.template_data?.[0]?.id;
-        if (!tid) continue;
-        const state = await schematicsGet(`/v1/workspaces/${encodeURIComponent(wid)}/template_data/${encodeURIComponent(tid)}/state`);
-        out.push(...stickyResourcesFromState(state));
+      for (const c of (await listConfigs(projectId)).slice(0, MAX_RESOURCE_CONFIGS)) {
+        const read = await readState(projectId, c.id);
+        if (read) out.push(...stickyResourcesFromState(read.state));
       }
     } catch (err) {
       logError(`Sticky resource check failed for project ${projectId}`, err);
@@ -629,19 +755,13 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     if (!iamClient?.isConfigured()) return { source: 'none', configs: [], errors: ['IAM is not configured.'] };
     const configs = [];
     const errors = [];
-    const resp = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}/configs?limit=20`);
-    for (const c of (Array.isArray(resp?.configs) ? resp.configs : []).slice(0, MAX_RESOURCE_CONFIGS)) {
+    for (const c of (await listConfigs(projectId)).slice(0, MAX_RESOURCE_CONFIGS)) {
       const name = String(c.definition?.name || c.name || c.id);
       try {
-        const detail = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(c.id)}`);
-        const wid = String(detail?.schematics?.workspace_crn || '').split(':').filter(Boolean).pop();
-        if (!wid || !/^[A-Za-z0-9._-]{1,128}$/.test(wid)) continue;
-        const ws = await schematicsGet(`/v1/workspaces/${encodeURIComponent(wid)}`);
-        const tid = ws?.template_data?.[0]?.id;
-        if (!tid || !/^[A-Za-z0-9._-]{1,128}$/.test(String(tid))) continue;
-        const state = await schematicsGet(`/v1/workspaces/${encodeURIComponent(wid)}/template_data/${encodeURIComponent(tid)}/state`);
-        const serial = Number.isFinite(Number(state?.serial)) ? Number(state.serial) : null;
-        configs.push({ id: String(c.id), name, workspaceId: wid, serial, resources: sanitizeState(state) });
+        const read = await readState(projectId, c.id);
+        if (!read) continue;
+        const serial = Number.isFinite(Number(read.state?.serial)) ? Number(read.state.serial) : null;
+        configs.push({ id: String(c.id), name, workspaceId: read.workspaceId, serial, resources: sanitizeState(read.state) });
       } catch (err) {
         errors.push(`${name}: ${String(err?.message || err).slice(0, 120)}`);
       }
@@ -682,7 +802,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           id: c.id,
           name: c.name,
           state: String(detail?.state || c.state || ''),
-          ...(last ? { lastDeploy: { result: String(last.result || last.job?.summary?.plan_status || ''), at: String(last.job?.updated_at || last.updated_at || last.created_at || detail?.modified_at || '') } } : {}),
+          ...(last ? { lastDeploy: { result: String(last.result || last.job?.result || ''), at: String(detail?.modified_at || '') } } : {}),
           ...(attention.length ? { needsAttention: attention } : {}),
           ...(res ? { resources: resourceList(res.resources), resourceCount: Number(res.resources_count ?? res.resources?.length ?? 0) } : { resources: [], resourcesUnavailable: true })
         });
@@ -700,49 +820,58 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return proj;
   }
 
+  const trustUrl = (tail = '') => `${config.iamUrl || 'https://iam.cloud.ibm.com'}/v1/profiles/${encodeURIComponent(config.projectDeployTrustedProfileId)}/identities/crn${tail}`;
   /**
-   * Add a project to the deploy trusted profile's trust (IAM Identity API: POST /v1/profiles/{id}/identities/crn),
-   * as IBM documents for authorizing a project to deploy with a trusted profile. Workplane's own profile may update
-   * that one profile only. Returns { ok, reason }: on a refusal the project and configuration are still created, and
-   * the reason is shown on the project's tile (an Admin can add the trust in IAM, or Deploy tries again).
+   * One change to the deploy profile's trust. IAM answers 409 when the same profile is updated several times in quick
+   * succession (it does not mean "already trusted"), and asks callers to leave a few seconds between updates.
+   */
+  async function changeTrust(url, init) {
+    let res;
+    for (let attempt = 1; ; attempt += 1) {
+      const token = await iamClient.getAccessToken();
+      res = await fetchImpl(url, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(init.headers || {}) } });
+      if (res.status !== 409 || attempt >= TRUST_ATTEMPTS) return res;
+      await sleep(TRUST_RETRY_MS * attempt);
+    }
+  }
+
+  /**
+   * Add a project to the deploy trusted profile's trust (IAM Identity API: POST /v1/profiles/{id}/identities/crn with
+   * the project's CRN), as IBM documents for authorizing a project to deploy with a trusted profile. Workplane's own
+   * profile may update that one profile only. Returns { ok, reason }: on a refusal the project and configuration are
+   * still created, and the reason is shown on the project's tile (an Admin can add the trust in IAM, or Deploy retries).
    */
   async function ensureDeployTrust(projectCrn, projectName = '') {
     if (config.demoMode) return { ok: true };
     if (!projectCrn || !config.projectDeployTrustedProfileId) return { ok: false, reason: 'Workplane has no deploy profile to add this project to.' };
     try {
-      const token = await iamClient.getAccessToken();
-      const res = await fetchImpl(`${config.iamUrl || 'https://iam.cloud.ibm.com'}/v1/profiles/${encodeURIComponent(config.projectDeployTrustedProfileId)}/identities/crn`, {
+      const res = await changeTrust(trustUrl(), {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: projectCrn, type: 'crn', description: `IBM Cloud Projects project ${projectName} (Workplane one click deploy)`.slice(0, 250) })
       });
-      // 409: the project is already trusted.
-      if (res.ok || res.status === 409) return { ok: true };
-      const detail = await res.text().catch(() => '');
-      const said = ibmErrorMessage(detail);
+      if (res.ok) return { ok: true };
+      const said = ibmErrorMessage(await res.text().catch(() => ''));
       logError('Could not add the project to the deploy trusted profile', Object.assign(new Error(said || `IAM Identity returned ${res.status}`), { statusCode: res.status }));
-      const transactionId = String(res.headers?.get?.('transaction-id') || '').slice(0, 128);
-      return { ok: false, reason: `IAM returned ${res.status}${said ? `: ${said}` : ''}`.slice(0, 240), ...(transactionId ? { transactionId } : {}) };
+      const { transactionId } = upstreamDetails('IBM Cloud IAM', res);
+      const reason = res.status === 409 ? 'IAM was busy with another change to the deploy profile' : [401, 403].includes(res.status) ? 'IAM didn’t allow the change' : `IAM returned ${res.status}`;
+      return { ok: false, reason, ...(transactionId ? { transactionId } : {}) };
     } catch (err) {
       logError('Could not add the project to the deploy trusted profile', err);
-      return { ok: false, reason: "IAM couldn't be reached." };
+      return { ok: false, reason: "IAM couldn't be reached" };
     }
   }
 
   /**
-   * Take a project off the deploy trusted profile's trust (IAM Identity API: DELETE
-   * /v1/profiles/{id}/identities/crn/{crn}) once Workplane has torn it down, so the profile trusts only projects that
-   * may still deploy. Deploy adds it back if someone deploys the project again. Best effort: true when it's gone.
+   * Take a project off the deploy trusted profile's trust (DELETE …/identities/crn/{crn}) once Workplane has torn it
+   * down, so the profile trusts only projects that may still deploy. Deploy adds it back if someone deploys the project
+   * again. Best effort: true when it's gone.
    */
   async function removeDeployTrust(projectCrn) {
     if (config.demoMode) return true;
     if (!projectCrn || !config.projectDeployTrustedProfileId || !iamClient?.isConfigured?.()) return false;
     try {
-      const token = await iamClient.getAccessToken();
-      const res = await fetchImpl(`${config.iamUrl || 'https://iam.cloud.ibm.com'}/v1/profiles/${encodeURIComponent(config.projectDeployTrustedProfileId)}/identities/crn/${encodeURIComponent(projectCrn)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
-      });
+      const res = await changeTrust(trustUrl(`/${encodeURIComponent(projectCrn)}`), { method: 'DELETE' });
       if (res.ok || res.status === 404) return true;
       logError('Could not remove the project from the deploy trusted profile', Object.assign(new Error(`IAM Identity returned ${res.status}`), { statusCode: res.status }));
     } catch (err) {
@@ -751,7 +880,54 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return false;
   }
 
-  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, versionLocator = '', flavorName, inputs = {}, useDeployProfile = true }) {
+  /** Why a create call failed, in words for everyone; the IDs stay on `err.upstream`. */
+  function explainCreate(err, step) {
+    const status = err?.upstream?.status;
+    if (!status || err.friendly) return err;
+    if (status === 401 || status === 403) {
+      err.friendly = {
+        code: 'projects_access',
+        message: step === 'project'
+          ? `IBM Cloud didn't let Workplane create the project in the ${config.resourceGroupName} resource group, so nothing was created. Ask an Admin to update Workplane to its latest version in IBM Cloud Projects, which sets the access it needs, then try again.`
+          : "IBM Cloud didn't let Workplane add this template to the project. Ask an Admin to check Workplane's access to the team catalog and to IBM Cloud Projects, then try again."
+      };
+    } else if (status === 409 || /already exist|unique|duplicate/i.test(err.ibmMessage || '')) {
+      err.friendly = { code: 'project_name_taken', message: 'A project or configuration with this name already exists in the IBM Cloud account. Choose another name and try again.' };
+    } else if (status === 400 || status === 422) {
+      err.friendly = { code: 'projects_rejected', message: `IBM Cloud didn't accept the ${step === 'project' ? 'project' : "template's"} settings${err.ibmMessage ? `: ${err.ibmMessage.replace(/[.\s]+$/, '')}` : ''}. Check the name, region and inputs, then try again.` };
+    }
+    return err;
+  }
+
+  /**
+   * Add the configuration to a new project. A project IBM Cloud just created can answer 404 for a few seconds. If the
+   * configuration can't be added, the empty project is deleted again, so a retry with the same name works.
+   */
+  async function createFirstConfig(project, payload) {
+    const path = `/v1/projects/${encodeURIComponent(project.id)}`;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await apiPost(`${path}/configs`, payload);
+      } catch (err) {
+        if (err?.upstream?.status === 404 && attempt < NEW_PROJECT_ATTEMPTS) {
+          await sleep(NEW_PROJECT_RETRY_MS * attempt);
+          continue;
+        }
+        explainCreate(err, 'config');
+        // Only a project that is certainly empty: a refused or timed-out create may still have added the configuration.
+        const gone = await apiGetFresh(`${path}/configs?limit=1`)
+          .then((list) => Array.isArray(list?.configs) && list.configs.length === 0)
+          .then((empty) => (empty ? apiSend('DELETE', path).then(() => true) : false))
+          .catch((e) => (logError(`Could not delete the empty project ${project.id}`, e), false));
+        if (gone) await removeDeployTrust(String(project.crn || ''));
+        const left = gone ? 'The empty project was removed.' : 'The new project is still in IBM Cloud Projects; an Admin can check it and delete it there.';
+        if (err.friendly) err.friendly = { ...err.friendly, message: `${err.friendly.message} ${left}` };
+        throw err;
+      }
+    }
+  }
+
+  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, versionLocator = '', flavorName, inputs = {}, sendRegion = true, useDeployProfile = true }) {
     // Admins-only templates (no team resource group input) never get the deploy profile: an Admin deploys them in
     // IBM Cloud Projects with their own access.
     const profileId = useDeployProfile ? config.projectDeployTrustedProfileId : '';
@@ -793,9 +969,14 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       throw httpError(409, `${offeringName || 'This template'} has no imported version to deploy yet, so no project was created. An Admin finishes its import into the team catalog, or adds it again.`);
     }
 
+    // The Projects API takes the resource group's name, not its ID (an ID answers "not authorized").
+    if (!config.resourceGroupName) {
+      throw Object.assign(httpError(503, "Workplane doesn't know its resource group's name, so it can't create projects. Ask an Admin to deploy Workplane again from its IBM Cloud project, which sets it.", { expose: true }), { code: 'resource_group_unknown' });
+    }
+
     const projectPayload = {
-      location: targetRegion,
-      resource_group: config.resourceGroupId || 'default',
+      location: projectLocation(targetRegion),
+      resource_group: config.resourceGroupName,
       definition: {
         name: cleanName,
         description: String(description || `Created from ${config.teamName}`).slice(0, 240),
@@ -804,7 +985,9 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         monitoring_enabled: true
       }
     };
-    const created = await apiPost('/v1/projects', projectPayload);
+    const created = await apiPost('/v1/projects', projectPayload).catch((err) => {
+      throw explainCreate(err, 'project');
+    });
 
     let configId = '';
     let trust = null;
@@ -812,7 +995,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       // IBM Cloud Projects may assume the deploy trusted profile only for projects it trusts by CRN, so add this one
       // before the configuration names the profile.
       if (profileId) trust = await ensureDeployTrust(String(created.crn || ''), cleanName);
-      const cfg = await apiPost(`/v1/projects/${encodeURIComponent(created.id)}/configs`, {
+      const cfg = await createFirstConfig(created, {
         definition: {
           name: `${cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-config`,
           locator_id: versionLocator,
@@ -821,7 +1004,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           // with IBM Cloud's reason (shown on the tile).
           ...(profileId ? { authorizations: { method: 'trusted_profile', trusted_profile_id: profileId } } : {}),
           inputs: {
-            region: targetRegion,
+            // Only for templates with a region input (or whose inputs aren't known): others don't declare it.
+            ...(sendRegion ? { region: targetRegion } : {}),
             ...(inputs && typeof inputs === 'object' ? inputs : {})
           }
         }
@@ -887,8 +1071,9 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     const res = await fetchImpl(`${config.projectsApiUrl}/v1/projects/${encodeURIComponent(projectId)}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
     });
-    if (res.status === 403 || res.status === 404) return { visible: false };
-    if (!res.ok) throw httpError(502, `IBM Cloud Projects API error (${res.status})`);
+    // Projects answers 401 (ISB022E), not only 403, when an identity has no access.
+    if ([401, 403, 404].includes(res.status)) return { visible: false };
+    if (!res.ok) throw upstreamError('IBM Cloud Projects', res, { bodyText: await res.text().catch(() => '') });
     const body = await res.json().catch(() => ({}));
     return { visible: true, name: body?.definition?.name || body?.name || projectId };
   }
@@ -923,6 +1108,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     detachTags,
     undeployConfig,
     getConfigDetail,
+    setConfigInput,
     ensureDeployTrust,
     removeDeployTrust,
     validateConfig,

@@ -252,7 +252,7 @@ function inputsPrefilled(list) {
 export const MAX_CATALOG_INPUTS = 200;
 export const MAX_DEFAULT_BYTES = 8192;
 
-function isSensitiveInput(v) {
+export function isSensitiveInput(v) {
   return v?.sensitive === true || v?.secure === true || /password|secure/i.test(String(v?.type || ''));
 }
 function isReadOnlyInput(v) {
@@ -528,7 +528,7 @@ export function flavorMatches(version, flavor) {
 
 // "Best for" lines for our own products' flavors; anything else derives one from the flavor's catalog description.
 const BEST_FOR = {
-  quickstart: 'Best for: trying it out on a free account',
+  quickstart: 'Best for: trying it out on free plans',
   'sso-cbr': 'Best for: teams that need SSO and network guardrails',
   demo: 'Best for: demos and trials',
   carbon: 'Best for: sites built with the Carbon Design System',
@@ -1616,10 +1616,18 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       const version = String(o.version).replace(/^v/, '');
       const flavors = Array.isArray(o.flavors) && o.flavors.length ? o.flavors : [null];
       const found = byName.get(o.name.toLowerCase());
+      /** Every flavor of this version, imported now or earlier, usable by the deploy profile (pre-release). */
+      const publish = async (id) => {
+        const full = id ? await cmGetOffering(config.teamCatalogId, id) : null;
+        for (const v of (full?.kinds || []).flatMap((k) => k?.versions || [])) {
+          if (compareVersions(v?.version, version) === 0 && (flavors[0] === null || flavors.some((f) => flavorMatches(v, f)))) await cmMakeUsable(full, v);
+        }
+      };
       try {
         if (!found) {
           const created = await importVersion(null, o, flavors[0]);
           for (const f of flavors.slice(1)) await importVersion(created?.id, o, f);
+          await publish(created?.id);
           results.push({ name: o.name, action: 'created', version });
           continue;
         }
@@ -1633,10 +1641,11 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
             added += 1;
           }
         }
+        await publish(found.id);
         results.push({ name: o.name, action: added ? 'version-added' : 'unchanged', version });
       } catch (err) {
         logError(`Team catalog sync failed for ${o.name}`, err);
-        results.push({ name: o.name, action: 'failed', error: "IBM Cloud didn't accept this offering; check its source URL and version." });
+        results.push({ name: o.name, action: 'failed', error: err?.statusCode === 422 && !err.upstream ? err.message : "IBM Cloud didn't accept this offering; check its source URL and version." });
       }
     }
 
@@ -1781,8 +1790,42 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return cmJson(res, 'Update offering');
   }
 
+  /**
+   * Make a version Workplane imported usable by people with Viewer on the team catalog (the deploy profile): an import
+   * starts as `new` (a draft, for catalog editors only), and `POST /versions/{locator}/prerelease-publish` makes it a
+   * pre-release, which IBM allows without validation. It changes no share settings. An offering someone shares outside
+   * the account is refused instead, because a pre-release version is included in what's shared.
+   */
+  const usable = new Set();
+  const SHARED_FLAGS = ['share_enabled', 'share_with_all', 'share_with_ibm', 'publish_approved', 'public_approved', 'ibm_approved', 'public_published'];
+  async function cmMakeUsable(offering, version) {
+    const locator = String(version?.version_locator || '');
+    const state = String(version?.state?.current || '').toLowerCase();
+    if (!locator || state !== 'new') return;
+    const shared = [offering, offering?.publish].some((o) => o && SHARED_FLAGS.some((k) => o[k] === true));
+    if (shared) throw httpError(422, `Version ${version.version} is still a draft, and this product is shared outside your account, so Workplane didn't make it available. An Admin reviews it in Catalog Management and chooses Ready to share.`);
+    const res = await fetchImpl(`${cmRoot()}/versions/${encodeURIComponent(locator)}/prerelease-publish`, { method: 'POST', headers: await cmHeaders() });
+    if (!res.ok) {
+      logError(`Could not make ${locator} a pre-release`, upstreamError('IBM Cloud Catalog Management', res, { bodyText: await res.text().catch(() => ''), expose: false }));
+      throw httpError(422, `Version ${version.version} is in your team catalog but still a draft, so it can't deploy yet: IBM Cloud didn't let Workplane make it available. An Admin opens it in Catalog Management and chooses Ready to share, or tries again.`);
+    }
+    usable.add(locator);
+  }
+
+  /** The same for an approved version by locator, before a project uses it (imports made by earlier Workplanes). */
+  async function ensureVersionUsable(locator) {
+    const loc = String(locator || '');
+    if (!cmLive() || usable.has(loc) || !loc.startsWith(`${config.teamCatalogId}.`)) return;
+    const res = await fetchImpl(`${cmRoot()}/versions/${encodeURIComponent(loc)}`, { headers: await cmHeaders() });
+    if (!res.ok) return; // unreadable here: IBM Cloud Projects gives its own answer
+    const offering = await res.json().catch(() => null);
+    const version = (offering?.kinds || []).flatMap((k) => k?.versions || []).find((v) => v?.version_locator === loc);
+    if (version) await cmMakeUsable(offering, version);
+  }
+
   const catalogManagement = {
     isLive: cmLive,
+    makeUsable: cmMakeUsable,
     teamCatalogId: () => config.teamCatalogId,
     getOffering: cmGetOffering,
     getTeamOffering: (id) => cmGetOffering(config.teamCatalogId, id),
@@ -1797,6 +1840,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     getArchitecture,
     resolveProjectArchitectures,
     syncRepoOfferings,
+    ensureVersionUsable,
     getTeamCatalog,
     privateVersionType,
     realInputsFor,

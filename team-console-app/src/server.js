@@ -15,7 +15,8 @@ import { buildAgentOauthPrompt, buildAgentsMd, buildAgentSetupPrompt, buildDesig
 import { createIamClient } from './iam.js';
 import { createIbmClient, ibmEndpoints } from './services/ibmClient.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
-import { errorPayload } from './upstream.js';
+import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from '../public/ownerEmail.js';
+import { errorPayload, shownMessage } from './upstream.js';
 import { MCP_ACTIVE_KEY_LIMIT, MEMBER_KEY_LIMIT, OAUTH_SIGNINS_PER_PERSON, limitMessages } from './platformLimits.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { buildLlmsTxt, createMcpHandler, mcpScopeOf, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
@@ -24,7 +25,7 @@ import { createOAuthServer, oauthPolicyOf } from './oauth.js';
 import { mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { applyDirectAppLinks } from './appLinks.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
-import { createCatalogService, inputsToSend, sanitizeTeamSettings, teamDefaultsToSend, variationSlug, withTeamSettings } from './services/ibmCatalog.js';
+import { createCatalogService, inputsToSend, isSensitiveInput, sanitizeTeamSettings, teamDefaultsToSend, variationSlug, withTeamSettings } from './services/ibmCatalog.js';
 import { createCatalogImporter } from './catalogImport.js';
 import { createIamService } from './services/ibmIam.js';
 import { createProjectOwners } from './projectOwners.js';
@@ -351,7 +352,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     try {
       loginUiSync = await appIdUiService.applyLoginUi(saved.loginUi);
     } catch (err) {
-      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.message}`, ...(err.upstream ? { upstream: err.upstream } : {}) };
+      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.upstream ? shownMessage(err) : err.message}`, ...(err.upstream ? { upstream: err.upstream } : {}) };
     }
     return { config: saved, loginUiSync };
   }
@@ -590,6 +591,79 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return { item: resolved, groups: { ...groups, rest, fill: { ...groups.fill, ...fill }, ...(note ? { note } : {}) } };
   }
 
+  /**
+   * The template's owner input (public/ownerEmail.js) for a start request: the address the person gave, or their own
+   * when nobody set one. { send, filled }: personal data, so it goes to IBM Cloud Projects and nowhere else.
+   */
+  function ownerEmailFor(item, inputs, session) {
+    const given = inputs && typeof inputs === 'object' ? inputs[OWNER_EMAIL_KEY] : undefined;
+    const known = (item?.variables || []).some((v) => v?.key === OWNER_EMAIL_KEY);
+    if (known && given !== undefined && given !== null) {
+      if (String(given).trim() && !isEmail(given)) throw httpError(400, "The owner's email isn't a valid address.");
+      return { send: {}, filled: false }; // their choice (blank too) goes through inputsToSend
+    }
+    const own = String(session?.email || '').trim();
+    return ownerEmailInput(item) && isEmail(own) ? { send: { [OWNER_EMAIL_KEY]: own }, filled: true } : { send: {}, filled: false };
+  }
+
+  /**
+   * Whether Deploy on this draft still has an owner to set: the template asks for one (admin_email), nobody gave it and
+   * nothing was deployed yet. `secrets`: the template has a secret input, or its inputs aren't known. IBM Cloud never
+   * returns secrets, so one that's set couldn't be seen or sent back with the owner; it's left alone then.
+   */
+  async function draftOwnerInput(def, detail, item) {
+    const inputs = def.inputs && typeof def.inputs === 'object' ? def.inputs : {};
+    if (String(inputs[OWNER_EMAIL_KEY] ?? '').trim() || detail?.last_deployed || detail?.deployed_version || !item) return null;
+    const real = item.inputsKnown === false ? await catalogService.realInputsFor?.(item, item.flavor).catch(() => null) : null;
+    const full = { ...item, variables: real || item.variables || [] };
+    if (!ownerEmailInput(full)) return null;
+    return { inputs, canChange: canChangeOwner(full), secrets: (item.inputsKnown === false && !real) || full.variables.some((v) => isSensitiveInput(v) || v?.kind === 'secret') };
+  }
+
+  /** Who a draft's deploy belongs to: the project's recorded owner (an Admin may be the one deploying), else the presser. */
+  async function draftOwnerEmail(proj, session) {
+    const recorded = String((await projectOwners.ownerEmail(proj).catch(() => '')) || '').trim();
+    const own = String(session?.email || '').trim();
+    return [recorded, own].find(isEmail) || '';
+  }
+
+  /**
+   * Deploy on a draft with no owner set: give it one, like a new project, and only before its first deploy. `chosen` is
+   * what the person deploying it put in the confirm (blank: no owner). Returns a warning when it couldn't.
+   */
+  async function setDraftOwner(def, detail, item, proj, configId, session, chosen) {
+    const draft = await draftOwnerInput(def, detail, item);
+    if (!draft) return '';
+    const email = chosen !== undefined && draft.canChange ? chosen : await draftOwnerEmail(proj, session);
+    if (!email) return '';
+    const warning = "Workplane couldn't set this project's owner, so whoever opens its one-time sign-in link first becomes the owner. Its owner should open that link as soon as it's deployed.";
+    if (draft.secrets) return warning;
+    let same;
+    try {
+      same = await projectsService.setConfigInput(proj.id, configId, draft.inputs, OWNER_EMAIL_KEY, email);
+    } catch (err) {
+      logError(`Could not set the owner on project ${proj.id}`, err);
+      return warning;
+    }
+    if (!same) throw httpError(409, `IBM Cloud changed other settings while Workplane set ${proj.name}'s owner, so nothing was deployed. An Admin checks its inputs in IBM Cloud Projects (${proj.consoleUrl || 'https://cloud.ibm.com/projects'}), then choose Deploy again.`);
+    return '';
+  }
+
+  /** GET /api/projects/:id/deploy-owner, for the confirm: { needed, email?, canChange? }, to whoever may deploy it. */
+  async function deployOwner(projectId, session) {
+    const { projects } = await safeListProjects(projectsService);
+    const proj = projects.find((p) => p.id === projectId);
+    if (!proj) throw httpError(404, 'That project is not on the team list.');
+    if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can deploy it.");
+    const configs = Array.isArray(proj.configs) ? proj.configs : [];
+    if (config.demoMode || configs.length !== 1) return { needed: false };
+    const detail = await projectsService.getConfigDetail(proj.id, configs[0].id);
+    const def = detail?.definition && typeof detail.definition === 'object' ? detail.definition : detail || {};
+    const draft = await draftOwnerInput(def, detail, await catalogItemForLocator(def.locator_id, await store.getConfig()));
+    if (!draft || draft.secrets) return { needed: false };
+    return { needed: true, email: await draftOwnerEmail(proj, session), canChange: draft.canChange };
+  }
+
   /** A project's trust problem for the tile (Workplane couldn't add it to the deploy profile's trust), or cleared. */
   async function noteDeployTrust(projectId, issue) {
     if (typeof store.updateDeployTrust !== 'function') return;
@@ -650,8 +724,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const plan = await resourceGroupPlan(item, { chosen: body?.resourceGroup, inputs: body?.inputs, cfg, role: session?.role, flavor: body?.flavorName || item.flavor });
     item = plan.item;
     const groups = plan.groups;
+    const ownerEmail = ownerEmailFor(item, body?.inputs, session);
     const flavorWanted = String(body?.flavorName || item.flavor || '').trim().toLowerCase();
     const privateVersion = (item.privateVersions || []).find((v) => [v.flavor, v.label].some((f) => f && f.toLowerCase() === flavorWanted)) || item.privateVersions?.[0];
+    // The deploy profile is a catalog Viewer, so a version still in draft has to be made available first.
+    if (privateVersion?.locator) await catalogService.ensureVersionUsable?.(privateVersion.locator);
     // Only the team catalog's own identifiers reach IBM Cloud, never ones from the request.
     const created = await projectsService.createProject({
       name: body?.name,
@@ -661,12 +738,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // of defaults); read-only inputs can't change and values are typed. Secret values pass through, never stored.
       // The team's own input defaults go too, so they apply even before the private catalog has them; locked inputs
       // are read-only, so a changed value is refused.
-      inputs: item.variables?.length ? { ...teamDefaultsToSend(item), ...inputsToSend(item.variables, groups.rest), ...groups.fill } : { ...groups.rest, ...groups.fill },
+      inputs: item.variables?.length ? { ...teamDefaultsToSend(item), ...inputsToSend(item.variables, groups.rest), ...groups.fill, ...ownerEmail.send } : { ...groups.rest, ...groups.fill },
       offeringName: item.label || item.name,
       catalogId: item.catalogId,
       offeringId: item.privateOfferingId || item.id,
       versionLocator: privateVersion?.locator || '',
       flavorName: body?.flavorName || item.flavor,
+      // A template whose known inputs have no region doesn't get one: Projects would be sent an input it doesn't declare.
+      sendRegion: item.inputsKnown === false || !item.variables?.length || item.variables.some((v) => v?.key === 'region'),
       useDeployProfile: !groups.adminsOnly
     });
     await projectOwners.recordStarted(created.id, session);
@@ -678,7 +757,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const trustWarning = trustIssue ? `The project was created, but Workplane couldn't add it to its deploy profile's trust (${trustIssue.reason}), so deploying it may fail. Deploy tries again; an Admin can add the project in IBM Cloud IAM.` : '';
     const withGroupWarning = (out) => {
       const warning = [out.warning, groups.warning, trustWarning].filter(Boolean).join(' ');
-      const notice = [out.notice, groups.note].filter(Boolean).join(' ');
+      const notice = [out.notice, groups.note, ownerEmail.filled ? 'You’re set as its owner.' : ''].filter(Boolean).join(' ');
       return { ...out, ...(warning ? { warning } : {}), ...(notice ? { notice } : {}) };
     };
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
@@ -700,7 +779,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
       // What the new configuration really authorizes deploys with: Workplane's deploy profile, when it set one.
       const authorized = config.demoMode || Boolean(auth.trustedProfileId);
-      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
+      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, isNew: true, ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
       return withDeployment(project, record);
     };
     if (!timer) {
@@ -782,12 +861,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * the configuration must deploy with Workplane's deploy profile (never someone else's authorization) and into a
    * resource group the Admins allow now; templates with no team resource group input stay Admins only.
    */
-  async function deployExistingProject(projectId, session) {
+  async function deployExistingProject(projectId, session, body = {}) {
+    const chosen = body?.ownerEmail === undefined || body.ownerEmail === null ? undefined : String(body.ownerEmail).trim();
+    if (chosen && !isEmail(chosen)) throw httpError(400, "The owner's email isn't a valid address.");
     const key = String(projectId);
     if (deployStarting.has(key)) throw httpError(409, 'This project is already being deployed.');
     deployStarting.add(key);
     try {
-      return await startExistingDeploy(projectId, session);
+      return await startExistingDeploy(projectId, session, chosen);
     } finally {
       deployStarting.delete(key);
     }
@@ -804,7 +885,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     checkConfigNetworkRule(def.inputs, { hasInput, label: proj.name, consoleUrl: proj.consoleUrl });
   }
 
-  async function startExistingDeploy(projectId, session) {
+  async function startExistingDeploy(projectId, session, ownerEmail) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj) throw httpError(404, 'That project is not on the team list.');
@@ -844,6 +925,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       throw httpError(409, `${proj.name} has no deploy authorization, because Workplane doesn't deploy Admins-only templates with its deploy profile. Finish in IBM Cloud Projects: deploy with your own access (${proj.consoleUrl || 'https://cloud.ibm.com/projects'}).`);
     }
     if (usesProfile && !config.demoMode) await requireNetworkRuleOff(def, proj);
+    // Only a version the team catalog still offers: an old project's dropped version isn't published again.
+    if (usesProfile && (item?.privateVersions || []).some((v) => v.locator === def.locator_id)) await catalogService.ensureVersionUsable?.(def.locator_id);
+    const ownerWarning = config.demoMode ? '' : await setDraftOwner(def, detail, item, proj, configs[0].id, session, ownerEmail);
     // IBM Cloud Projects uses the profile only for projects it trusts: add this one again (no change when it's there).
     let trustIssue = null;
     if (usesProfile && typeof projectsService.ensureDeployTrust === 'function') {
@@ -854,7 +938,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
     const record = await deployPipeline.start({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || usesProfile, ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
     await recordEdit(session, `started deploying project ${proj.name} from Workplane`, { action: 'project-deploy' });
-    return { project: withDeployment(proj, record) };
+    return { project: withDeployment(proj, record), ...(ownerWarning ? { warning: ownerWarning } : {}) };
   }
 
   /* ---------- UI actions that agents may also take (see src/agentActions.js) ---------- */
@@ -2567,7 +2651,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         // Deploy a draft (or retry a failed deploy) from Workplane: the project's owner or an Admin.
         const deployMatch = pathname.match(/^\/api\/projects\/([^/]+)\/deploy$/);
         if (deployMatch && method === 'POST') {
-          return sendJson(res, 200, await deployExistingProject(decodeURIComponent(deployMatch[1]), session));
+          return sendJson(res, 200, await deployExistingProject(decodeURIComponent(deployMatch[1]), session, await readJsonBody(req)));
+        }
+        const deployOwnerMatch = pathname.match(/^\/api\/projects\/([^/]+)\/deploy-owner$/);
+        if (deployOwnerMatch && method === 'GET') {
+          return sendJson(res, 200, await deployOwner(decodeURIComponent(deployOwnerMatch[1]), session));
         }
 
         // Live architecture: members and Admins; Admins also get workspace links, state serials and snapshots.

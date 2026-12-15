@@ -137,9 +137,9 @@ test('toast: touch-hold pauses like hover; errors use role="alert" and still aut
     globalThis.clearTimeout = realClear;
   }
   // Failed saves (with Retry), network and IBM Cloud errors use showError → role="alert"; persistence is only the setting.
-  assert.match(appJs, /function showError\(msg, \{ action = null \} = \{\}\) \{\n\s*showToast\(msg, \{ action, error: true \}\);/);
-  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, persistent: keepToasts\(\) \}\)/);
-  assert.match(appJs, /showError\(err\.message \|\| 'Not saved', \{ action: \{ label: 'Retry', onClick: run \} \}\)/);
+  assert.match(appJs, /function showError\(err, \{ action = null, details = err\?\.details \|\| \[\] \} = \{\}\) \{[\s\S]{0,260}?showToast\([^\n]*, \{ action, details, error: true \}\);/);
+  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, details, persistent: keepToasts\(\) \}\)/);
+  assert.match(appJs, /showError\(err, \{ action: \{ label: 'Retry', onClick: run \} \}\)/);
   assert.doesNotMatch(appJs, /showToast\((err|e|e2|error)\.message/, 'error messages use showError');
 });
 
@@ -328,9 +328,13 @@ test('Profile sections: accurate headings, each a collapsibleSection with matchi
 test('Keep notifications until dismissed: a device setting that keeps every toast, with a Dismiss button', () => {
   assert.match(profileFn, /label: 'Keep notifications until dismissed'/);
   assert.match(profileFn, /localStorage\.setItem\(KEEP_TOASTS_KEY, on \? '1' : '0'\)/);
-  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, persistent: keepToasts\(\) \}\)/);
+  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, details, persistent: keepToasts\(\) \}\)/);
   const host = mount(ui.el('div', { hidden: true }));
+  ui.toast(host, 'It failed. Try again.', { error: true, details: ['Transaction ID t1'] });
+  assert.equal(host.querySelector('summary').textContent, 'Details');
+  assert.equal(host.querySelector('.tc-error-detail').textContent, 'Transaction ID t1');
   ui.toast(host, 'Saved', { persistent: true });
+  assert.equal(host.querySelector('.tc-error-detail'), null);
   assert.equal(host.dataset.persistent, '1', 'no timer for this toast');
   const close = host.querySelector('[aria-label="Dismiss message"]');
   assert.ok(close, 'a dismiss button');

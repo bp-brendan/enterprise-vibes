@@ -89,8 +89,18 @@ output "resource_group_id" {
 }
 
 output "resource_group_note" {
-  description = "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
+  description = "Which resource group Workplane uses and why."
   value       = module.team_console_core.resource_group_note
+}
+
+output "projects_authorizations_note" {
+  description = "Empty when IBM Cloud Projects is set up in this account; otherwise the one-time step an account administrator takes before projects can deploy."
+  value       = module.team_console_core.projects_authorizations_note
+}
+
+output "deploy_lite_note" {
+  description = "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
+  value       = module.team_console_core.deploy_lite_note
 }
 
 output "cos_bucket_name" {

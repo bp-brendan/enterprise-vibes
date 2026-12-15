@@ -67,3 +67,19 @@ module "team_console_core" {
   event_notifications_instance_crn        = var.event_notifications_instance_crn
   event_notifications_manage_destinations = var.event_notifications_manage_destinations
 }
+
+# Plan warnings for what one click deploys need from the account; both are outputs too. They live here, not in the
+# module, so `terraform test` can expect them.
+check "projects_authorizations" {
+  assert {
+    condition     = module.team_console_core.projects_authorizations_note == ""
+    error_message = module.team_console_core.projects_authorizations_note
+  }
+}
+
+check "deploy_lite_instances" {
+  assert {
+    condition     = module.team_console_core.deploy_lite_note == ""
+    error_message = module.team_console_core.deploy_lite_note
+  }
+}

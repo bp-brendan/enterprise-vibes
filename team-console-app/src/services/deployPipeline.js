@@ -7,6 +7,7 @@
 // IBM client's cache (but keep its retries, Retry-After handling and per-host limit).
 import { logError } from '../errors.js';
 import { friendlyFromError, friendlyIbmError } from '../platformLimits.js';
+import { attentionText, runError } from './projectEvents.js';
 
 /** The stages a person sees on the project tile. */
 export const STAGES = ['validating', 'approving', 'deploying', 'deployed', 'failed'];
@@ -26,23 +27,32 @@ export function pollDelayMs(polls = 0) {
 }
 /** A deploy that hasn't finished after this long is reported as stuck rather than polled for ever. */
 export const DEPLOY_DEADLINE_MS = 4 * 60 * 60 * 1000;
-/** A config still in draft this long after validate was sent: the validation never started. */
+/** How long a step that was sent may take to show in the configuration's state before it counts as never started. */
 const START_GRACE_MS = 5 * 60 * 1000;
+/** A configuration created moments ago can answer 404 until IBM Cloud Projects can read it everywhere. */
+const NEW_CONFIG_GRACE_MS = 2 * 60 * 1000;
 
 const lower = (v) => String(v || '').trim().toLowerCase();
 
-/** Why IBM Cloud says a config failed, in a sentence: its attention items, else the job summary, else a fallback. */
+/** Why a template that reuses the account's Lite instance may still try to create one: it can't see the existing one. */
+export const LITE_HINT = "If it does reuse it, the instance is in a resource group deploys can't reach: the Platform Team can add that group to deploy_allowed_resource_groups.";
+
+/**
+ * Why IBM Cloud says a config failed, in a sentence: the configuration's error or its Schematics job's error messages
+ * (src/services/projectEvents.js), else what its needs-attention items stand for, else a fallback.
+ */
 export function failureReason(detail, fallback) {
   const items = Array.isArray(detail?.needs_attention_state) ? detail.needs_attention_state : [];
-  const msg = items.map((i) => String(i?.message || i?.event || i?.event_id || '').trim()).find(Boolean);
-  if (!msg) return fallback;
+  const msg = runError(detail) || items.map(attentionText).find((t) => /\s\S+\s/.test(t));
+  if (!msg) return `${fallback} IBM Cloud Projects shows the log.`;
   // An IBM Cloud limit (a second Lite instance, a quota, a resource group it can't use): say what to do instead.
   const friendly = friendlyIbmError({ text: msg, service: 'IBM Cloud Projects' });
+  if (friendly?.code === 'lite_one_per_account') return `${friendly.message} ${LITE_HINT}`;
   return friendly ? friendly.message : msg.slice(0, 300);
 }
 
 /** The Schematics job ID IBM support asks about, from the config's last validate or deploy. */
-function jobIdOf(detail, which) {
+export function jobIdOf(detail, which) {
   const id = String(detail?.[which]?.job?.id || '').trim();
   return /^[A-Za-z0-9._:-]{1,128}$/.test(id) ? id : '';
 }
@@ -51,7 +61,11 @@ function jobIdOf(detail, which) {
  * The state machine: given the record and the config as IBM Cloud Projects returns it, what to do next.
  * Returns { action: 'validate'|'approve'|'deploy'|'wait'|'done'|'fail', stage, reason?, jobId? }.
  * States follow the Projects API: draft, validating, validating_failed, validated, approved, deploying,
- * deploying_failed, deployed, superseded, deleting, deleted, discarded (state_code awaiting_input and the like).
+ * deploying_failed, deployed, undeploying, undeploying_failed, superseded, deleting, deleting_failed, deleted,
+ * discarded, and the older applied and apply_failed (state_code awaiting_input and the like).
+ *
+ * A failure left from an earlier run doesn't end a new one: Deploy again validates first, and until IBM Cloud shows the
+ * new run (another job than `priorJobs`) the old result is waited out.
  */
 export function decide(record, detail, nowMs = Date.now()) {
   const state = lower(detail?.state);
@@ -61,38 +75,60 @@ export function decide(record, detail, nowMs = Date.now()) {
   if (nowMs - Date.parse(record.startedAt || 0) > DEPLOY_DEADLINE_MS) {
     return { action: 'fail', stage: 'failed', reason: `IBM Cloud hasn't finished after ${DEPLOY_DEADLINE_MS / 3_600_000} hours. Ask an Admin to check the configuration in IBM Cloud Projects.` };
   }
+  const sentAgo = (at) => nowMs - Date.parse(at || 0);
+  const stale = (which, sentAt) => {
+    const prior = record.priorJobs?.[which];
+    return Boolean(prior) && jobIdOf(detail, which) === prior && sentAgo(sentAt) <= START_GRACE_MS;
+  };
+  const validationFailed = () => {
+    if (!record.validateSentAt) return { action: 'validate', stage: 'validating' };
+    if (stale('last_validated', record.validateSentAt)) return { action: 'wait', stage: 'validating' };
+    return { action: 'fail', stage: 'failed', reason: failureReason(detail, 'Validation failed.'), jobId: jobIdOf(detail, 'last_validated') };
+  };
   switch (state) {
     case 'draft':
       if (code === 'awaiting_input') return { action: 'fail', stage: 'failed', reason: 'This template needs inputs before it can deploy. Start it again with Configure & launch and fill them in, or ask an Admin to finish them in IBM Cloud Projects.' };
       if (code === 'awaiting_prerequisite' || code === 'awaiting_member_deployment' || code === 'awaiting_stack_setup') {
         return { action: 'fail', stage: 'failed', reason: 'This configuration is waiting on another one in the project. Ask an Admin to finish it in IBM Cloud Projects.' };
       }
-      if (!record.validateSentAt) return { action: 'validate', stage: 'validating' };
-      if (lastValidated === 'failed') return { action: 'fail', stage: 'failed', reason: failureReason(detail, 'Validation failed.'), jobId: jobIdOf(detail, 'last_validated') };
-      if (nowMs - Date.parse(record.validateSentAt) > START_GRACE_MS) return { action: 'fail', stage: 'failed', reason: "Validation didn't start. Choose Deploy again in Workplane." };
+      if (!record.validateSentAt || lastValidated === 'failed') return validationFailed();
+      if (sentAgo(record.validateSentAt) > START_GRACE_MS) return { action: 'fail', stage: 'failed', reason: "Validation didn't start. Choose Deploy again in Workplane." };
       return { action: 'wait', stage: 'validating' };
     case 'validating':
       return { action: 'wait', stage: 'validating' };
     case 'validating_failed':
-      return { action: 'fail', stage: 'failed', reason: failureReason(detail, 'Validation failed.'), jobId: jobIdOf(detail, 'last_validated') };
+      return validationFailed();
     case 'validated':
-      if (lastValidated === 'failed') return { action: 'fail', stage: 'failed', reason: failureReason(detail, 'Validation failed.'), jobId: jobIdOf(detail, 'last_validated') };
+      if (lastValidated === 'failed') return validationFailed();
+      if (record.approveSentAt && sentAgo(record.approveSentAt) > START_GRACE_MS) return { action: 'fail', stage: 'failed', reason: "IBM Cloud Projects didn't record the approval. Choose Deploy again in Workplane." };
       if (record.approveSentAt) return { action: 'wait', stage: 'approving' };
       return { action: 'approve', stage: 'approving' };
     case 'approved':
+      if (record.deploySentAt && sentAgo(record.deploySentAt) > START_GRACE_MS) return { action: 'fail', stage: 'failed', reason: "The deploy didn't start. Choose Deploy again in Workplane." };
       if (record.deploySentAt) return { action: 'wait', stage: 'deploying' };
       return { action: 'deploy', stage: 'deploying' };
     case 'deploying':
       return { action: 'wait', stage: 'deploying' };
     case 'deployed':
+    case 'applied':
       if (lastDeployed === 'failed') return { action: 'fail', stage: 'failed', reason: failureReason(detail, 'Deploy failed.'), jobId: jobIdOf(detail, 'last_deployed') };
       return { action: 'done', stage: 'deployed' };
     case 'deploying_failed':
     case 'deploy_failed':
+    case 'apply_failed':
+      // Left from an earlier run: validate again, as after any change.
+      if (!record.validateSentAt) return { action: 'validate', stage: 'validating' };
+      if (!record.deploySentAt && sentAgo(record.validateSentAt) <= START_GRACE_MS) return { action: 'wait', stage: 'validating' };
+      if (record.deploySentAt && stale('last_deployed', record.deploySentAt)) return { action: 'wait', stage: 'deploying' };
       return { action: 'fail', stage: 'failed', reason: failureReason(detail, 'Deploy failed.'), jobId: jobIdOf(detail, 'last_deployed') };
+    case 'undeploying_failed':
+      return { action: 'fail', stage: 'failed', reason: "The last undeploy didn't finish, so this can't deploy yet. Ask an Admin to check it in IBM Cloud Projects.", jobId: jobIdOf(detail, 'last_undeployed') };
+    case 'undeploying':
+      return { action: 'fail', stage: 'failed', reason: 'The configuration is being undeployed, so one click deploy stopped. Choose Deploy again when that finishes.' };
     case 'superseded':
     case 'discarded':
     case 'deleting':
+    case 'deleting_failed':
     case 'deleted':
       return { action: 'fail', stage: 'failed', reason: `The configuration was changed in IBM Cloud Projects (${state}), so one click deploy stopped.` };
     default:
@@ -138,6 +174,9 @@ export function publicDeployment(record) {
   };
 }
 
+const REFUSED = new Set([401, 403]);
+/** IBM Cloud refused Workplane itself (its own trusted profile), before the deploy profile came into it. */
+export const ACCESS_HINT = "IBM Cloud didn't allow Workplane to do this. Ask an Admin to update Workplane to its latest version in IBM Cloud Projects, which sets the access it needs, then choose Deploy again.";
 // Only evidence that someone moved the configuration on clears a failure; needs_attention can be a never-validated draft.
 const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying']);
 
@@ -147,6 +186,13 @@ export const AUTH_HINT = 'One click deploy needs Workplane\'s deploy profile on 
 export const PROFILE_HINT = 'Workplane\'s deploy profile can create and manage resources only in the resource groups your Admins allow. Templates that create resource groups, account-level IAM policies or context-based restriction rules need more: an Admin widens Workplane\'s Deploys access group in IBM Cloud IAM, or deploys the template in IBM Cloud Projects with their own access.';
 /** Words for a project Workplane couldn't add to its deploy profile's trust (IBM Cloud Projects can't use the profile). */
 export const TRUST_HINT = 'Workplane couldn\'t add this project to its deploy profile\'s trust, so IBM Cloud Projects can\'t use the profile. Choose Deploy again in Workplane to retry, or an Admin adds the project to the deploy trusted profile\'s trust in IBM Cloud IAM.';
+/** Words for an account where IBM Cloud Projects may not use Schematics yet (IBM's one-time service authorizations). */
+export const SERVICES_HINT = 'IBM Cloud Projects isn\'t authorized to use Schematics in this account yet. It\'s a one-time step: an account administrator creates any project in IBM Cloud Projects (which grants it), or adds the authorizations in IBM Cloud IAM, then you choose Deploy again.';
+// IBM's documented sign of missing service-to-service authorizations: a Schematics cart order refused with a 403.
+const SERVICES_RE = /\bcart\b[^.]{0,80}\b403\b|\b403\b[^.]{0,80}\bcart\b/i;
+/** Words for a template version IBM Cloud Projects couldn't read with the deploy profile's Viewer access to the team catalog. */
+export const CATALOG_HINT = "The template's version may not be ready for everyone with access to the team catalog. Ask an Admin to open it in Catalog Management and choose Ready to share (that doesn't share it outside the account), then choose Deploy again.";
+const CATALOG_RE = /\b(catalog|offering|locator)\b/i;
 const MISSING_RE = /(method|authori[sz]ation|authentication)[^.]*\b(not set|missing|required)|no (deploy )?(authori[sz]ation|authentication)/i;
 const AUTH_RE = /authori[sz]ation|authori[sz]ed|authenticat|trusted[ _-]?profile|api[ _-]?key|permission|forbidden/i;
 
@@ -156,8 +202,10 @@ const AUTH_RE = /authori[sz]ation|authori[sz]ed|authenticat|trusted[ _-]?profile
  */
 export function withAuthHint(reason, authorized = false, trustIssue = '') {
   const text = String(reason || '');
+  if (SERVICES_RE.test(text)) return text.includes(SERVICES_HINT) ? text : `${text} ${SERVICES_HINT}`;
   // The project never made it onto the profile's trust: that, not the profile's access, is what to fix.
   if (authorized && trustIssue) return text.includes(TRUST_HINT) ? text : `${text} ${TRUST_HINT}`;
+  if (authorized && AUTH_RE.test(text) && CATALOG_RE.test(text)) return text.includes(CATALOG_HINT) ? text : `${text} ${CATALOG_HINT}`;
   // IBM saying no method is set means none reached the configuration, whatever Workplane sent.
   const hint = authorized && !MISSING_RE.test(text) ? PROFILE_HINT : AUTH_HINT;
   return AUTH_RE.test(text) && !text.includes(hint) ? `${text} ${hint}` : text;
@@ -205,9 +253,9 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
   }
 
   /** Begin: called right after the project and its config are created. */
-  async function start({ projectId, configId, projectName, consoleUrl, actor, authorized = true, trustIssue = '' }) {
+  async function start({ projectId, configId, projectName, consoleUrl, actor, authorized = true, trustIssue = '', isNew = false }) {
     const at = new Date(now()).toISOString();
-    const record = { projectId, configId, projectName, consoleUrl, actor, authorized, ...(trustIssue ? { trustIssue: String(trustIssue).slice(0, 240) } : {}), stage: 'validating', startedAt: at, updatedAt: at, nextAt: at, polls: 0 };
+    const record = { projectId, configId, projectName, consoleUrl, actor, authorized, ...(trustIssue ? { trustIssue: String(trustIssue).slice(0, 240) } : {}), stage: 'validating', startedAt: at, ...(isNew ? { createdAt: at } : {}), updatedAt: at, nextAt: at, polls: 0 };
     await save(record);
     await tick(projectId, record);
     return (await get(projectId)) || record;
@@ -221,8 +269,10 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
     const next = { ...record, ...patch, updatedAt: new Date(now()).toISOString() };
     if (next.stage === 'failed' && previous !== 'failed') {
       next.failedStage = previous;
+    }
+    if (next.stage === 'failed' && previous !== 'failed' && !next.reason.includes(ACCESS_HINT)) {
       // No deploy authorization was set on the new configuration: a validation failure most likely comes from that.
-      next.reason = record.authorized === false && previous === 'validating' && !String(next.reason || '').includes(AUTH_HINT)
+      next.reason = SERVICES_RE.test(String(next.reason || '')) ? withAuthHint(next.reason) : record.authorized === false && previous === 'validating' && !String(next.reason || '').includes(AUTH_HINT)
         ? `${next.reason} ${AUTH_HINT}`
         : record.trustIssue && previous === 'validating' && !String(next.reason || '').includes(TRUST_HINT)
           ? `${next.reason} ${TRUST_HINT}`
@@ -246,7 +296,8 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
         detail = await projects.getConfigDetail(record.projectId, record.configId);
       } catch (err) {
         // Reading failed (after the shared client's retries): try again later, unless it's gone for good.
-        if (err?.statusCode === 404 || err?.upstream?.status === 404) {
+        const isNew = now() - Date.parse(record.createdAt || 0) < NEW_CONFIG_GRACE_MS;
+        if (!isNew && (err?.statusCode === 404 || err?.upstream?.status === 404)) {
           return finish(record, { stage: 'failed', reason: 'The configuration is no longer in IBM Cloud Projects.', transactionId: err?.upstream?.transactionId || '' }, previous);
         }
         const polls = (record.polls || 0) + 1;
@@ -264,6 +315,7 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
         if (step.action === 'validate') {
           await projects.validateConfig(record.projectId, record.configId);
           patch.validateSentAt = at;
+          patch.priorJobs = { last_validated: jobIdOf(detail, 'last_validated'), last_deployed: jobIdOf(detail, 'last_deployed') };
         } else if (step.action === 'approve') {
           await projects.approveConfig(record.projectId, record.configId, `Approved by one click deploy for ${record.projectName}`);
           patch.approveSentAt = at;
@@ -274,8 +326,8 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
       } catch (err) {
         const what = step.action === 'validate' ? 'start validation' : step.action === 'approve' ? 'approve the configuration' : 'start the deploy';
         const friendly = friendlyFromError(err, { action: what });
-        const said = friendly ? ` ${friendly.message}` : err?.ibmMessage ? ` IBM Cloud said: ${err.ibmMessage}` : '';
-        return finish(record, { stage: 'failed', reason: `IBM Cloud Projects couldn't ${what}${err?.upstream?.status ? ` (${err.upstream.status})` : ''}.${said}`, transactionId: err?.upstream?.transactionId || '' }, previous);
+        const said = friendly ? ` ${friendly.message}` : err?.ibmMessage ? ` IBM Cloud said: ${err.ibmMessage}${/[.!?]$/.test(err.ibmMessage) ? '' : '.'}` : '';
+        return finish(record, { stage: 'failed', reason: `IBM Cloud Projects couldn't ${what}. ${REFUSED.has(err?.upstream?.status) ? ACCESS_HINT : said.trim() || 'Try Deploy again in a minute.'}`, transactionId: err?.upstream?.transactionId || '' }, previous);
       }
       // A stage change (or an action just sent) resets the backoff; waiting in the same stage slows it down.
       const polls = step.action === 'wait' && step.stage === previous ? (record.polls || 0) + 1 : 0;

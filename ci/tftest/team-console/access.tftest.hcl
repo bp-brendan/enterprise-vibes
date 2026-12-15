@@ -16,7 +16,8 @@ run "access_groups_least_privilege" {
   }
 
   variables {
-    enable_watsonx_ai = false
+    enable_watsonx_ai            = false
+    existing_resource_group_name = "team-rg"
   }
 
   assert {
@@ -42,5 +43,14 @@ run "access_groups_least_privilege" {
   assert {
     condition     = contains(module.team_console_core.console_project_roles, "Editor")
     error_message = "Workplane's own trusted profile needs Projects Editor to create, validate, approve and deploy."
+  }
+  # IBM Cloud answers "401 User not authorized" to a create without Viewer on the resource group itself.
+  assert {
+    condition     = module.team_console_core.console_resource_group_policy.resource_type == "resource-group" && module.team_console_core.console_resource_group_policy.resource == "0123456789abcdef0123456789abcdef" && toset(module.team_console_core.console_resource_group_policy.roles) == toset(["Viewer"]) # pragma: allowlist secret
+    error_message = "Workplane's own trusted profile needs Viewer (and no more) on its resource group itself to create projects in it."
+  }
+  assert {
+    condition     = toset(module.team_console_core.console_resource_group_policy.schematics) == toset(["Reader", "Editor", "Manager"])
+    error_message = "IBM documents Schematics Editor and Manager for creating projects; Reader reads their state."
   }
 }

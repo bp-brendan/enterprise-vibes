@@ -164,7 +164,7 @@ test('Schematics read path: the read-only Schematics Reader access only GETs, an
     calls.push({ url, method: init.method || 'GET' });
     if (/\/configs\?limit=/.test(url)) return jsonResponse({ configs: [{ id: 'c1', definition: { name: 'main' } }] });
     if (/\/configs\/c1$/.test(url)) return jsonResponse({ id: 'c1', schematics: { workspace_crn: 'crn:v1:bluemix:public:schematics:us-south:a/1::workspace:us-south.workspace.main.1234' } });
-    if (/\/state$/.test(url)) return jsonResponse(sampleState());
+    if (/\/runtime_data\/tpl-1\/state_store$/.test(url)) return jsonResponse(sampleState());
     if (/\/v1\/workspaces\/[^/]+$/.test(url)) return jsonResponse({ template_data: [{ id: 'tpl-1' }] });
     return jsonResponse({}, 404);
   };
@@ -176,7 +176,7 @@ test('Schematics read path: the read-only Schematics Reader access only GETs, an
   assert.ok(r.configs[0].resources.length > 0);
   assert.doesNotMatch(JSON.stringify(r), /S3cr3t|postgres:|apikey|credentials|password/i, 'no attribute values leave the read');
   assert.ok(calls.every((c) => c.method === 'GET'), 'reads only');
-  assert.ok(calls.some((c) => c.url.startsWith(config.schematicsApiUrl)), 'reads through Schematics');
+  assert.ok(calls.some((c) => c.url.startsWith('https://us-south.schematics.cloud.ibm.com/v1/workspaces/us-south.workspace.main.1234')), "reads at the workspace's own region");
   assert.equal(svc.updateProjectDescription, undefined, 'Workplane never writes to the IBM Cloud project');
 });
 

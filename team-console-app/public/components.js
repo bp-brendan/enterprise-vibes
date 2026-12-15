@@ -942,11 +942,28 @@ export function fileChip({ name, meta = '', detail = '', tone = '', onRemove = n
 
 /** Notice: an inline callout inside a panel (tone 'info' or 'warning'); title and text are plain text. */
 export function notice({ tone = 'info', title = '', text = '', children = [], className = '' } = {}) {
-  return el('div', { class: `tc-info-callout${tone === 'warning' ? ' is-warning' : ''}${className ? ` ${className}` : ''}` }, [
+  return el('div', { class: `tc-info-callout${tone === 'warning' ? ' is-warning' : tone === 'error' ? ' is-error' : ''}${className ? ` ${className}` : ''}` }, [
     title ? el('strong', { class: 'tc-notice-title', text: title }) : null,
     text ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text }) : null,
     ...children
   ]);
+}
+
+/** "Details" that opens to the IDs and words IBM support asks for (lines of text), or null when there are none. */
+export function errorDetails(lines = []) {
+  const list = (Array.isArray(lines) ? lines : []).filter(Boolean);
+  if (!list.length) return null;
+  return el('details', { class: 'tc-error-details' }, [el('summary', { text: 'Details' }), ...list.map((text) => el('span', { class: 'tc-error-detail', text }))]);
+}
+
+/** A failure next to the control that caused it: one plain sentence, Details, and optional actions. */
+export function errorNote({ text, details = [], actions = [], className = '' } = {}) {
+  return notice({
+    tone: 'error',
+    text,
+    className: `tc-error-note${className ? ` ${className}` : ''}`,
+    children: [errorDetails(details), ...(actions.length ? [el('div', { class: 'tc-error-note-actions' }, actions)] : [])].filter(Boolean)
+  });
 }
 
 /**
@@ -1039,16 +1056,18 @@ function wireToast(host) {
 }
 /**
  * `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. `error`
- * announces it with role="alert" (it still leaves on its own like any other toast).
+ * announces it with role="alert" (it still leaves on its own like any other toast). `details` (the transaction ID and
+ * what IBM Cloud said) fold away behind "Details", never in the message.
  */
-export function toast(host, msg, { action = null, persistent = false, error = false } = {}) {
+export function toast(host, msg, { action = null, persistent = false, error = false, details = [] } = {}) {
   wireToast(host);
   host.setAttribute('role', error ? 'alert' : 'status');
   host.setAttribute('aria-live', error ? 'assertive' : 'polite');
   host.classList.toggle('is-error', Boolean(error));
   delete host.dataset.touchHeld;
   host.textContent = '';
-  host.appendChild(el('span', { text: msg }));
+  const more = errorDetails(details);
+  host.appendChild(more ? el('span', { class: 'tc-toast-text' }, [el('span', { text: msg }), more]) : el('span', { class: 'tc-toast-text', text: msg }));
   const withAction = Boolean(action?.label && typeof action.onClick === 'function');
   if (withAction) {
     host.appendChild(el('button', {

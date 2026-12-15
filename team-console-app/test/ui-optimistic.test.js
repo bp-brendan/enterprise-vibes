@@ -35,7 +35,7 @@ test('app.js has one optimistic helper next to api(), with rollback and a Retry 
   assert.match(helper, /reconcile/);
   assert.match(helper, /undo\(\)|rollback\(\)/, 'puts the change back on failure');
   assert.match(helper, /label: 'Retry'/, 'offers Retry');
-  assert.match(helper, /err\.message/, "shows the server's message");
+  assert.match(helper, /showError\(err, /, "shows the server's message, with its IDs behind Details");
   assert.match(helper, /pendingReview/, 'says when a pull request is waiting for review');
   assert.match(helper, /Pending review: PR #/);
   assert.match(helper, /Saved · syncing to repo/);

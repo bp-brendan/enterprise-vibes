@@ -19,8 +19,12 @@ run "deploy_profile_least_privilege" {
   }
 
   assert {
-    condition     = length(module.team_console_core.deploy_access_policies) == 4
-    error_message = "The Deploys access group gets exactly four policies: IAM Identity, its own group, the resource group and the services in it."
+    condition     = length(module.team_console_core.deploy_access_policies) == 5
+    error_message = "The Deploys access group gets exactly five policies: IAM Identity, its own group, the resource group, the services in it and the team catalog."
+  }
+  assert {
+    condition     = toset(one([for p in module.team_console_core.deploy_access_policies : p.roles if p.service == "globalcatalog-collection"])) == toset(["Viewer"])
+    error_message = "The deploy profile reads the team catalog and must not be able to change approved templates: Viewer only."
   }
   assert {
     condition     = toset(one([for p in module.team_console_core.deploy_access_policies : p.roles if p.service == "iam-identity"])) == toset(["Service ID creator", "User API key creator", "Administrator"])
@@ -81,7 +85,7 @@ run "deploy_profile_allowed_groups" {
   }
 
   assert {
-    condition     = length(module.team_console_core.deploy_access_policies) == 6
+    condition     = length(module.team_console_core.deploy_access_policies) == 7
     error_message = "One extra group (Workplane's own and duplicates skipped) adds exactly two policies: Viewer on the group and Administrator and Manager on its services."
   }
   assert {
@@ -125,7 +129,7 @@ run "deploy_profile_default_group_not_duplicated" {
     error_message = "Workplane's own (default) group is never an extra group."
   }
   assert {
-    condition     = length(module.team_console_core.deploy_access_policies) == 6
+    condition     = length(module.team_console_core.deploy_access_policies) == 7
     error_message = "Only the one real extra group adds policies."
   }
 }
@@ -177,4 +181,60 @@ run "deploy_profile_off_no_extra_groups" {
     condition     = length(module.team_console_core.deploy_allowed_resource_groups) == 0 && length(module.team_console_core.deploy_access_policies) == 0
     error_message = "one_click_deploy_profile = false: no extra groups, no lookups, nothing for the app."
   }
+}
+
+# IBM Cloud Projects' one-time service authorizations: none in the account (the mock lists no policies), so the plan warns.
+run "projects_authorizations_missing" {
+  command = plan
+
+  providers = {
+    ibm     = ibm
+    random  = random
+    restapi = restapi
+    time    = time
+    http    = http
+  }
+
+  variables {
+    enable_watsonx_ai            = false
+    existing_resource_group_name = "team-rg"
+  }
+
+  override_data {
+    target = module.team_console_core.data.http.service_authorizations
+    values = {
+      status_code   = 200
+      response_body = "{\"policies\":[{\"type\":\"authorization\",\"subjects\":[{\"attributes\":[{\"name\":\"serviceName\",\"value\":\"project\"}]}],\"resources\":[{\"attributes\":[{\"name\":\"serviceName\",\"value\":\"schematics\"}]}]}]}"
+    }
+  }
+
+  expect_failures = [check.projects_authorizations]
+}
+
+# Lite instances outside the groups deploys reach: the plan says which, and how to allow it.
+run "deploy_lite_outside" {
+  command = plan
+
+  providers = {
+    ibm     = ibm
+    random  = random
+    restapi = restapi
+    time    = time
+    http    = http
+  }
+
+  variables {
+    enable_watsonx_ai            = false
+    existing_resource_group_name = "team-rg"
+  }
+
+  override_data {
+    target = module.team_console_core.data.http.lite_instances
+    values = {
+      status_code   = 200
+      response_body = "{\"resources\":[{\"name\":\"team-cos\",\"state\":\"active\",\"crn\":\"crn:v1:bluemix:public:cloud-object-storage:global:a/0123456789abcdef0123456789abcdef:11111111-1111-4111-8111-111111111111::\",\"resource_group_id\":\"another-group\"}]}" # pragma: allowlist secret
+    }
+  }
+
+  expect_failures = [check.deploy_lite_instances]
 }
