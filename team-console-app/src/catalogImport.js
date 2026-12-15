@@ -9,10 +9,10 @@
 //   documented Update offering call; locks and the team note stay in Workplane. Workplane stays the source of truth:
 //   a sync that fails is retried later, and deploys send the team's defaults anyway.
 // - A background check notes newer public versions ("Update available"); nothing changes until an Admin pulls one in.
-import { logError } from './errors.js';
+import { httpError, logError } from './errors.js';
 import { friendlyFromError } from './platformLimits.js';
 import { createMutex } from './mutex.js';
-import { compareVersions, flavorMatches, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, upstreamOf } from './services/ibmCatalog.js';
+import { COMMUNITY_CATALOG_ID, compareVersions, flavorMatches, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, readyVersionsOnly, upstreamOf } from './services/ibmCatalog.js';
 
 const SWEEP_MS = 30_000;
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
@@ -29,6 +29,7 @@ function importFailure(err) {
   const friendly = friendlyFromError(err, { action: 'import this into the team catalog' });
   if (friendly) return friendly.message;
   if (status === 401 || status === 403) return "Workplane isn't allowed to add offerings to the team catalog. Check its trusted profile has the Editor role on Catalog Management.";
+  if (status === 404 && err?.notFoundAnywhere) return "Not found in IBM's public catalog or the Community catalog. An Admin can add templates from a private catalog directly to the team catalog in Catalog Management.";
   if (status === 404) return "This architecture or version isn't in the IBM Cloud catalog any more.";
   if (status === 409) return 'The team catalog already has an offering with this name. Remove it in Catalog Management, then retry.';
   if (status === 429 || status >= 500 || status === 0) return "IBM Cloud didn't answer in time. Your entry is safe; retry in a minute.";
@@ -107,13 +108,26 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     return Array.isArray(cfg.teamCatalogDAs) ? cfg.teamCatalogDAs : [];
   }
 
-  /** The public offering an entry came from; a curated entry is looked up by name in the IBM Cloud catalog. */
+  /**
+   * The offering an entry came from. An entry without one is looked up by name in IBM's public catalog; a curated
+   * template not published there (like our own) is then looked for in the Community catalog.
+   */
   async function resolveUpstream(entry) {
     const up = upstreamOf(entry);
     if (up) return up;
     const page = await catalogService.searchPublicDAs({ q: entry.name, limit: 50 }).catch(() => null);
     const hit = (page?.live ? page.architectures : []).find((a) => String(a.name).toLowerCase() === String(entry.name).toLowerCase());
-    return hit ? upstreamOf(hit) : null;
+    if (hit) return upstreamOf(hit);
+    const found = await cm.findInCommunity({ name: entry.name, flavor: scopeOf(entry) });
+    // "Not found" only when IBM's public catalog really answered; otherwise it's a retry.
+    if (!found && !page?.live) throw httpError(503, "IBM's public catalog didn't answer");
+    return found;
+  }
+
+  /** The offering an entry imports from. From the Community catalog, only its ready versions: never drafts. */
+  async function readUpstream(up) {
+    const source = await cm.getOffering(up.catalogId, up.offeringId);
+    return up.catalogId === COMMUNITY_CATALOG_ID ? readyVersionsOnly(source) : source;
   }
 
   /** One import (or update) job, start to finish. Never throws: the outcome is saved on the entry. */
@@ -138,13 +152,14 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     }
     try {
       const up = await resolveUpstream(entry);
-      if (!up) throw Object.assign(new Error('not found'), { statusCode: 404 });
-      const source = await cm.getOffering(up.catalogId, up.offeringId);
+      if (!up) throw Object.assign(new Error('not found'), { statusCode: 404, notFoundAnywhere: true });
+      const source = await readUpstream(up);
       if (!source) throw Object.assign(new Error('not found'), { statusCode: 404 });
       const scope = scopeOf(entry);
       const version = (updating ? entry.updating.version : entry.targetVersion) || latestVersionOf(source, scope);
       // One variation: only that flavor is imported, as a version of the template's shared private offering.
       const picks = scope ? versionsAt(source, version, scope) : versionsAt(source, version);
+      if (!picks.length && up.catalogId === COMMUNITY_CATALOG_ID) throw httpError(422, version ? `Version ${version} of this variation isn't ready in its catalog (only consumable or validated versions are copied).` : "This variation has no ready version in its catalog yet (only consumable or validated versions are copied).");
       if (!picks.length) throw Object.assign(new Error('version not found'), { statusCode: 404 });
 
       const siblingId = (await entries()).find((d) => d !== entry && !sameId(d, entry.id) && String(d.name || '').toLowerCase() === String(entry.name || '').toLowerCase() && d.privateOfferingId)?.privateOfferingId;
@@ -270,7 +285,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     for (const d of await entries()) {
       if (d.importState !== 'ready' || !d.version || !d.upstream) continue;
       try {
-        const source = await cm.getOffering(d.upstream.catalogId, d.upstream.offeringId);
+        const source = await readUpstream(d.upstream);
         // "Update available" is per variation: only a newer version of this entry's flavor counts.
         const latest = latestVersionOf(source, scopeOf(d));
         checked += 1;
@@ -296,7 +311,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     if (!target || config.demoMode || !cm?.isLive()) {
       return { current: entry.version || '', latest: target, notes: [], description: '', inputs: { added: [], removed: [], changed: [] }, settingsKept: [], settingsDropped: [] };
     }
-    const source = await cm.getOffering(entry.upstream.catalogId, entry.upstream.offeringId);
+    const source = await readUpstream(entry.upstream);
     const flavor = scopeOf(entry) || entry.privateVersions?.[0]?.flavor || '';
     const pick = (ver) => versionsAt(source, ver, flavor)[0] || (scopeOf(entry) ? null : versionsAt(source, ver)[0]);
     const from = pick(entry.version);

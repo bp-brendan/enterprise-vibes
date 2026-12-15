@@ -118,6 +118,29 @@ function sendText(res, statusCode, text, contentType = 'text/plain; charset=utf-
   res.end(text);
 }
 
+/** The page shown when a sign-in attempt expired twice in a row: plain words and one way back in. */
+function signInExpiredPage(loginHref) {
+  const href = String(loginHref).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in again</title>
+<style>body{font-family:'IBM Plex Sans',system-ui,sans-serif;margin:0;padding:48px 16px;background:#f4f4f4;color:#161616}main{max-width:440px;margin:0 auto;background:#fff;padding:32px}h1{font-size:1.5rem;font-weight:400;margin:0 0 16px}p{line-height:1.5}a.btn{display:inline-block;min-height:48px;line-height:48px;padding:0 24px;background:#0f62fe;color:#fff;text-decoration:none}a.btn:focus{outline:2px solid #161616;outline-offset:2px}</style>
+</head>
+<body>
+<main>
+<h1>Your sign-in timed out</h1>
+<p>The sign-in page was open too long, or it was reloaded after you'd signed in. Nothing is wrong with your account.</p>
+<p><a class="btn" href="${href}">Sign in again</a></p>
+<p>If this keeps happening, allow cookies for this site and try again.</p>
+</main>
+</body>
+</html>
+`;
+}
+
 function sendRedirect(res, location, cookies = []) {
   const headers = { Location: location, 'Cache-Control': 'no-store' };
   if (cookies.length) headers['Set-Cookie'] = cookies;
@@ -1697,7 +1720,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // Auth routes
       if (pathname === '/auth/login' && method === 'GET') {
         if (config.demoMode) return sendRedirect(res, '/');
-        const login = await auth.createOidcLogin(req, isHttps, url.searchParams.get('return') || '');
+        const login = await auth.createOidcLogin(req, isHttps, url.searchParams.get('return') || '', { retry: url.searchParams.get('retry') === '1' });
         if (!login) return sendText(res, 503, 'App ID OIDC is not configured yet.');
         return sendRedirect(res, login.url, [login.cookie]);
       }
@@ -1707,6 +1730,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const state = url.searchParams.get('state') || '';
         const result = await auth.handleOidcCallback(req, code, state);
         const clearOidc = auth.buildClearOidcCookieHeader(isHttps);
+        if (!result.ok && result.expired) {
+          // An expired or stale sign-in attempt: start a fresh one once, then show a page with a way back in.
+          // Already signed in (the callback page was reloaded after a sign-in that worked): just go in.
+          const signedIn = req.headers.authorization ? null : await auth.authenticateRequest(req).catch(() => null);
+          if (signedIn) return sendRedirect(res, result.returnTo || '/', [clearOidc]);
+          const back = result.returnTo ? `return=${encodeURIComponent(result.returnTo)}` : '';
+          if (!result.retried) return sendRedirect(res, `/auth/login?retry=1${back ? `&${back}` : ''}`, [clearOidc]);
+          return sendText(res, 400, signInExpiredPage(`/auth/login${back ? `?${back}` : ''}`), 'text/html; charset=utf-8', { 'Set-Cookie': clearOidc });
+        }
         if (!result.ok) {
           return sendText(res, result.status || 401, result.reason || 'Sign-in failed', 'text/plain; charset=utf-8', {
             'Set-Cookie': clearOidc
@@ -2508,8 +2540,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/catalog/team-das' && method === 'POST') {
           auth.requireAdmin(session);
-          const body = await readJsonBody(req);
-          if (!body || (!body.id && !body.name)) throw httpError(400, 'Architecture id or name is required.');
+          const sent = await readJsonBody(req);
+          if (!sent || (!sent.id && !sent.name)) throw httpError(400, 'Architecture id or name is required.');
+          // Where it comes from is Workplane's to work out: a community registry item is known by its ID.
+          const { source: _source, upstream: _upstream, ...body } = sent;
+          if (/^cr-/.test(String(body.id || ''))) body.source = 'community';
           const variationName = String((body.variation && typeof body.variation === 'object' ? body.variation.name || body.variation.label : body.variation) || '').trim().slice(0, 48);
           const variationLabel = String((body.variation && typeof body.variation === 'object' ? body.variation.label : '') || variationName).trim().slice(0, 48);
           const vSlug = variationSlug(variationName);
