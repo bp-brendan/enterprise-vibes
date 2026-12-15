@@ -65,6 +65,22 @@ export function modeFor(policy, action, ownerRole) {
   return policy.actions[action];
 }
 
+/** Why an approved request can't run under the agents policy as it is now, or '' when it can. */
+export function policyRefusal(policy, action, ownerRole) {
+  if (policy.readOnly) return 'An Admin set all agents to read-only since this request was made.';
+  if (!policy.writeEnabled) return 'Agent actions were turned off since this request was made (Customize → AI → Agent actions).';
+  if (AGENT_ACTIONS[action]?.adminOnly && ownerRole && ownerRole !== 'admin') return "The key's owner is no longer an Admin, and only Admin-owned keys can do this.";
+  if (modeFor(policy, action, ownerRole || 'admin') === 'off') return `An Admin turned off the ${action} action for agents since this request was made.`;
+  return '';
+}
+
+/** What an expired request says, in the approval queue and over MCP (get_agent_request). */
+export const EXPIRED_MESSAGES = {
+  timeout: 'Nobody approved it in time. Ask the agent to try again if it is still needed.',
+  'key-revoked': 'The key or agent sign-in that asked was revoked or replaced, so the request was cancelled.',
+  'key-expired': 'The key or agent sign-in that asked has expired, so the request was cancelled.'
+};
+
 /**
  * Every mutating /api route is either the UI side of an agent action (the MCP tool calls the same server function)
  * or people only. test/agent-actions.test.js fails when a new mutating route is in neither list.
@@ -334,14 +350,17 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     return { actionId: id, status, ...(undo ? { undoable: true } : {}), result: outcome?.result ?? null };
   }
 
-  async function createRequest(owner, action, args, agent) {
+  /** A request never outlives the key (or OAuth sign-in) that asked: its expiry is capped at the key's. */
+  async function createRequest(owner, action, args, agent, { keyExpiresAt = '' } = {}) {
     const id = `req_${crypto.randomBytes(6).toString('hex')}`;
     const t = now();
+    const keyEnd = Date.parse(keyExpiresAt || '');
+    const end = Number.isFinite(keyEnd) ? Math.min(t + REQUEST_TTL_MS, keyEnd) : t + REQUEST_TTL_MS;
     const describe = clip(actions[action].describe(args), 200);
     const req = {
       id, action, args, describe, status: 'pending',
       ownerEmail: owner.email, ownerName: owner.name, agent: agentMeta(agent),
-      createdAt: new Date(t).toISOString(), expiresAt: new Date(t + REQUEST_TTL_MS).toISOString()
+      createdAt: new Date(t).toISOString(), expiresAt: new Date(end).toISOString()
     };
     await store.updateAgentRequests((list) => [req, ...list].slice(0, MAX_REQUESTS));
     await store.appendAudit({ action: 'agent-request', actor: owner.name || owner.email, actorEmail: owner.email, detail: `${req.agent.label} asks to ${describe}. Waiting for an Admin.`, agent: req.agent, ...(owner.role !== 'admin' ? { kind: 'member' } : {}) }).catch(() => {});
@@ -371,7 +390,7 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     if (actions[name].check) await actions[name].check(args, owner);
     const alwaysReviewed = name === 'propose_skill' && !(await actions[name].canPullRequest?.(owner));
     if (mode === 'approval' || alwaysReviewed) {
-      const req = await createRequest(owner, name, args, agent);
+      const req = await createRequest(owner, name, args, agent, { keyExpiresAt: session.expiresAt });
       return { status: 'pending_approval', requestId: req.id, expiresAt: req.expiresAt, message: `Waiting for an Admin to approve: ${req.describe}. Check with get_agent_request.` };
     }
     return applyAs(owner, name, args, agent);
@@ -387,11 +406,25 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     return { status: 'pending_approval', requestId: req.id, expiresAt: req.expiresAt };
   }
 
-  function withExpiry(r) {
-    return r.status === 'pending' && Date.parse(r.expiresAt) <= now() ? { ...r, status: 'expired' } : r;
+  /**
+   * A pending request expires when its time runs out, or at once when the key (or OAuth sign-in) that asked is revoked,
+   * replaced or expired: approving it then would act for a key the team already took away. `keys` = the key store.
+   */
+  function withExpiry(r, keys) {
+    if (r.status !== 'pending') return r;
+    const tokenId = r.agent?.tokenId;
+    if (keys && tokenId && tokenId !== 'ui') {
+      const key = keys.get(tokenId);
+      if (!key || key.revokedAt) return { ...r, status: 'expired', expiredReason: 'key-revoked', statusMessage: EXPIRED_MESSAGES['key-revoked'] };
+      if (key.expiresAt && Date.parse(key.expiresAt) <= now()) return { ...r, status: 'expired', expiredReason: 'key-expired', statusMessage: EXPIRED_MESSAGES['key-expired'] };
+    }
+    if (Date.parse(r.expiresAt) <= now()) return { ...r, status: 'expired', expiredReason: 'timeout', statusMessage: EXPIRED_MESSAGES.timeout };
+    return r;
   }
   async function listRequests() {
-    return (await store.getAgentRequests()).map(withExpiry);
+    const [list, tokens] = await Promise.all([store.getAgentRequests(), store.getMcpTokens ? store.getMcpTokens().catch(() => null) : null]);
+    const keys = Array.isArray(tokens) ? new Map(tokens.map((k) => [k.id, k])) : null;
+    return list.map((r) => withExpiry(r, keys));
   }
   function publicRequest(r) {
     const { args: _a, ...rest } = r;
@@ -402,7 +435,18 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     if (admin?.role !== 'admin') throw httpError(403, 'Only Admins can approve or deny agent requests.');
     const req = (await listRequests()).find((r) => r.id === id);
     if (!req) throw httpError(404, 'That agent request was not found.');
+    if (req.status === 'expired') throw httpError(409, `That request expired: ${req.statusMessage || EXPIRED_MESSAGES.timeout}`);
     if (req.status !== 'pending') throw httpError(409, `That request is already ${req.status}.`);
+    // Approving runs the action now, so the rules that apply now decide (not the ones when the agent asked).
+    let owner = null;
+    if (approve) {
+      owner = await ownerSession({ ownerEmail: req.ownerEmail, ownerName: req.ownerName, tokenId: req.agent?.tokenId, name: req.agent?.label }).catch(() => null);
+      // "Suggest a skill" from the UI is a person's request: it goes ahead whatever the agent switches say.
+      if (req.agent?.tokenId !== 'ui') {
+        const refusal = policyRefusal(await policy(), req.action, owner?.role);
+        if (refusal) throw httpError(409, `${refusal} The request stays waiting: approve it once agents may do this again, or deny it.`);
+      }
+    }
     // Claim it first so a double click can't apply it twice.
     let claimed = false;
     await store.updateAgentRequests((list) => list.map((r) => (r.id === id && r.status === 'pending' ? ((claimed = true), { ...r, status: 'deciding' }) : r)));
@@ -416,7 +460,6 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
       return { ...publicRequest(req), status: 'denied' };
     }
     // Applied as the owner (their current role), through the same code path as a direct action.
-    const owner = await ownerSession({ ownerEmail: req.ownerEmail, ownerName: req.ownerName, tokenId: req.agent?.tokenId, name: req.agent?.label }).catch(() => null);
     if (!owner) {
       await finish({ status: 'failed', error: "The key's owner is no longer on the team." });
       throw httpError(409, "The key's owner is no longer on the team, so the request can't be applied.");

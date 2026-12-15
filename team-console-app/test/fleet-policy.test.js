@@ -99,10 +99,15 @@ test('the API answers 403 for a locked setting and MCP team://config shows the e
     assert.deepEqual(got.fleetPolicy.locked, ['assistant.enabled', 'aiMonthlyTokensPerPerson']);
 
     const mcp = createMcpHandler({ store: srv.store, config: srv.config });
-    const read = await mcp.handlePayload({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'team://config' } });
-    const view = JSON.parse(read.result.contents[0].text);
+    const readAs = async (call) => JSON.parse((await mcp.handlePayload({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'team://config' } }, call)).result.contents[0].text);
+    const view = await readAs({ session: { isBrowser: true, role: 'admin', email: 'admin@corp.example' } });
     assert.deepEqual(view.fleetPolicy.lockedFields, ['aiEnabled', 'aiMonthlyTokensPerPerson']);
     assert.equal(view.aiEnabled, false);
+    // A member's key sees which settings are locked, but not the Admin settings or the policy's values.
+    const member = await readAs({});
+    assert.deepEqual(member.fleetPolicy.lockedFields, ['aiEnabled', 'aiMonthlyTokensPerPerson']);
+    assert.equal('aiEnabled' in member, false);
+    assert.equal('defaults' in member.fleetPolicy, false);
   } finally {
     await srv.close();
   }

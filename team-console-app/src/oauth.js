@@ -425,7 +425,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       if (active.length >= MAX_ACTIVE_TOKENS) {
         throw Object.assign(new Error(`This Workplane already has ${MAX_ACTIVE_TOKENS} active MCP keys and agents; an Admin must revoke one first.`), { oauthCode: 'access_denied' });
       }
-      return [record, ...next].slice(0, 60);
+      return auth.pruneTokens([record, ...next], nowMs);
     });
     await store.updateOauthState((st) => {
       const c = st.clients.find((x) => x.client_id === client.client_id);

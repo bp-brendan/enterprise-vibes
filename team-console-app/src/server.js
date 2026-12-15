@@ -18,6 +18,7 @@ import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { buildLlmsTxt, createMcpHandler, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
+import { appsForRole, shortcutsForRole } from './agentViews.js';
 import { createOAuthServer, oauthPolicyOf } from './oauth.js';
 import { mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { applyDirectAppLinks } from './appLinks.js';
@@ -203,6 +204,14 @@ function describeConfigPatch(patch) {
   if (!labels.length) return 'update console settings';
   if (labels.length === 1) return `update ${labels[0]}`;
   return `update ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
+/** Activity text for a revoked key: its label and owner (people read Activity), with the key id kept at the end. */
+export function revokeAuditDetail(rec = {}) {
+  const kind = rec.source === 'oauth' ? 'agent sign-in' : rec.access === 'write' ? 'write MCP key' : 'MCP key';
+  const owner = rec.source === 'deploy' ? 'the deployment' : rec.ownerName || String(rec.ownerEmail || '').split('@')[0];
+  const label = rec.label ? `"${rec.label}"` : rec.prefix || rec.id;
+  return `Revoked ${kind} ${label}${owner ? ` owned by ${owner}` : ''} (id ${rec.id}${rec.prefix && rec.label ? `, ${rec.prefix}` : ''})`;
 }
 
 /** True for a same-origin browser request (Sec-Fetch-Site and Origin), or a non-browser one that sends neither. */
@@ -876,7 +885,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   const docsBuilder = {
-    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080', { prefs = null, scope = null } = {}) {
+    async renderDoc(rawName, requestBase = '', { prefs = null, scope = null, admin = null } = {}) {
+      // Links point at this Workplane: the caller's request origin (auth.getBaseUrl), else PUBLIC_BASE_URL; localhost only
+      // for a local demo, never in a deployed Workplane.
+      const baseUrl = requestBase || config.publicBaseUrl || (config.demoMode ? `http://localhost:${config.port}` : '');
       const name = String(rawName || '').trim();
       if (name === 'DESIGN.md') {
         return buildDesignMd({ consoleConfig: await store.getConfig() });
@@ -884,7 +896,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (name !== 'AGENTS.md' && name !== 'WORKSPACE.md') return null;
       // Over MCP, the docs follow the Admin's MCP scope.
       const full = await gatherAgentContext({ prefs });
-      const ctx = scope ? scopeContext(full, scope) : full;
+      const scoped = scope ? scopeContext(full, scope) : full;
+      // Over MCP a member's key reads the member view: no excluded apps or Admin-only shortcuts (admin === false).
+      const ctx = admin === false
+        ? { ...scoped, consoleConfig: { ...scoped.consoleConfig, apps: appsForRole(scoped.consoleConfig.apps, false), shortcuts: shortcutsForRole(scoped.consoleConfig.shortcuts, false) } }
+        : scoped;
       if (name === 'AGENTS.md') {
         return buildAgentsMd({ baseUrl, config, consoleConfig: ctx.consoleConfig, notes: ctx.notes, enabledSkills: ctx.skills, repo: ctx.repo, context: ctx });
       }
@@ -1078,7 +1094,21 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
   const agentWrites = createAgentWriteRunner({ store, actions: agentActionDefs, ownerSession: (sess) => auth.ownerSessionFor(sess), onEvent: notify, ...(overrides.agentRateLimiter ? { limiter: overrides.agentRateLimiter } : {}) });
 
+  /**
+   * The role an MCP caller reads as: a key or OAuth sign-in reads as its owner's current role (an Admin-owned key gets
+   * the Admin view; the shared deploy-time Orchestrate key, the MCP_API_TOKEN and member keys the member view); a
+   * signed-in browser session as its own role.
+   */
+  async function mcpViewerRole(session) {
+    if (!session) return 'user';
+    if (session.isBrowser) return session.role === 'admin' ? 'admin' : 'user';
+    if ((session.method !== 'mcp-token' && session.method !== 'mcp-oauth') || session.ownerRole !== 'admin' || !session.ownerEmail) return 'user';
+    const owner = await auth.ownerSessionFor(session).catch(() => null);
+    return owner?.role === 'admin' ? 'admin' : 'user';
+  }
+
   const mcp = createMcpHandler({
+    viewerRole: mcpViewerRole,
     agentWrites,
     projectOwners,
     store,
@@ -1418,7 +1448,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             clientVersion: initMsg?.params?.clientInfo?.version || ''
           });
         }
-        const rpcResponse = await mcp.handlePayload(body, { session, clientName: mcpClients.get(mcpSessionId) || initMsg?.params?.clientInfo?.name || '', ctx: mcpCallContext(req) });
+        const rpcResponse = await mcp.handlePayload(body, { session, clientName: mcpClients.get(mcpSessionId) || initMsg?.params?.clientInfo?.name || '', ctx: mcpCallContext(req), baseUrl: auth.getBaseUrl(req) });
         const audit = toolCallAuditEntries(body, rpcResponse, {
           session,
           clientName: mcpClients.get(mcpSessionId) || '',
@@ -1817,7 +1847,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             ...(isAdmin ? {} : { kind: 'member' }),
             actor: displayName(session),
             actorEmail: session.email,
-            detail: `Revoked MCP key ${tokId}`
+            detail: revokeAuditDetail(result)
           }).catch(() => {});
           return sendJson(res, 200, result);
         }
