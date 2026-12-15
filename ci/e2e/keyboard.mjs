@@ -201,6 +201,42 @@ async function reducedMotion(browser, base) {
   await context.close();
 }
 
+/** Viewer opened from project details: ×, Escape and Back return to the panel (scroll kept, focus on "Open full viewer"); zoom under 250ms, none under reduced motion. */
+async function viewerReturn(browser, base) {
+  for (const motion of ['no-preference', 'reduce']) {
+    const { context, page } = await home(browser, base, { width: 1440, height: 900 }, { reducedMotion: motion });
+    const openPanel = async () => {
+      await page.locator('.tc-view-outputs-link:not([disabled]) >> nth=0').click();
+      await page.locator('#tc-drawer .tc-arch-open-full').waitFor({ state: 'visible', timeout: 8000 });
+    };
+    const viaFull = async () => {
+      await page.evaluate(() => { document.getElementById('tc-drawer-body').scrollTop = 40; });
+      await page.locator('#tc-drawer .tc-arch-open-full').click();
+      await page.locator('#tc-drawer .tc-arch-canvas').waitFor({ state: 'visible', timeout: 8000 });
+      await page.waitForTimeout(30);
+      const durs = await page.evaluate(() => document.getAnimations().map((a) => a.effect?.getComputedTiming?.().duration || 0).filter((d) => d > 10));
+      if (motion === 'reduce' && durs.length) fail(`viewer zoom: ${durs.length} animation(s) under reduced motion`);
+      if (durs.some((d) => d > 250)) fail(`viewer zoom: motion longer than 250ms (${Math.max(...durs)}ms)`);
+      await page.waitForTimeout(300);
+    };
+    const back = async (label) => {
+      await page.locator('#tc-drawer .tc-arch-open-full').waitFor({ state: 'visible', timeout: 8000 });
+      await page.waitForTimeout(300);
+      const st = await page.evaluate(() => ({ cls: document.activeElement?.classList.contains('tc-arch-open-full'), open: Boolean(document.querySelector('#tc-drawer .tc-arch-preview')) }));
+      if (!st.open) fail(`viewer return (${motion}, ${label}): the project panel did not come back`);
+      else if (!st.cls) fail(`viewer return (${motion}, ${label}): focus not on "Open full viewer"`);
+      else ok(`viewer return (${motion}, ${label}): back to the project panel, focus restored`);
+    };
+    try {
+      await openPanel();
+      await viaFull(); await page.locator('#tc-drawer-close').click(); await back('×');
+      await viaFull(); await page.keyboard.press('Escape'); await back('Escape');
+      await viaFull(); await page.goBack(); await back('Back');
+    } catch (e) { fail(`viewer return (${motion}): ${e.message.split('\n')[0]}`); }
+    await context.close();
+  }
+}
+
 async function reflowAndSpacing(browser, base) {
   for (const vp of [{ width: 320, height: 256, name: '400%' }, { width: 640, height: 480, name: '200%' }]) {
     const { context, page } = await home(browser, base, vp);
@@ -316,7 +352,7 @@ const browser = await chromium.launch();
 const started = Date.now();
 try {
   await setTeamspaceTheme(srv.base, 'carbon-white');
-  for (const step of [keyboardFlows, headerAndAsk, reducedMotion, reflowAndSpacing, forcedColors, cardScroll, dragReorder, tablessGap]) {
+  for (const step of [keyboardFlows, headerAndAsk, reducedMotion, viewerReturn, reflowAndSpacing, forcedColors, cardScroll, dragReorder, tablessGap]) {
     try { await step(browser, srv.base); } catch (e) { fail(`${step.name}: ${e.message.split('\n')[0]}`); }
   }
 } finally { await browser.close(); srv.stop(); }

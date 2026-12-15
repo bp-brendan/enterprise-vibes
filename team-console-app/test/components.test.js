@@ -550,7 +550,7 @@ test('unsaved changes: explicit-save panels ask (in page) before closing, switch
   assert.match(componentsJs, /You have unsaved changes in \$\{section\}\./);
   assert.match(componentsJs, /text: 'Keep editing'/);
   assert.doesNotMatch(appJs, /window\.confirm\(|[^.\w]confirm\(['"`]/, 'never window.confirm');
-  assert.match(appJs, /function closeOverlays\(\) \{\n\s*guardUnsaved\(/, 'X, Escape and the overlay all go through closeOverlays');
+  assert.match(appJs, /function closeOverlays\(\) \{\n\s*if \(drawerReturn\) \{[\s\S]*?\n  \}\n\s*guardUnsaved\(/, 'X, Escape and the overlay all go through closeOverlays');
   assert.match(appJs, /if \(state\.activeDrawer && isDirty\(\)\) \{\n\s*guardUnsaved\(\(\) => openDrawer\(/);
   assert.match(appJs, /'data-dirty-section': 'Customize'/);
   assert.match(appJs, /'data-dirty-section': 'the skill editor'/);

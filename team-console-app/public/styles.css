@@ -4461,7 +4461,7 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-drawer.tc-drawer-full { width: 100vw; }
 .tc-project-head-end { display: flex; align-items: flex-start; gap: 0.25rem; flex: none; }
 /* Project details: the live diagram preview at the top, fit to width; the whole picture opens the full viewer. */
-.tc-arch-preview { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.75rem; min-width: 0; }
+.tc-arch-preview { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .tc-arch-preview-head { margin: 0; }
 .tc-arch-preview-btn { display: block; width: 100%; min-height: 44px; max-height: 360px; padding: 0; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: transparent; cursor: zoom-in; }
 .tc-arch-preview-btn svg { display: block; width: 100%; height: auto; max-height: 358px; }
@@ -4649,3 +4649,8 @@ svg[data-icon-pack] { flex: none; overflow: visible; }
 .tc-scroll-fade-x, .tc-chip-row, .tc-shortcuts-row, .tc-tabs, .tc-subtabs, .tc-code-pre, .tc-icon-preset-row, #tc-hero-chips, .tc-swatch-row, .tc-md-code, .tc-md-table-wrap, .tc-copy-field-text, .tc-content-switcher { scrollbar-width: none; }
 .tc-scroll-fade-x::-webkit-scrollbar, .tc-chip-row::-webkit-scrollbar, .tc-shortcuts-row::-webkit-scrollbar, .tc-tabs::-webkit-scrollbar, .tc-subtabs::-webkit-scrollbar, .tc-code-pre::-webkit-scrollbar, .tc-icon-preset-row::-webkit-scrollbar, #tc-hero-chips::-webkit-scrollbar, .tc-swatch-row::-webkit-scrollbar, .tc-md-code::-webkit-scrollbar, .tc-md-table-wrap::-webkit-scrollbar, .tc-copy-field-text::-webkit-scrollbar, .tc-content-switcher::-webkit-scrollbar { display: none; }
 html, body { overflow-x: clip; }
+
+/* Project details drawer: compact, left-aligned action row that wraps at 360px. */
+.tc-drawer-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.tc-arch-preview .tc-drawer-actions { margin-bottom: 0; }
+.tc-drawer-actions > * { min-height: 32px; display: inline-flex; align-items: center; }
