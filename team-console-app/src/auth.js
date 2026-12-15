@@ -248,7 +248,7 @@ export function createAuthManager(
       // The User view is a stand-in, not one of the demo team members.
       email: role === 'admin' ? 'alex@workplane.example' : 'user@workplane.example',
       name: role === 'admin' ? 'Alex B.' : 'Artificial User',
-      initials: role === 'admin' ? 'BF' : 'AU',
+      initials: role === 'admin' ? 'AB' : 'AU',
       role,
       method: 'demo-mode',
       isBrowser: true

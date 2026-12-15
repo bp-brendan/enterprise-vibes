@@ -383,7 +383,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
             id: 'all-healthy',
             tone: 'green',
             badge: 'All Clear',
-            text: `${appsCount} Apps & 3 Projects operational — All projects & apps healthy`,
+            text: 'No alerts',
             actionType: 'console',
             url: 'https://cloud.ibm.com/status'
           }
@@ -456,15 +456,15 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       });
     }
 
-    const operationalCount = config.demoMode ? Math.max(2, healthyCount + 1) : healthyCount;
+    const operationalCount = healthyCount;
     if (urgentCount === 0 && attentionCount === 0) {
       blocks.push({
         id: 'all-healthy',
         tone: 'green',
         badge: 'All clear',
         text: projects.length === 0
-          ? `No alerts for your ${appsCount} apps`
-          : `${appsCount} Apps & ${operationalCount} Projects operational`,
+          ? 'No alerts'
+          : `No alerts · ${operationalCount} of ${projects.length} Projects healthy`,
         actionType: 'external',
         url: 'https://cloud.ibm.com/status'
       });
@@ -472,8 +472,8 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       blocks.push({
         id: 'operational-summary',
         tone: 'green',
-        badge: `${appsCount} Apps & ${operationalCount} Projects`,
-        text: 'operational',
+        badge: `${operationalCount} of ${projects.length} Projects`,
+        text: 'healthy',
         actionType: 'external',
         url: 'https://cloud.ibm.com/status'
       });

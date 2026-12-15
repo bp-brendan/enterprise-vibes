@@ -1065,6 +1065,7 @@ input:disabled + span,
 }
 
 .tc-outputs-preview {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -1079,11 +1080,13 @@ input:disabled + span,
   align-items: center;
   justify-content: space-between;
   gap: 0.45rem;
+  min-width: 0;
 }
 
 /* Label above value, so a glance down the card reads the labels: the label carries the weight, the value is quieter. */
 .tc-output-kv {
   min-width: 0;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 0.05rem;
@@ -1100,6 +1103,8 @@ input:disabled + span,
   font-family: var(--tc-font-mono);
   font-size: 0.74rem;
   color: var(--tc-ink-secondary);
+  display: block;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

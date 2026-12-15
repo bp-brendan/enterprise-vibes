@@ -1,6 +1,7 @@
 ---
 name: carbon-diagram-style
 description: Carbon and IBM Cloud technical diagram rules for live architecture diagrams. The viewer reads its style block.
+show_in_chat_box: false
 ---
 
 # Carbon diagram style

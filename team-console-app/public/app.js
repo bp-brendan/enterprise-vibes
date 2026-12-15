@@ -13,6 +13,7 @@ import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONN
 import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
 import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, noticesFor, ownerLine, tilePill } from './projectTile.js';
+import { pulseOnlyNotices } from './projectNotices.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
@@ -181,6 +182,12 @@ function createSettingsLink({ label = 'Customize', tab = 'look', onBeforeOpen = 
       openSettingsDrawer(tab);
     }
   }, [iconSpan(UI_ICONS.settings), el('span', { text: label })]);
+}
+
+/** A raw variation id as a label: "quickstart" → "Quickstart", "sso-cbr" → "Sso cbr" unless the catalog gave one. */
+function variationLabel(id) {
+  const s = String(id || '').replace(/[-_]+/g, ' ').trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : '';
 }
 
 /** A flavor label without pricing ("Quickstart ($0)" → "Quickstart"): catalog display names never carry prices. */
@@ -903,7 +910,7 @@ function renderWebhookSection(webhook) {
       try {
         const r = await api('/api/repo/webhook/test', { method: 'POST', body: '{}' });
         const rows = [];
-        if (r.selfTest) rows.push(el('span', { class: `tc-state-pill ${r.selfTest.ok ? 'tone-green' : 'tone-yellow'}`, text: `Signed ping to the payload URL: ${r.selfTest.ok ? 'OK' : 'failed'}`, title: r.selfTest.detail || '' }), muted(r.selfTest.detail || ''));
+        if (r.selfTest) rows.push(el('span', { class: `tc-state-pill ${r.selfTest.ok ? 'tone-green' : 'tone-yellow'}`, text: `This test, signed ping to the payload URL: ${r.selfTest.ok ? 'OK' : r.selfTest.noRepo ? 'no repo linked' : 'failed'}`, title: r.selfTest.detail || '' }), muted(r.selfTest.detail || ''));
         if (r.github) {
           if (r.github.hook) {
             rows.push(muted(r.github.ok ? 'GitHub webhook found: active, application/json, push and pull request events, secret set.' : `GitHub webhook found, but ${r.github.problems.join('; ')}.`));
@@ -940,7 +947,7 @@ function renderWebhookSection(webhook) {
         ]),
         ...(last?.detail ? [muted(last.detail)] : []),
         ...(last?.previousSecret ? [muted('This delivery was signed with the previous secret. Update the secret in the GitHub webhook before the overlap ends.')] : []),
-        el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [testBtn, muted('Sends a signed ping to the payload URL and, if the GitHub token can read webhooks, lists the last 5 deliveries.')]),
+        el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [testBtn, muted('Runs a check now: sends a signed ping to the payload URL and, if the GitHub token can read webhooks, lists the last 5 deliveries. Last delivery above is the last real one GitHub sent.')]),
         results
       ])
     ]),
@@ -1434,8 +1441,7 @@ function appendInlineFormatted(container, text) {
       if (lm) {
         // Markdown links: plain underlined text (no ↗), a new tab announced to screen readers only.
         const a = createExternalLink(lm[2], lm[1], { className: 'tc-md-link' });
-        a.append(el('span', { class: 'tc-sr-only', text: ' (opens in new tab)' }));
-        container.appendChild(a);
+                container.appendChild(a);
       } else {
         container.appendChild(document.createTextNode(tok));
       }
@@ -2337,6 +2343,7 @@ function attachSkillPicker(input, onRun) {
  * The skills shown as pills in Ask, in order. Starter skills appear only when they fit the account
  * (an empty workspace gets "Deploy our first project", not "What needs attention?"); any other enabled skill always shows.
  */
+const PILL_FIT_RULES = { 'what-needs-attention': 1, 'deploy-first-project': 1, 'summarize-projects': 1, 'set-up-workspace': 1 };
 const PILL_ORDER = ['catch-me-up', 'what-needs-attention', 'deploy-first-project', 'summarize-projects', 'set-up-workspace', 'connect-coding-agent'];
 function pillSkills() {
   const projects = Array.isArray(state.projects) ? state.projects : [];
@@ -2679,7 +2686,7 @@ function renderAiMeter() {
       meter.hidden = false;
       meter.append(
         el('span', { text: `Your team has used this month’s shared AI allowance (${formatTokens(teamLimit)} tokens). Ask will be back on ${resets}.` }),
-        admin ? createSettingsLink({ label: 'Customize AI', tab: 'ai' }) : null
+        admin ? createSettingsLink({ label: 'Customize AI', tab: 'ai' }) : ''
       );
     } else if (usage.blocked === 'person') {
       meter.hidden = false;
@@ -2689,7 +2696,7 @@ function renderAiMeter() {
             ? `You’ve used your AI allowance for this month (${formatTokens(myCap)} tokens). It resets on ${resets}.`
             : `You’ve used your AI allowance for this month (${formatTokens(myCap)} tokens). It resets on ${resets}. An Admin can raise it in Customize → AI.`
         }),
-        admin ? createSettingsLink({ label: 'Customize AI', tab: 'ai' }) : null
+        admin ? createSettingsLink({ label: 'Customize AI', tab: 'ai' }) : ''
       );
     } else {
       meter.hidden = true;
@@ -3659,7 +3666,7 @@ function projectOwnerRow(proj) {
     row.replaceChildren(
       el('span', { class: 'tc-label', text: 'Owner' }),
       who,
-      isAdmin() ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: owner ? 'Change owner' : 'Set owner', 'aria-label': `${owner ? 'Change owner' : 'Set owner'} of ${proj.name}`, onClick: pick }) : null
+      isAdmin() ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: owner ? 'Change owner' : 'Set owner', 'aria-label': `${owner ? 'Change owner' : 'Set owner'} of ${proj.name}`, onClick: pick }) : ''
     );
   };
   const pick = async () => {
@@ -4193,7 +4200,8 @@ function openProjectOutputsDrawer(projectId) {
     // Notices first: the project's one notices model (public/projectNotices.js), served with its architecture so the
     // panel and the diagram's badges always show the same ones. Hidden when there are none.
     const noticesBox = el('div', { class: 'tc-status-stack tc-drawer-status tc-proj-notices', role: 'list', 'aria-label': `Notices for ${proj.name}`, hidden: true });
-    const renderNotices = (list) => {
+    const renderNotices = (served) => {
+      const list = [...served, ...pulseOnlyNotices(proj.id, state.status?.blocks, served)];
       const extend = (state.status?.blocks || []).find((b) => b.actionType === 'extend' && b.projectId === proj.id);
       noticesBox.replaceChildren(...list.map((n) => {
         const actions = [];
@@ -4211,6 +4219,7 @@ function openProjectOutputsDrawer(projectId) {
       noticesBox.hidden = !list.length;
     };
     const deployBox = deployProgressBox(proj);
+    renderNotices([]);
     if (!proj.pending) {
       api(`/api/projects/${encodeURIComponent(proj.id)}/architecture`).then((d) => renderNotices(Array.isArray(d?.notices) ? d.notices : [])).catch(() => {});
     }
@@ -5113,7 +5122,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         const flavors = (item.oneClickFlavors || []).map(cleanFlavorLabel).join(', ');
         out.push(tag('One click deploy', `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`));
       }
-      const flavors = (community && item.variations?.length ? item.variations.slice(0, 3) : [String(item.flavor || '').trim()]).map(cleanFlavorLabel).filter(Boolean);
+      const flavors = (community && item.variations?.length ? item.variations.slice(0, 3).map((v) => (item.variationInfo || []).find((i) => i.name === v)?.label || variationLabel(v)) : [String(item.flavor || '').trim()]).map(cleanFlavorLabel).filter(Boolean);
       for (const f of flavors) out.push(tag(f));
       if (item.cost?.label) out.push(tag(item.cost.label));
       if (item.verified) out.push(tag('IBM-verified'));
@@ -5383,7 +5392,7 @@ function openNewProjectDrawer(initialTab = 'team') {
             el('strong', { text: selectedOffering.label }),
             el('span', { class: 'tc-muted-sm', text: selectedOffering.description })
           ]),
-          selectedOffering.teamNote ? ui.notice({ title: 'Team note', text: selectedOffering.teamNote }) : null,
+          selectedOffering.teamNote ? ui.notice({ title: 'Team note', text: selectedOffering.teamNote }) : '',
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );
@@ -6000,7 +6009,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         return el('label', { class: `tc-var-option${done ? ' is-done' : ''}` }, [
           input,
           el('span', { class: 'tc-var-text' }, [
-            el('span', { class: 'tc-var-row' }, [el('strong', { text: v.label }), ...tags]),
+            el('span', { class: 'tc-var-row' }, [el('strong', { text: v.label && v.label !== v.name ? v.label : variationLabel(v.name) }), ...tags]),
             v.bestFor ? el('span', { class: 'tc-muted-sm', text: v.bestFor }) : null
           ])
         ]);
@@ -7973,7 +7982,7 @@ function skillViewer(content) {
 /** Quiet inline metadata for what a skill's frontmatter enables in Workplane. */
 function skillMetaLine(s) {
   const parts = [];
-  if (s.showInChatBox !== false && (s.buttonLabel || s.name)) parts.push('Button in Ask');
+  if (s.showInChatBox !== false && (s.buttonLabel || s.name)) parts.push(PILL_FIT_RULES[s.name] ? 'Button in Ask (when relevant)' : 'Button in Ask');
   const steps = Array.isArray(s.steps) ? s.steps.length : 0;
   if (steps > 1) parts.push(`${steps} steps`);
   if (s.fallbackMode === 'event_list') parts.push('$0 fallback: change list');
