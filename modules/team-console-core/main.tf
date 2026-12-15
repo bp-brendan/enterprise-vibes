@@ -198,12 +198,13 @@ resource "ibm_iam_access_group_policy" "users_catalog" {
   }
 }
 
-# Members start projects through Workplane, whose trusted profile creates them as drafts. IBM Cloud Projects needs
-# Editor to approve and deploy a draft, so members keep Editor here; it also lets them create projects in this
-# resource group directly in IBM Cloud Projects (docs/team-console.md says so).
+# Members are view-only in IBM Cloud Projects: they start, deploy and retry projects through Workplane, whose own
+# trusted profile (console_projects) creates, validates, approves and deploys them under the team's rules. Without
+# Editor a member can't create projects here directly or deploy a configuration (and so can't use the one click
+# deploy profile) from the IBM Cloud console. Admins keep Administrator (admins_projects).
 resource "ibm_iam_access_group_policy" "users_projects" {
   access_group_id = ibm_iam_access_group.team_users.id
-  roles           = ["Viewer", "Editor"]
+  roles           = ["Viewer"]
   resources {
     service           = "project"
     resource_group_id = local.resource_group_id
@@ -602,7 +603,7 @@ resource "ibm_iam_trusted_profile_policy" "console_catalog" {
 
 resource "ibm_iam_trusted_profile_policy" "console_projects" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "List, inspect outputs, and create projects in the Workplane resource group."
+  description = "List, inspect outputs, create, validate, approve and deploy projects in the Workplane resource group."
   roles       = ["Viewer", "Editor"]
 
   resources {
@@ -654,7 +655,8 @@ resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
 # that trust before it creates the configuration. It creates resources only in the Workplane resource group (teams add
 # policies to the Deploys access group for templates that need more), but its IAM Identity Administrator role, which
 # IBM's model requires, is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted
-# profiles. Anyone who can deploy a configuration in a trusted project (Projects Editor: every member) can use it.
+# profiles. Only identities that can deploy a configuration in a trusted project can use it: Workplane's own trusted
+# profile and Admins (members are Projects Viewers), plus anyone else an account administrator gives Projects Editor.
 resource "ibm_iam_trusted_profile" "deploy" {
   count       = var.one_click_deploy_profile ? 1 : 0
   name        = "${local.name_prefix}-deploy-profile"

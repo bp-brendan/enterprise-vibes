@@ -9,10 +9,9 @@ steps:
   - title: Create the project
     prompt: Click + New project, pick the offering and name the project.
     open: new-project
-  - title: Validate and deploy
-    prompt: Validate, then Deploy, in IBM Cloud Projects. Outputs appear on the project card.
-    link: https://cloud.ibm.com/projects
-    link_label: Open IBM Cloud Projects
+  - title: Deploy it from Workplane
+    prompt: Choose Deploy on the project in Workplane; it validates, approves and deploys. Outputs appear on the project card.
+    open: new-project
 ---
 
 # Deploy our first project
@@ -34,7 +33,7 @@ Purpose: pick one approved team catalog offering and walk the team through its f
 ### Steps
 1. Click **+ New project** in Workplane.
 2. Pick **<offering>** and name the project.
-3. Validate, then Deploy, in IBM Cloud Projects.
+3. Choose **Deploy** on the project in Workplane.
 
 ### Next steps
 1. <where outputs appear and who can reuse them>
@@ -44,7 +43,7 @@ Purpose: pick one approved team catalog offering and walk the team through its f
 - Recommend exactly one offering, copied exactly from the team catalog. Prefer Lite or free plans.
 - Team catalog empty or not shown: say "Your team catalog is empty." Suggest an Admin adds an offering. Never invent offerings.
 - Projects already exist: say so and list up to 3 by exact name.
-- Workplane Users can create projects; follow team notes for region and resource group.
+- Users create and deploy in Workplane; IBM Cloud Projects is view-only.
 - Outputs appear on the project card on Home; agents read them with `get_project_outputs`.
 - Bullets at most 12 words. No preamble. Under 150 words.
 
@@ -58,7 +57,7 @@ Purpose: pick one approved team catalog offering and walk the team through its f
 ### Steps
 1. Click **+ New project** in Workplane.
 2. Pick **Code Engine App** and name it `web-dev`.
-3. Validate, then Deploy, in IBM Cloud Projects.
+3. Choose **Deploy** on the project in Workplane.
 
 ### Next steps
 1. Find `app_url` on the **web-dev** card on Home.

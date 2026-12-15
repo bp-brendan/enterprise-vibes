@@ -206,7 +206,7 @@ test('copy: honest words at every stage; drafts say how to finish', () => {
   assert.equal(f.tone, 'red');
   assert.equal(f.ids, 'Transaction ID t1 · Job ID j1');
   assert.match(f.toast, /didn't deploy: Plan failed/);
-  assert.match(DRAFT_NEXT_STEP, /^Draft — finish in IBM Cloud Projects: Validate, then Deploy\.$/);
+  assert.match(DRAFT_NEXT_STEP, /^Draft — choose Deploy here: Workplane validates, approves and deploys it\.$/);
   assert.equal(deployActive(at('deploying', { active: true })), true);
   assert.deepEqual(deploySteps(at('approving')).map((s) => s.state), ['done', 'current', 'todo']);
   assert.deepEqual(deploySteps(at('failed', { failedStage: 'deploying' })).map((s) => s.state), ['done', 'failed', 'todo']);
@@ -283,6 +283,39 @@ test('server (demo): one click deploy starts validation; a draft stays a draft; 
     assert.match(audit, /Started project starter-dev from Starter \(Quickstart\) one click deploy/);
     assert.match(audit, /Started project starter-draft from Starter \(Quickstart\) as a draft/);
   });
+});
+
+test('server (demo): a draft deploys from Workplane (owner or Admin only); members never need Projects Editor', async () => {
+  await withDemo(async ({ srv, call }) => {
+    const draft = await call('/api/projects', { method: 'POST', body: { name: 'starter-later', offeringId: 'starter', inputs: {} } });
+    assert.equal(draft.status, 201);
+    const id = draft.data.project.id;
+
+    // Someone else on the team (a member who didn't start it) is refused.
+    const res = await fetch(`${srv.baseUrl}/api/projects/${encodeURIComponent(id)}/deploy`, { method: 'POST', headers: { Cookie: srv.cookieFor('someone@team.example', 'member'), 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(res.status, 403);
+    assert.match((await res.json()).error, /owner, or an Admin/);
+
+    const dep = await call(`/api/projects/${encodeURIComponent(id)}/deploy`, { method: 'POST', body: {} });
+    assert.equal(dep.status, 200, JSON.stringify(dep.data));
+    assert.equal(dep.data.project.deployment.stage, 'validating');
+    const again = await call(`/api/projects/${encodeURIComponent(id)}/deploy`, { method: 'POST', body: {} });
+    assert.equal(again.status, 409);
+    assert.match(again.data.error, /already being deployed/);
+    const missing = await call('/api/projects/nope/deploy', { method: 'POST', body: {} });
+    assert.equal(missing.status, 404);
+    assert.match(JSON.stringify(await srv.store.getAuditLog(20)), /started deploying project starter-later from Workplane/i);
+  });
+});
+
+test('copy: nothing tells members to validate or deploy in IBM Cloud Projects', async () => {
+  const pipeline = await fs.readFile(new URL('../src/services/deployPipeline.js', import.meta.url), 'utf8');
+  const tile = await fs.readFile(new URL('../public/projectTile.js', import.meta.url), 'utf8');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  // (app.js still tells Admins to Validate and Deploy Workplane's own configuration, which only Admins can.)
+  for (const src of [pipeline, tile]) assert.doesNotMatch(src, /(Validate and Deploy|Try Validate|Finish (?:it |them )?in IBM Cloud Projects|finish in IBM Cloud Projects)/);
+  assert.doesNotMatch(js, /(Finish in IBM Cloud Projects|Configure in IBM Cloud)/);
+  assert.match(js, /\/api\/projects\/\$\{encodeURIComponent\(projectId\)\}\/deploy/);
 });
 
 test('app.js: Deploy sends deploy:true, says "Started validation", and drafts say how to finish', async () => {
