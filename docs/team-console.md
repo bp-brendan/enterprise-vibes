@@ -24,6 +24,7 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | **Ask Teamspace** | When an Admin has Ask on, an AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
 | **Team** | Invite people with two fields, Email (a typeahead over your IBM Cloud account's users, or **New user: <email>** to invite someone new) and Group (Users or Admins); **Browse account users** lists everyone in the account to add as User or Admin. Each member card shows the role with its change (Make user / Make admin) at the top right. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
 | **Shortcuts and branding** | Quick links to everyday console pages (by default Resource list, Projects, Access groups, Support cases and Catalog), the console's title and logo (preset or your own), and the sign-in page's look. In Edit Shortcuts, paste any `cloud.ibm.com` link: the label comes from the page (`/iam/groups` becomes Access groups) and account-specific query parameters are removed. Or pick a common page from the list. |
+| **Icon packs** | Customize → Style → **Icons** gives the whole team one icon pack: **Carbon** (default), **Lucide**, **Phosphor** (regular weight) or **Tabler**. Switching re-skins custom app icons, the icon picker and the action and navigation icons at once, with no re-picking; IBM Cloud product tiles, logos and the AI label keep their Carbon icons, and Carbon draws any icon a pack has no match for. Only the chosen pack is downloaded (a small self-hosted subset), and the first page already arrives in it. Setting: `brand.iconPack` in console.json, the team repo and `fleet_policy` (default and lock). Licences: `team-console-app/public/icons/NOTICE.md`. |
 
 ### Open Teamspace after you deploy
 
@@ -589,7 +590,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 }
 ```
 
-- **Keys** are console.json paths and use the same schema as the team repo (`teamspace_config` takes the same settings in console.json shape). Every Admin setting is a key: look (title, logo, theme, colors, fonts), Home layout, apps and shortcuts, the AI assistant, MCP, agent actions, the self-destruct timer, notes and broadcasts. One key is applied by Terraform at deploy time: `orchestrate.autoRegister` replaces the `auto_register_orchestrate` input. The full list is in the table below; a CI test (`test/fleet-parity.test.js`) fails when a new console.json setting isn't a fleet key, or is missing from this table or the input descriptions.
+- **Keys** are console.json paths and use the same schema as the team repo (`teamspace_config` takes the same settings in console.json shape). Every Admin setting is a key: look (title, logo, theme, colors, fonts, icon pack), Home layout, apps and shortcuts, the AI assistant, MCP, agent actions, the self-destruct timer, notes and broadcasts. One key is applied by Terraform at deploy time: `orchestrate.autoRegister` replaces the `auto_register_orchestrate` input. The full list is in the table below; a CI test (`test/fleet-parity.test.js`) fails when a new console.json setting isn't a fleet key, or is missing from this table or the input descriptions.
 - **Not fleet keys:** per-project data (`pinnedOutputs`, `projectRepos`) and `governance.prRequiredFor`, which lives only in the team repo.
 - **Themes and colors.** Setting `brand.theme` applies the theme's full light and dark colors. Locking it also locks the colors, so Admins can't tweak them; set `brand.tokens` too to fix particular colors on top of the theme.
 - **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
@@ -607,6 +608,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 | `brand.customIconUrl` | Custom logo URL | https URL or empty | none | yes |
 | `brand.theme` | Theme | `carbon-white` / `carbon-g10` / `carbon-g90` / `carbon-g100` / `high-contrast` / `ocean` / `forest` / `dusk` / `sand` | `"carbon-white"` | yes |
 | `brand.tokens` | Colors | object | the theme’s colors | yes |
+| `brand.iconPack` | Icon pack | `carbon` / `lucide` / `phosphor` / `tabler` | `"carbon"` | yes |
 | `brand.fonts.text` | Text font | `plex-sans` / `plex-serif` / `inter` / `source-sans-3` / `atkinson` | `"plex-sans"` | yes |
 | `brand.fonts.headings` | Headings font | `plex-sans` / `plex-serif` / `inter` / `source-sans-3` / `atkinson` | `"plex-sans"` | yes |
 | `brand.fonts.code` | Code font | `plex-mono` / `jetbrains-mono` | `"plex-mono"` | yes |
