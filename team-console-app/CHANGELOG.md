@@ -4,6 +4,14 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Architecture diagrams: fewer boxes, fewer lines, an overview for large projects.**
+
+- Child resources fold into their parent with a "+N" tab (rules, listeners, pools, prefixes, routing tables, Code Engine secrets, App ID settings, DNS/CIS records, secrets, keys, topics, Cloudant databases, connections, cluster parts, toolchain tools); the details panel lists them. IAM policies and members fold into their access group, trusted profile or service ID. A VPC landing zone drops from 39 boxes to 22, a 92-box mix to 49.
+- Connectors: lines implied by others are dropped, lines into a container whose child already has one are gone, access granted by an IAM policy is dashed and data reads and writes are heavier, each in the legend.
+- Layout: tall lanes wrap into more columns, security and observability sit under what uses them, connectors stay out of group headers, and ordering keeps the fewest crossings (about half to a fifth of before on large projects).
+- Above 40 resources the viewer opens on an overview (by service or by module); select a group to expand it in place.
+- The catalog export redraws wide diagrams as bands on fewer columns so text stays at 12px, and offers the overview only when even that is too small.
+
 **Architecture diagrams: module instances, real names, service icons.**
 
 - A module called with `for_each` or `count` keeps every instance as its own node (a VPC landing zone shows all 43 resources, not 34); dependencies stay inside their own module instance. For_each keys show only when they read as plain labels; others become #1, #2.

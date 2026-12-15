@@ -224,7 +224,63 @@ function iconSvg(name, { x, y, size, color, pack }) {
 // orthogonally on the grid. Nodes are 64px tall (the 48px default, expanded for a primary and a secondary line).
 export const LAYOUT = Object.freeze({ grid: 8, track: 16, nodeW: 224, nodeH: 64, icon: 24, pad: 16, head: 48, rowGap: 24, colGap: 32, margin: 32, laneGap: 32, edge: 1.5 });
 /** Where connectors meet a node (y offsets on the 8px grid): exits and entries never share a line in a channel. */
-export const PORTS = Object.freeze({ outRight: 16, outLeft: 24, inLeft: 40, inRight: 48 });
+export const PORTS = Object.freeze({ outRight: 16, outLeft: 24, inLeft: 40, inRight: 48, accessOut: 8, accessIn: 56 });
+
+const EDGE_DATA_WIDTH = 3;
+const EDGE_DASH = '6 4';
+/** Edge kinds, each with its own line: depends on (solid), data (reads or writes, heavier), access (IAM, dashed). */
+export const EDGE_KINDS = Object.freeze(['depends', 'data', 'access']);
+const DATA_TARGET = /Event Streams|MQ|messaging|topic/i;
+/**
+ * "data" when a workload, pipeline or log route depends on a store or a stream (it reads or writes it), else
+ * "depends" (placement, keys, configuration). Derived from the lanes only, so it never guesses beyond the graph.
+ */
+export function edgeKind(from, to) {
+  if (!from || !to) return 'depends';
+  const src = ['Compute', 'AI', 'Integration', 'Observability'].includes(from.lane);
+  const store = to.lane === 'Storage' || (to.lane === 'Integration' && DATA_TARGET.test(`${to.product || ''} ${to.service || ''}`));
+  return src && store && from.lane !== to.lane ? 'data' : 'depends';
+}
+
+/**
+ * Transitive reduction, deterministic: an edge a → c is dropped when a path a → … → c of two or more other edges
+ * remains (checked edge by edge in a stable order, so reachability never changes, cycles included). A "depends"
+ * edge may be implied by any non-access path; "data" and "access" edges only by a path of their own kind, so a
+ * workload's data and a policy's grant are never hidden behind a placement chain.
+ */
+export function reduceEdges(edges) {
+  const list = [...(edges || [])].sort((a, b) => byText(`${a.from}>${a.to}`, `${b.from}>${b.to}`));
+  const alive = new Set(list.map((_, i) => i));
+  const out = new Map();
+  list.forEach((e, i) => {
+    if (!out.has(e.from)) out.set(e.from, []);
+    out.get(e.from).push(i);
+  });
+  const ok = (k, path) => (k === 'depends' || !k ? path !== 'access' : path === k);
+  for (let i = 0; i < list.length; i += 1) {
+    const e = list[i];
+    const k = e.kind || 'depends';
+    // Breadth-first from e.from without e itself; found e.to through 2+ edges → implied.
+    const seen = new Set([e.from]);
+    const queue = [e.from];
+    let implied = false;
+    while (queue.length && !implied) {
+      const cur = queue.shift();
+      for (const j of out.get(cur) || []) {
+        if (j === i || !alive.has(j) || !ok(k, list[j].kind || 'depends')) continue;
+        const t = list[j].to;
+        if (t === e.to) {
+          implied = cur !== e.from;
+          if (implied) break;
+          continue;
+        }
+        if (!seen.has(t)) { seen.add(t); queue.push(t); }
+      }
+    }
+    if (implied) alive.delete(i);
+  }
+  return list.filter((_, i) => alive.has(i));
+}
 
 /** Longest dependency chain under each node (0 = depends on nothing), cycle-safe. */
 function depths(nodes, edges) {
@@ -256,17 +312,82 @@ function trackMap() {
   return { add: (key, sort) => { if (!m.has(key)) m.set(key, sort); }, keys: () => [...m.entries()].sort((a, b) => byText(a[1], b[1]) || byText(a[0], b[0])).map(([k]) => k) };
 }
 
+/** Rows a main lane may grow to before it wraps into another column: about 1.25× the average lane, at least 6. */
+function wrapRows(sizes) {
+  const total = sizes.reduce((a, b) => a + b, 0);
+  return Math.max(6, Math.ceil((1.25 * total) / Math.max(1, sizes.length)));
+}
+
+/**
+ * Crossing estimate for an ordering: pairs of connectors between the same two lanes whose ends are in opposite
+ * order (the classic layered count), so sweeps can keep the best ordering they find.
+ */
+function crossingEstimate(edges, cell, laneOfId) {
+  const groups = new Map();
+  for (const e of edges) {
+    const [a, b] = [cell.get(e.from), cell.get(e.to)];
+    if (!a || !b) continue;
+    const [la, lb] = [laneOfId(e.from), laneOfId(e.to)];
+    if (la === lb) continue;
+    const key = la < lb ? `${la}|${lb}` : `${lb}|${la}`;
+    const pair = la < lb ? [a.row + a.col * 1e-3, b.row + b.col * 1e-3] : [b.row + b.col * 1e-3, a.row + a.col * 1e-3];
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(pair);
+  }
+  let n = 0;
+  for (const list of groups.values()) {
+    for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) if ((list[i][0] - list[j][0]) * (list[i][1] - list[j][1]) < 0) n += 1;
+  }
+  return n;
+}
+
+/**
+ * Place a band's nodes on `cols` columns near what they connect to: each node prefers the mean column of its
+ * placed neighbours (else `fallback(i)`), and takes the nearest column with room (ties to the left). Returns the rows used.
+ */
+function placeBand(list, { cols, start, cell, nbrs, fallback }) {
+  const rows = Math.max(1, Math.ceil(list.length / cols));
+  const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const pref = new Map();
+  list.forEach((n) => {
+    const cs = nbrs.get(n.id).map((id) => cell.get(id)).filter(Boolean).map((p) => p.col);
+    if (cs.length) pref.set(n.id, mean(cs));
+  });
+  // Unplaced neighbours in the same band lend their preference (a route next to its target), then the fallback.
+  list.forEach((n, i) => {
+    if (pref.has(n.id)) return;
+    const ps = nbrs.get(n.id).filter((id) => pref.has(id)).map((id) => pref.get(id));
+    pref.set(n.id, ps.length ? mean(ps) : fallback(i));
+  });
+  const used = new Array(cols).fill(0);
+  const ordered = list.map((n, i) => [n, i]).sort((a, b) => (pref.get(a[0].id) - pref.get(b[0].id)) || (a[1] - b[1]));
+  for (const [n] of ordered) {
+    const p = Math.min(cols - 1, Math.max(0, pref.get(n.id)));
+    let best = -1;
+    for (let c = 0; c < cols; c += 1) {
+      if (used[c] >= rows) continue;
+      if (best < 0 || Math.abs(c - p) < Math.abs(best - p) - 1e-9) best = c;
+    }
+    cell.set(n.id, { col: best, row: start + used[best] });
+    used[best] += 1;
+  }
+  return rows;
+}
+
 /**
  * Place every node on one grid of columns and rows: main lanes are columns left to right (in the style's order, empty
- * lanes skipped), each dependency-sorted top to bottom (foundations first), then name, then id; the rail lanes
- * (security, observability) are bands of rows under them on the same columns; collapsed access plumbing is a side
- * group on the right. Connectors are routed orthogonally through the channels between columns and the corridors
- * between rows, and bundled: every connector into the same resource shares one trunk (one track in its channel and
- * corridor) and joins it at a junction, and connectors out of the same resource share their first run, so nothing
- * is drawn as parallel lines side by side. Different targets always get different tracks, so lines that overlap
- * always share an end. Same graph and style in, same coordinates out.
+ * lanes skipped), each sorted top to bottom by its own dependencies (foundations first), then by the mean row of
+ * what it connects to (barycentre sweeps that keep the ordering with the fewest crossings), then name and id; a lane
+ * much taller than the others wraps into more columns. The rail lanes (security, observability) are bands of rows
+ * under them on the same columns, each resource under the columns of what it connects to; collapsed access plumbing
+ * is a side group on the right. `compact: { cols }` (catalog export) draws every lane as a band on that many
+ * columns, so a wide diagram fits a fixed artboard. Connectors are routed orthogonally through the channels between
+ * columns and the corridors between rows, and bundled: every connector of one kind into the same resource shares one
+ * trunk (one track in its channel and corridor) and joins it at a junction, and connectors out of the same resource
+ * share their first run, so nothing is drawn as parallel lines side by side. Different targets always get different
+ * tracks, so lines that overlap always share an end. Same graph and style in, same coordinates out.
  */
-export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
+export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = null } = {}) {
   const L = LAYOUT;
   const nodes = [...(graph?.nodes || [])].sort((a, b) => byText(a.id, b.id));
   const ids = new Set(nodes.map((n) => n.id));
@@ -275,68 +396,86 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
     .filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to)
     .sort((a, b) => byText(`${a.from}>${a.to}`, `${b.from}>${b.to}`))
     .filter((e) => (seen.has(`${e.from}>${e.to}`) ? false : seen.add(`${e.from}>${e.to}`)));
-  const depth = depths(nodes, edges);
-  const order = (a, b) => (depth.get(a.id) - depth.get(b.id)) || byText(String(a.name || ''), String(b.name || '')) || byText(a.id, b.id);
   const laneOf = (n) => (LANE_IDS.includes(n.lane) ? n.lane : 'Other');
-  const rail = (style.rail || []).filter((l) => nodes.some((n) => laneOf(n) === l));
-  const main = [...(style.lanes || []), ...LANE_IDS.filter((l) => !(style.lanes || []).includes(l) && !(style.rail || []).includes(l))].filter((l) => !rail.includes(l) && nodes.some((n) => laneOf(n) === l));
+  const laneById = new Map(nodes.map((n) => [n.id, laneOf(n)]));
+  // Foundations first, by the dependencies inside each lane (cross-lane chains don't push a resource down).
+  const depth = depths(nodes, edges.filter((e) => laneById.get(e.from) === laneById.get(e.to)));
+  const order = (a, b) => (depth.get(a.id) - depth.get(b.id)) || byText(String(a.name || ''), String(b.name || '')) || byText(a.id, b.id);
+  const cols0 = compact ? Math.max(1, Math.floor(compact.cols || 1)) : 0;
+  const railStyle = compact ? [...(style.lanes || []), ...LANE_IDS.filter((l) => !(style.lanes || []).includes(l) && !(style.rail || []).includes(l)), ...(style.rail || [])] : (style.rail || []);
+  const rail = railStyle.filter((l, i, a) => a.indexOf(l) === i && nodes.some((n) => laneOf(n) === l));
+  const main = compact ? [] : [...(style.lanes || []), ...LANE_IDS.filter((l) => !(style.lanes || []).includes(l) && !(style.rail || []).includes(l))].filter((l) => !rail.includes(l) && nodes.some((n) => laneOf(n) === l));
   const name = (l) => style.names?.[l] || l;
   const colW = L.nodeW + 2 * L.pad;
   const plumbing = graph?.plumbing?.count ? graph.plumbing : null;
   const sideLines = plumbing ? (plumbing.groups || []).slice(0, 6) : [];
+  const nbrs = new Map(nodes.map((n) => [n.id, []]));
+  for (const e of edges) {
+    nbrs.get(e.from).push(e.to);
+    nbrs.get(e.to).push(e.from);
+  }
 
   // ----- cells: (column, row) for every node; rows are global so lanes line up -----
   const cell = new Map();
   const bands = [];
+  const laneCols = new Map(); // main lane → { start, k }
   let row = 0;
-  if (main.length || plumbing) {
-    let rows = 0;
+  let mainCols = 0;
+  if (main.length || (plumbing && !compact)) {
     const lists = main.map((lane) => nodes.filter((n) => laneOf(n) === lane).sort(order));
-    const place = () => lists.forEach((list, c) => list.forEach((n, j) => cell.set(n.id, { col: c, row: row + j })));
+    const maxRows = wrapRows(lists.map((l) => l.length));
+    let c0 = 0;
+    const shape = lists.map((list) => {
+      const k = Math.max(1, Math.ceil(list.length / maxRows));
+      const rowsPer = Math.max(1, Math.ceil(list.length / k));
+      const out = { start: c0, k, rowsPer };
+      c0 += k;
+      return out;
+    });
+    main.forEach((lane, i) => laneCols.set(lane, shape[i]));
+    mainCols = c0 + (plumbing ? 1 : 0);
+    const place = () => lists.forEach((list, i) => list.forEach((n, j) => cell.set(n.id, { col: shape[i].start + Math.floor(j / shape[i].rowsPer), row: row + (j % shape[i].rowsPer) })));
     place();
-    // Fewer crossings: within the same dependency depth, order each lane by the mean row of its neighbours in other
-    // lanes (a few barycentre sweeps), so connected resources line up. Foundations still come first.
-    const nbrs = new Map(nodes.map((n) => [n.id, []]));
-    for (const e of edges) {
-      nbrs.get(e.from).push(e.to);
-      nbrs.get(e.to).push(e.from);
-    }
-    for (let sweep = 0; sweep < 4; sweep += 1) {
-      lists.forEach((list, c) => {
-        const bary = new Map(list.map((n, j) => {
-          const rs = nbrs.get(n.id).map((id) => cell.get(id)).filter((p) => p && p.col !== c).map((p) => p.row);
-          return [n.id, rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : row + j];
+    // Fewer crossings: within the same depth, order each lane by the mean row of its neighbours in other lanes.
+    // Deterministic sweeps; the ordering with the lowest crossing estimate wins.
+    let best = { score: crossingEstimate(edges, cell, (id) => laneById.get(id)), orders: lists.map((l) => l.map((n) => n.id)) };
+    for (let sweep = 0; sweep < 8; sweep += 1) {
+      lists.forEach((list, i) => {
+        const bary = new Map(list.map((n) => {
+          const p0 = cell.get(n.id);
+          const rs = nbrs.get(n.id).filter((id) => laneById.get(id) !== main[i]).map((id) => cell.get(id)).filter(Boolean).map((p) => p.row);
+          return [n.id, rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : p0.row];
         }));
         list.sort((a, b) => (depth.get(a.id) - depth.get(b.id)) || (bary.get(a.id) - bary.get(b.id)) || order(a, b));
       });
       place();
+      const score = crossingEstimate(edges, cell, (id) => laneById.get(id));
+      if (score < best.score) best = { score, orders: lists.map((l) => l.map((n) => n.id)) };
     }
-    for (const list of lists) rows = Math.max(rows, list.length);
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    best.orders.forEach((ids2, i) => { lists[i] = ids2.map((id) => byId.get(id)); });
+    place();
+    let rows = Math.max(1, ...shape.map((s) => s.rowsPer));
     if (plumbing) rows = Math.max(rows, Math.ceil((sideLines.length * 24 + L.pad) / (L.nodeH + L.rowGap)));
-    rows = Math.max(rows, 1);
     bands.push({ kind: 'main', start: row, rows });
     row += rows;
   }
-  const mainCols = main.length + (plumbing ? 1 : 0);
-  const perRow = Math.max(mainCols, 3);
-  let railCols = 0;
-  const colOf = (id) => cell.get(id)?.col;
+  const perRow = compact ? cols0 : Math.max(mainCols, 3);
   for (const lane of rail) {
-    // Rail resources are ordered by the mean column of what they connect to, so they sit nearer those lanes.
-    const meanCol = (n) => {
-      const cs = (edges.filter((e) => e.from === n.id || e.to === n.id).map((e) => colOf(e.from === n.id ? e.to : e.from))).filter((c) => c !== undefined);
-      return cs.length ? cs.reduce((a, b) => a + b, 0) / cs.length : perRow;
-    };
-    const mc = new Map(nodes.filter((n) => laneOf(n) === lane).map((n) => [n.id, meanCol(n)]));
-    const list = nodes.filter((n) => laneOf(n) === lane).sort((a, b) => (mc.get(a.id) - mc.get(b.id)) || order(a, b));
-    list.forEach((n, j) => cell.set(n.id, { col: j % perRow, row: row + Math.floor(j / perRow) }));
-    const rows = Math.ceil(list.length / perRow);
-    railCols = Math.max(railCols, Math.min(list.length, perRow));
+    const list = nodes.filter((n) => laneOf(n) === lane).sort(order);
+    // Each rail resource sits under the columns of what it connects to; unconnected ones fill from the right
+    // (compact: row by row from the left).
+    const rows = placeBand(list, { cols: perRow, start: row, cell, nbrs, fallback: compact ? (i) => i % perRow : () => perRow - 1 });
     bands.push({ kind: 'rail', lane, start: row, rows });
     row += rows;
   }
+  if (compact && plumbing) {
+    const rows = Math.max(1, Math.ceil((sideLines.length * 24 + L.pad) / (L.nodeH + L.rowGap)));
+    bands.push({ kind: 'side', start: row, rows });
+    row += rows;
+  }
   const totalRows = row;
-  const totalCols = Math.max(mainCols, railCols, 1);
+  const totalCols = Math.max(mainCols, compact ? perRow : 1, ...[...cell.values()].map((p) => p.col + 1));
   const bandOfRow = (r) => bands.find((b) => r >= b.start && r < b.start + b.rows);
 
   // ----- routing plan: trunks per target and side, stubs per source and side, corridor tracks per target -----
@@ -344,18 +483,23 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   const cors = Array.from({ length: totalRows }, trackMap);
   const plans = new Map();
   const into = new Map();
+  const kindOf = (e) => (EDGE_KINDS.includes(e.kind) ? e.kind : 'depends');
+  // Bundles never mix kinds: each kind of connector into a resource has its own trunk.
   for (const e of edges) {
-    if (!into.has(e.to)) into.set(e.to, []);
-    into.get(e.to).push(e);
+    const k = `${e.to}\u0000${kindOf(e)}`;
+    if (!into.has(k)) into.set(k, []);
+    into.get(k).push(e);
   }
   const pad2 = (v) => String(v).padStart(4, '0');
-  for (const [to, list] of [...into.entries()].sort((a, b) => byText(a[0], b[0]))) {
+  for (const [tk, list] of [...into.entries()].sort((a, b) => byText(a[0], b[0]))) {
+    const to = list[0].to;
+    const kind = kindOf(list[0]);
     const tc = cell.get(to);
     for (const side of ['left', 'right']) {
       const group = list.filter((e) => (side === 'left' ? cell.get(e.from).col <= tc.col : cell.get(e.from).col > tc.col));
       if (!group.length) continue;
       const trunkCh = side === 'left' ? tc.col : tc.col + 1;
-      const key = `t:${to}:${side}`;
+      const key = `t:${to}:${side}:${kind}`;
       chans[trunkCh].add(key, `1:${pad2(tc.row)}:${to}`);
       const far = group.filter((e) => {
         const sc = cell.get(e.from).col;
@@ -366,7 +510,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
         const avg = far.reduce((s, e) => s + cell.get(e.from).row, 0) / far.length;
         const below = tc.row + 1 < totalRows && bandOfRow(tc.row + 1) === bandOfRow(tc.row);
         cor = avg > tc.row && below ? tc.row + 1 : tc.row;
-        cors[cor].add(key, `${to}`);
+        cors[cor].add(key, tk);
       }
       for (const e of group) {
         const sc = cell.get(e.from).col;
@@ -376,7 +520,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
         }
         const exit = sc < tc.col ? 'right' : 'left';
         const stubCh = exit === 'right' ? sc + 1 : sc;
-        const stub = `s:${e.from}:${exit}`;
+        const stub = `s:${e.from}:${exit}:${kind}`;
         chans[stubCh].add(stub, `0:${pad2(cell.get(e.from).row)}:${e.from}`);
         plans.set(e, { side, trunkCh, key, exit, stubCh, stub, cor });
       }
@@ -420,8 +564,13 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
     }
     const bottom = y + L.pad;
     if (b.kind === 'main') {
-      main.forEach((lane, c) => lanes.push({ id: lane, name: name(lane), x: colX[c], y: top, w: colW, h: bottom - top, rail: false }));
-      if (plumbing) side = { x: colX[main.length], y: top, w: colW, h: bottom - top, title: 'Access and policies', count: plumbing.count, lines: sideLines };
+      for (const lane of main) {
+        const { start: c, k } = laneCols.get(lane);
+        lanes.push({ id: lane, name: name(lane), x: colX[c], y: top, w: colX[c + k - 1] + colW - colX[c], h: bottom - top, rail: false, cols: k });
+      }
+      if (plumbing) side = { x: colX[mainCols - 1], y: top, w: colW, h: bottom - top, title: 'Access and policies', count: plumbing.count, lines: sideLines };
+    } else if (b.kind === 'side') {
+      side = { x: colX[0], y: top, w: colX[totalCols - 1] + colW - colX[0], h: bottom - top, title: 'Access and policies', count: plumbing.count, lines: sideLines };
     } else {
       lanes.push({ id: b.lane, name: name(b.lane), x: colX[0], y: top, w: colX[totalCols - 1] + colW - colX[0], h: bottom - top, rail: true });
     }
@@ -440,8 +589,10 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
     const s = at.get(e.from);
     const t = at.get(e.to);
     const p = plans.get(e);
-    const sp = p.exit === 'right' ? [s.x + s.w, s.y + PORTS.outRight] : [s.x, s.y + PORTS.outLeft];
-    const tp = p.side === 'left' ? [t.x, t.y + PORTS.inLeft] : [t.x + t.w, t.y + PORTS.inRight];
+    // Granted access leaves and enters on its own ports, so a dashed line never runs over a solid one.
+    const access = kindOf(e) === 'access';
+    const sp = p.exit === 'right' ? [s.x + s.w, s.y + (access ? PORTS.accessOut : PORTS.outRight)] : [s.x, s.y + (access ? PORTS.accessOut : PORTS.outLeft)];
+    const tp = p.side === 'left' ? [t.x, t.y + (access ? PORTS.accessIn : PORTS.inLeft)] : [t.x + t.w, t.y + (access ? PORTS.accessIn : PORTS.inRight)];
     const tx = trackX(p.trunkCh, p.key);
     const pts = p.stub
       ? [sp, [trackX(p.stubCh, p.stub), sp[1]], [trackX(p.stubCh, p.stub), corTrackY(p.cor, p.key)], [tx, corTrackY(p.cor, p.key)], [tx, tp[1]], tp]
@@ -452,12 +603,16 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   // ----- legend: always shown (the guidance asks for one), listing only what this diagram uses -----
   const junctions = findJunctions(outEdges);
   const items = [];
-  if (outEdges.length) items.push({ kind: 'edge', text: 'Depends on (arrow points to the dependency)' });
+  if (outEdges.some((e) => kindOf(e) === 'depends')) items.push({ kind: 'edge', text: 'Depends on (arrow points to the dependency)' });
+  if (outEdges.some((e) => kindOf(e) === 'data')) items.push({ kind: 'data', text: 'Reads or writes data (heavier line)' });
+  if (outEdges.some((e) => kindOf(e) === 'access')) items.push({ kind: 'access', text: 'Access granted by an IAM policy (dashed)' });
   if (junctions.length) items.push({ kind: 'junction', text: 'Lines merge: shared route to one resource' });
   if (outNodes.some((n) => nodeBadges(n).some((b) => b.kind === 'failed'))) items.push({ kind: 'failed', text: 'Failed or to be replaced (dashed outline)' });
   if (outNodes.some((n) => n.drift)) items.push({ kind: 'drift', text: 'Drift: differs from the configuration' });
   if (outNodes.some((n) => n.incident)) items.push({ kind: 'incident', text: 'Incident: affected by an IBM Cloud incident' });
   if (outNodes.some((n) => n.count > 1)) items.push({ kind: 'multi', text: 'Several instances (×N)' });
+  if (outNodes.some((n) => n.foldedCount)) items.push({ kind: 'folded', text: '+N: rules, keys, records… folded in (select to list)' });
+  if (outNodes.some((n) => n.members)) items.push({ kind: 'overview', text: 'Overview: one box per group (select to expand)' });
   if (plumbing) items.push({ kind: 'collapsed', text: 'Collapsed group (dashed)' });
   items.push({ kind: 'group', text: 'Group: resources by function' });
   let width = Math.max(x + L.margin, 640);
@@ -513,7 +668,7 @@ const onSeg = ([x1, y1, x2, y2], [px, py]) => px >= x1 && px <= x2 && py >= y1 &
 function findJunctions(edges) {
   const groups = new Map();
   for (const e of edges) {
-    for (const k of [`to:${e.to}`, `from:${e.from}`]) {
+    for (const k of [`to:${e.to}:${e.kind || ''}`, `from:${e.from}:${e.kind || ''}`]) {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(e);
     }
@@ -596,10 +751,17 @@ export function nodeTitle(n) {
   return `${n.name}${n.qualifier ? ` · ${n.qualifier}` : ''}`;
 }
 
+/** What a node has folded in, in words: "6 Security group rules, 1 IAM policy". */
+export function foldedText(n) {
+  return (n.folded || []).map((f) => `${f.count} ${f.label}`).join(', ');
+}
+
 /** Accessible name for a node: name, qualifier, product, lane, region, status. */
 export function nodeLabel(n, style = DEFAULT_DIAGRAM_STYLE) {
   const parts = [nodeTitle(n), n.product || n.type, `${style.names?.[n.lane] || n.lane} group`];
   if (n.count > 1) parts.push(`${n.count} instances`);
+  if (n.members) parts.push(`group of ${n.members} resources`);
+  if (n.foldedCount) parts.push(`includes ${foldedText(n)}`);
   if (n.region && n.region !== 'global') parts.push(n.region);
   for (const b of nodeBadges(n)) parts.push(b.text);
   return parts.filter(Boolean).join(', ');
@@ -643,8 +805,11 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
     s.lines.forEach((g, i) => out.push(`<text x="${s.x + L.pad}" y="${s.y + L.head + 16 + i * 24}" font-size="12" fill="${T.muted}">${escapeXml(clip(`${g.count} × ${g.label}`, 34))}</text>`));
     out.push('</g>');
   }
-  for (const e of layout.edges) {
-    out.push(`<path class="arch-edge" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${L.edge}" stroke-linejoin="miter" marker-end="url(#arch-arrow)"/>`);
+  // Heavier data lines first, so a thinner line that meets one stays visible.
+  const edgeRank = (e) => (e.kind === 'data' ? 0 : e.kind === 'access' ? 2 : 1);
+  for (const e of [...layout.edges].sort((a, b) => edgeRank(a) - edgeRank(b))) {
+    const kind = EDGE_KINDS.includes(e.kind) ? e.kind : 'depends';
+    out.push(`<path class="arch-edge" data-kind="${kind}" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${kind === 'data' ? EDGE_DATA_WIDTH : L.edge}"${kind === 'access' ? ` stroke-dasharray="${EDGE_DASH}"` : ''} stroke-linejoin="miter" marker-end="url(#arch-arrow)"/>`);
   }
   for (const [jx, jy] of layout.junctions || []) out.push(`<circle class="arch-junction" cx="${jx}" cy="${jy}" r="4" fill="${T.edge}"/>`);
   for (const n of layout.nodes) {
@@ -652,17 +817,23 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
     const failed = badges.some((b) => b.kind === 'failed');
     const sel = n.id === selected;
     const label = nodeLabel(n, style);
-    const attrs = interactive ? ` tabindex="-1" role="button" aria-label="${escapeXml(label)}"${sel ? ' aria-current="true"' : ''}` : '';
+    const attrs = interactive ? ` tabindex="-1" role="button" aria-label="${escapeXml(n.members ? `${label}, select to expand` : label)}"${sel ? ' aria-current="true"' : ''}${n.members ? ' aria-expanded="false"' : ''}` : '';
     out.push(`<g class="arch-node${sel ? ' is-selected' : ''}" data-node-id="${escapeXml(n.id)}" transform="translate(${n.x},${n.y})"${attrs}><title>${escapeXml(label)}</title>`);
     // Several instances: two offset outlines behind the node, the count in brackets after the name.
     if (n.count > 1) for (const o of [8, 4]) out.push(`<rect x="${o}" y="${-o}" width="${n.w}" height="${n.h}" fill="${T.node}" stroke="${T.border}" stroke-width="1"/>`);
-    out.push(`<rect class="arch-box" width="${n.w}" height="${n.h}" fill="${sel ? T.selected : T.node}" stroke="${sel ? T.accent : failed ? T.danger : T.border}" stroke-width="${sel ? 2 : 1}"${failed && !sel ? ' stroke-dasharray="6 3"' : ''}/>`);
+    out.push(`<rect class="arch-box" width="${n.w}" height="${n.h}" fill="${sel ? T.selected : T.node}" stroke="${sel ? T.accent : failed ? T.danger : T.border}" stroke-width="${sel || n.members ? 2 : 1}"${failed && !sel ? ' stroke-dasharray="6 3"' : ''}/>`);
     out.push(iconSvg(n.icon, { x: L.pad, y: (n.h - L.icon) / 2, size: L.icon, color: T.text, pack: iconPack }));
     const tx = L.pad * 2 + L.icon;
     const [line1, line2] = nodeLines(n);
     out.push(`<text x="${tx}" y="28" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(line1)}</text>`);
     // A qualified product line ("Subnet · management") drops to 12px, the smallest diagram text, to fit both.
     out.push(`<text x="${tx}" y="46" font-size="${n.qualifier ? 12 : 14}" fill="${T.muted}">${escapeXml(line2)}</text>`);
+    // Folded children: a "+N" tab on the bottom edge (the inspect panel lists them).
+    if (n.foldedCount) {
+      const t = `+${n.foldedCount}`;
+      const w = Math.ceil((t.length * 7 + 12) / 2) * 2;
+      out.push(`<g class="arch-fold"><rect x="${n.w - 8 - w}" y="${n.h - 8}" width="${w}" height="16" fill="${T.node}" stroke="${T.border}" stroke-width="1"/><text x="${n.w - 8 - w / 2}" y="${n.h + 4}" font-size="12" text-anchor="middle" fill="${T.text}">${escapeXml(t)}</text></g>`);
+    }
     let bx = n.w - 8;
     for (const b of badges.slice(0, 2).reverse()) {
       const w = Math.ceil((b.text.length * 6.6 + 16) / 2) * 2;
@@ -721,31 +892,113 @@ export function catalogFit(layout) {
   return { scale, minText, readable: minText >= MIN_DIAGRAM_TEXT };
 }
 
+/** Above this many resources the viewer opens on the overview (one box per group). */
+export const OVERVIEW_MIN_NODES = 40;
+export const OVERVIEW_GROUPINGS = Object.freeze(['service', 'module']);
+
+/** The last module call of a module path in words: module.lz.module.vpc["workload"] → "vpc workload" ("root" when none). */
+export function moduleLabel(module) {
+  const segs = String(module || '').match(/module\.[A-Za-z0-9_-]+(?:\["[^"]*"\])?/g) || [];
+  const last = segs.pop();
+  if (!last) return 'root';
+  const m = /^module\.([^[]+)(?:\["([^"]*)"\])?$/.exec(last);
+  return m ? [m[1], m[2]].filter(Boolean).join(' ') : 'module';
+}
+
+/** The overview group a node belongs to: its service in its lane (VPC, Code Engine…), or its module instance. */
+export function overviewKey(n, by = 'service') {
+  const cfg = n.config ? `${n.config}:` : '';
+  return by === 'module' ? `${cfg}module:${n.module || ''}` : `${cfg}${n.lane}:${n.service || n.product || n.type}`;
+}
+
+const mostCommon = (values, rank = () => 0) => {
+  const m = new Map();
+  values.forEach((v) => m.set(v, (m.get(v) || 0) + 1));
+  return [...m.entries()].sort((a, b) => b[1] - a[1] || rank(a[0]) - rank(b[0]) || byText(String(a[0]), String(b[0])))[0]?.[0];
+};
+
 /**
- * An overview of a graph for small exports: one node per service (VPC, Code Engine…) in each lane (instances added up, "×N"), edges
- * merged between them, the access group kept. Same shape as a graph, so it lays out and exports the same way.
+ * The overview of a graph: one node per group (by service in each lane, or by module instance) with the number of
+ * resources it holds (`members`, `memberIds`, `groupKey`); a group of one stays the resource itself, and groups in
+ * `expanded` (keys) show their resources in place. Edges are merged between groups and reduced again. Same shape as
+ * a graph, so it lays out and exports the same way.
  */
-export function overviewGraph(graph) {
-  const groups = new Map();
+export function overviewGraph(graph, { by = 'service', expanded = [] } = {}) {
+  const open = new Set(expanded);
+  const buckets = new Map();
+  for (const n of [...(graph?.nodes || [])].sort((x, y) => byText(x.id, y.id))) {
+    const key = overviewKey(n, by);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(n);
+  }
+  const nodes = [];
   const groupOf = new Map();
-  for (const n of graph?.nodes || []) {
-    const product = n.service || n.product || n.type;
-    const key = `${n.config ? `${n.config}:` : ''}${n.lane}:${product}`;
-    if (!groups.has(key)) groups.set(key, { id: `overview:${key}`, address: key, type: n.type, name: product, product: '', lane: n.lane, icon: n.icon, region: n.region, count: 0, members: 0, status: 'active' });
-    const g = groups.get(key);
-    g.count += n.count || 1;
-    g.members += 1;
-    if (g.region !== n.region) g.region = 'global';
-    if (nodeBadges(n).some((b) => b.kind === 'failed')) g.status = n.status;
-    groupOf.set(n.id, g.id);
+  for (const [key, members] of [...buckets.entries()].sort((a, b) => byText(a[0], b[0]))) {
+    if (members.length < 2 || open.has(key)) {
+      for (const n of members) {
+        nodes.push(members.length > 1 ? { ...n, groupKey: key } : n);
+        groupOf.set(n.id, n.id);
+      }
+      continue;
+    }
+    const first = members[0];
+    const id = `overview:${key}`;
+    const lane = mostCommon(members.map((n) => n.lane), (l) => LANE_IDS.indexOf(l));
+    const failed = members.find((n) => nodeBadges(n).some((b) => b.kind === 'failed'));
+    const g = {
+      id,
+      address: key,
+      type: by === 'module' ? 'module' : first.type,
+      name: by === 'module' ? moduleLabel(first.module) : (first.service || first.product || first.type),
+      product: `${by === 'module' ? 'Module · ' : ''}${members.length} resources`,
+      lane,
+      icon: mostCommon(members.map((n) => n.icon)),
+      region: members.every((n) => n.region === first.region) ? first.region : 'global',
+      count: 1,
+      members: members.length,
+      instances: members.reduce((a, n) => a + (n.count || 1), 0),
+      memberIds: members.map((n) => n.id),
+      groupKey: key,
+      status: failed ? failed.status : 'active',
+      ...(first.config ? { config: first.config } : {}),
+      ...(by === 'module' && first.module ? { module: first.module } : {})
+    };
+    const drift = members.find((n) => n.drift);
+    const incident = members.find((n) => n.incident);
+    if (drift) g.drift = drift.drift;
+    if (incident) g.incident = incident.incident;
+    const noticeIds = [...new Set(members.flatMap((n) => n.noticeIds || []))];
+    if (noticeIds.length) g.noticeIds = noticeIds;
+    nodes.push(g);
+    for (const n of members) groupOf.set(n.id, id);
   }
-  for (const g of groups.values()) g.product = `${g.members} resource${g.members === 1 ? '' : 's'}`;
+  const rank = { data: 3, depends: 2, access: 1 };
   const edges = new Map();
-  for (const e of graph?.edges || []) {
+  for (const e of [...(graph?.edges || [])].sort((x, y) => byText(`${x.from}>${x.to}`, `${y.from}>${y.to}`))) {
     const [from, to] = [groupOf.get(e.from), groupOf.get(e.to)];
-    if (from && to && from !== to) edges.set(`${from}>${to}`, { from, to });
+    if (!from || !to || from === to) continue;
+    const k = `${from}>${to}`;
+    const prev = edges.get(k);
+    const kind = e.kind || 'depends';
+    if (!prev || rank[kind] > rank[prev.kind]) edges.set(k, { from, to, kind });
   }
-  return { ...graph, nodes: [...groups.values()], edges: [...edges.values()], overview: true };
+  return { ...graph, nodes, edges: reduceEdges([...edges.values()]).map(({ from, to, kind }) => ({ from, to, kind })), overview: true, overviewBy: by };
+}
+
+/**
+ * The layout for the catalog export: the normal layout when its text stays readable on the 1584px artboard, else the
+ * compact layout (every lane a band) with the most columns that keeps text at 12px or more, else the most readable.
+ */
+export function catalogLayout(graph, style = DEFAULT_DIAGRAM_STYLE) {
+  const full = layoutGraph(graph, style);
+  if (catalogFit(full).readable) return full;
+  let best = full;
+  for (let cols = 6; cols >= 2; cols -= 1) {
+    const l = layoutGraph(graph, style, { compact: { cols } });
+    if (catalogFit(l).readable) return l;
+    if (catalogFit(l).minText > catalogFit(best).minText) best = l;
+  }
+  return best;
 }
 
 /**
@@ -792,6 +1045,10 @@ function renderLegend(lg, T) {
       failed: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.node}" stroke="${T.danger}" stroke-dasharray="6 3"/>`,
       drift: `<rect x="${x}" y="${y - 8}" width="28" height="16" rx="8" fill="${T.warning}"/>`,
       incident: `<rect x="${x}" y="${y - 8}" width="28" height="16" rx="8" fill="${T.danger}"/>`,
+      data: `<path d="M${x},${y} L${x + 28},${y}" stroke="${T.edge}" stroke-width="${EDGE_DATA_WIDTH}" marker-end="url(#arch-arrow)"/>`,
+      access: `<path d="M${x},${y} L${x + 28},${y}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}" stroke-dasharray="${EDGE_DASH}" marker-end="url(#arch-arrow)"/>`,
+      folded: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.node}" stroke="${T.border}"/><text x="${x + 14}" y="${y + 4}" font-size="12" text-anchor="middle" fill="${T.text}">+N</text>`,
+      overview: `<rect x="${x}" y="${y - 10}" width="28" height="20" fill="${T.node}" stroke="${T.border}" stroke-width="2"/>`,
       multi: `<rect x="${x + 6}" y="${y - 12}" width="20" height="14" fill="${T.node}" stroke="${T.border}"/><rect x="${x + 3}" y="${y - 9}" width="20" height="14" fill="${T.node}" stroke="${T.border}"/><rect x="${x}" y="${y - 6}" width="20" height="14" fill="${T.node}" stroke="${T.border}"/>`,
       collapsed: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.lane}" stroke="${T.border}" stroke-dasharray="4 4"/>`,
       group: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.lane}" stroke="${T.border}"/>`
@@ -812,12 +1069,12 @@ export function toMermaid(graph, style = DEFAULT_DIAGRAM_STYLE) {
     const list = nodes.filter((n) => (LANE_IDS.includes(n.lane) ? n.lane : 'Other') === lane);
     if (!list.length) continue;
     lines.push(`  subgraph lane_${lane}["${q(style.names?.[lane] || lane)}"]`);
-    for (const n of list) lines.push(`    ${key.get(n.id)}["${q(nodeTitle(n))}${n.count > 1 ? ` ×${n.count}` : ''}<br/>${q(n.product || n.type)}"]`);
+    for (const n of list) lines.push(`    ${key.get(n.id)}["${q(nodeTitle(n))}${n.count > 1 ? ` ×${n.count}` : ''}${n.foldedCount ? ` +${n.foldedCount}` : ''}<br/>${q(n.product || n.type)}"]`);
     lines.push('  end');
   }
   if (graph?.plumbing?.count) lines.push(`  plumbing[["Access and policies (${graph.plumbing.count})"]]`);
   for (const e of [...(graph?.edges || [])].sort((a, b) => byText(`${a.from}>${a.to}`, `${b.from}>${b.to}`))) {
-    if (key.has(e.from) && key.has(e.to)) lines.push(`  ${key.get(e.from)} --> ${key.get(e.to)}`);
+    if (key.has(e.from) && key.has(e.to)) lines.push(`  ${key.get(e.from)} ${e.kind === 'access' ? '-.->' : e.kind === 'data' ? '==>' : '-->'} ${key.get(e.to)}`);
   }
   return `${lines.join('\n')}\n`;
 }
@@ -844,9 +1101,10 @@ export function toText(graph, style = DEFAULT_DIAGRAM_STYLE) {
   for (const lane of lanes) {
     out.push('', `${style.names?.[lane] || lane}:`);
     for (const n of nodes.filter((x) => laneOfN(x) === lane).sort((a, b) => byText(nodeTitle(a), nodeTitle(b)))) {
-      const deps = edges.filter((e) => e.from === n.id).map((e) => name.get(e.to)).filter(Boolean);
-      const facts = [n.type, n.module ? `module ${moduleText(n.module)}` : '', n.count > 1 ? `${n.count} instances` : '', n.region && n.region !== 'global' ? n.region : '', ...nodeBadges(n).map((b) => b.text)].filter(Boolean);
-      out.push(`- ${name.get(n.id)}, ${facts.join(', ')}${deps.length ? `; depends on ${deps.join(', ')}` : ''}${edges.length && !linked.has(n.id) ? '; not connected' : ''}`);
+      const rel = (kind) => edges.filter((e) => e.from === n.id && (e.kind || 'depends') === kind).map((e) => name.get(e.to)).filter(Boolean);
+      const [deps, data, access] = [rel('depends'), rel('data'), rel('access')];
+      const facts = [n.type, n.module ? `module ${moduleText(n.module)}` : '', n.count > 1 ? `${n.count} instances` : '', n.members ? `${n.members} resources` : '', n.region && n.region !== 'global' ? n.region : '', ...nodeBadges(n).map((b) => b.text)].filter(Boolean);
+      out.push(`- ${name.get(n.id)}, ${facts.join(', ')}${n.foldedCount ? `; includes ${foldedText(n)}` : ''}${deps.length ? `; depends on ${deps.join(', ')}` : ''}${data.length ? `; reads or writes ${data.join(', ')}` : ''}${access.length ? `; has access to ${access.join(', ')}` : ''}${edges.length && !linked.has(n.id) ? '; not connected' : ''}`);
     }
   }
   if (graph?.plumbing?.count) out.push('', `Access and policies (${graph.plumbing.count}): ${(graph.plumbing.groups || []).map((g) => `${g.label} (${g.count})`).join(', ')}.`);

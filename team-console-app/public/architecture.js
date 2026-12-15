@@ -2,7 +2,7 @@
 // arrow keys, wheel and pinch, + and -), Fit, Reset, a minimap, an inspect panel, downloads (SVG, PNG 2×, Mermaid,
 // JSON, text description, IBM Cloud catalog SVG), keyboard-focusable resources and a visually hidden text description. app.js passes its helpers in with initArchitectureUi(), so
 // this module adds no globals. The picture comes from architectureLayout.js, the same renderer the server uses.
-import { catalogFit, catalogSvgProblems, catalogSvgWarnings, layoutGraph, nodeBadges, nodeLabel, nodeTitle, overviewGraph, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
+import { catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, layoutGraph, nodeBadges, nodeLabel, nodeTitle, OVERVIEW_MIN_NODES, overviewGraph, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
 import { activeIconPackGlyphs } from './icons.js';
 
 let h = null;
@@ -128,7 +128,9 @@ export function architecturePreview(projectId, projectName, { returnTo = null } 
       return;
     }
     const style = data.style;
-    const layout = layoutGraph(data, style);
+    // A large project previews as its overview (one box per service); the viewer opens on it too.
+    const big = data.nodes.length > OVERVIEW_MIN_NODES;
+    const layout = layoutGraph(big ? overviewGraph(data) : data, style);
     const title = `${projectName} architecture`;
     const svg = parseSvg(renderSvg(layout, style, { title, theme: themeNow() }));
     svg.removeAttribute('width');
@@ -141,14 +143,16 @@ export function architecturePreview(projectId, projectName, { returnTo = null } 
     open.addEventListener('click', () => openArchitecture(projectId, { returnTo, from: svg.getBoundingClientRect() }));
     const catalogDownload = async () => {
       const [regular, semibold] = await Promise.all([fileBase64('/fonts/plex-sans/400.woff2'), fileBase64('/fonts/plex-sans/600.woff2')]);
-      const out = toCatalogSvg(layout, style, { title, description: text, fonts: { regular, semibold } });
+      const full = catalogLayout(data, style);
+      const ov = catalogFit(full).readable ? null : overviewGraph(data);
+      const out = toCatalogSvg(ov ? catalogLayout(ov, style) : full, style, { title: ov ? `${title} (overview)` : title, description: ov ? toText(ov, style) : text, fonts: { regular, semibold } });
       const problems = catalogSvgProblems(out);
       if (problems.length) {
         h.showToast(`Couldn’t make a catalog-ready SVG: ${problems[0]}`);
         return;
       }
       download(`${fileSafe(projectName)}-architecture.svg`, new Blob([out], { type: 'image/svg+xml' }));
-      h.showToast('Saved. Upload it in Catalog Management → your offering → Architecture.');
+      h.showToast(`Saved${ov ? ' as an overview, so its text stays readable' : ''}. Upload it in Catalog Management → your offering → Architecture.`);
     };
     const actions = el('div', { class: 'tc-drawer-actions' }, [
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-arch-open-full', text: 'Open full viewer', onClick: () => openArchitecture(projectId, { returnTo, from: svg.getBoundingClientRect() }) }),
@@ -204,11 +208,23 @@ async function renderViewer(body, projectId, projectName) {
     return;
   }
   root.removeAttribute('aria-busy');
+  // View state that survives a redraw: full diagram or overview, its grouping, the groups opened in place, and what
+  // takes focus after the redraw. A large project opens on the overview.
+  const vs = { mode: data.nodes.length > OVERVIEW_MIN_NODES ? 'overview' : 'full', by: 'service', expanded: new Set(), focusNode: '', focusCtl: '' };
   draw();
+
+  function redraw() {
+    root.replaceChildren();
+    draw();
+  }
 
   function draw() {
     const style = data.style;
-    const layout = layoutGraph(data, style);
+    const canOverview = ['service', 'module'].some((by) => overviewGraph(data, { by }).nodes.length < data.nodes.length);
+    const overview = vs.mode === 'overview' && canOverview;
+    // What the canvas shows: the full graph, or the overview with the opened groups in place.
+    const shown = overview ? overviewGraph(data, { by: vs.by, expanded: [...vs.expanded] }) : data;
+    const layout = layoutGraph(shown, style);
     const title = `${data.project?.name || projectName} architecture`;
     const text = toText(data, style);
     const view = { s: 1, tx: 0, ty: 0 };
@@ -224,7 +240,26 @@ async function renderViewer(body, projectId, projectName) {
     const badgeBits = [];
     if (data.badges?.drift) badgeBits.push(`${data.badges.drift.count} drift alert${data.badges.drift.count === 1 ? '' : 's'}`);
     if (data.badges?.incidents) badgeBits.push(`${data.badges.incidents} resource${data.badges.incidents === 1 ? '' : 's'} affected by an IBM Cloud incident`);
-    const summary = el('p', { class: 'tc-arch-summary', id: summaryId, text: `${text.split('\n')[0]} ${sourceText}.${badgeBits.length ? ` ${badgeBits.join(' · ')}.` : ''}` });
+    const groups = shown.nodes.filter((n) => n.members).length;
+    const overviewText = overview ? ` Overview by ${vs.by}: ${groups} group${groups === 1 ? '' : 's'}; select one to expand it.` : '';
+    const summary = el('p', { class: 'tc-arch-summary', id: summaryId, text: `${text.split('\n')[0]} ${sourceText}.${badgeBits.length ? ` ${badgeBits.join(' · ')}.` : ''}${overviewText}` });
+
+    // Full diagram or overview, and the overview's grouping (by service or by module), as content switchers.
+    const seg = (label, ctl, items, current, onPick) => el('div', { class: 'tc-content-switcher', role: 'group', 'aria-label': label }, items.map(([v, t]) => el('button', {
+      type: 'button', class: `tc-switch${v === current ? ' is-active' : ''}`, 'aria-pressed': String(v === current), 'data-ctl': `${ctl}:${v}`, text: t,
+      onClick: () => {
+        if (v === current) return;
+        onPick(v);
+        vs.expanded.clear();
+        vs.focusCtl = `${ctl}:${v}`;
+        redraw();
+        ui.announce(ctl === 'mode' ? (v === 'overview' ? 'Showing the overview' : 'Showing the full diagram') : `Grouped by ${v}`);
+      }
+    })));
+    const modes = canOverview ? el('div', { class: 'tc-arch-modes' }, [
+      seg('Diagram view', 'mode', [['full', 'Full diagram'], ['overview', 'Overview']], overview ? 'overview' : 'full', (v) => { vs.mode = v; }),
+      overview ? seg('Group the overview', 'by', [['service', 'By service'], ['module', 'By module']], vs.by, (v) => { vs.by = v; }) : null
+    ].filter(Boolean)) : null;
 
     // The text alternative, visually hidden: every group, resource, status and dependency in reading order.
     const lanesInUse = [...(style.lanes || []), ...(style.rail || [])].filter((l) => data.nodes.some((n) => n.lane === l));
@@ -287,7 +322,7 @@ async function renderViewer(body, projectId, projectName) {
     };
     const saveCatalog = async (overview) => {
       const g = overview ? overviewGraph(data) : data;
-      const l = overview ? layoutGraph(g, style) : layout;
+      const l = catalogLayout(g, style);
       const svg = await catalogSvgFor(g, l);
       const problems = catalogSvgProblems(svg);
       if (problems.length) {
@@ -300,9 +335,9 @@ async function renderViewer(body, projectId, projectName) {
     };
     const catalogNote = el('div', { class: 'tc-arch-catalog-note', hidden: true });
     const catalogDownload = async () => {
-      const fitInfo = catalogFit(layout);
+      const fitInfo = catalogFit(catalogLayout(data, style));
       if (fitInfo.readable) return saveCatalog(false);
-      const ov = catalogFit(layoutGraph(overviewGraph(data), style));
+      const ov = catalogFit(catalogLayout(overviewGraph(data), style));
       catalogNote.replaceChildren(ui.notice({
         tone: 'warning',
         title: 'Text would be too small in the catalog',
@@ -363,7 +398,7 @@ async function renderViewer(body, projectId, projectName) {
     head?.querySelector('.tc-drawer-head-actions')?.remove();
     head?.insertBefore(headActions, head.querySelector('#tc-drawer-close'));
 
-    root.replaceChildren(summary, ...(styleNotes()), catalogNote, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : []));
+    root.replaceChildren(...[summary, ...(styleNotes()), catalogNote, modes, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : [])].filter(Boolean));
 
     // ----- drawing -----
     function svgFor(sel, { theme: th = theme, interactive = false } = {}) {
@@ -461,7 +496,31 @@ async function renderViewer(body, projectId, projectName) {
       const from = flipFrom;
       flipFrom = null;
       if (from) flip(canvas, from);
+      // After a redraw: the resource that was opened or collapsed, or the switch that was pressed, keeps focus.
+      if (vs.focusNode) {
+        const id = vs.focusNode;
+        vs.focusNode = '';
+        if (layout.nodes.some((n) => n.id === id)) select(id, { focus: true });
+      } else if (vs.focusCtl) {
+        root.querySelector(`[data-ctl="${vs.focusCtl}"]`)?.focus();
+        vs.focusCtl = '';
+      }
     });
+    /** An overview group opens in place (its resources replace it); anything else is selected. */
+    function activate(id) {
+      const g = shown.nodes.find((n) => n.id === id && n.members);
+      if (!g) return select(id, { focus: true });
+      vs.expanded.add(g.groupKey);
+      vs.focusNode = g.memberIds[0];
+      redraw();
+      ui.announce(`Expanded ${g.name}: ${g.members} resources`);
+    }
+    function collapse(key) {
+      vs.expanded.delete(key);
+      vs.focusNode = `overview:${key}`;
+      redraw();
+      ui.announce('Group collapsed');
+    }
 
     // Pointer: drag pans; a press that moves under 4px is a click (the target is kept from pointerdown, because
     // pointer capture retargets the later events to the canvas). Two fingers pinch.
@@ -505,7 +564,7 @@ async function renderViewer(body, projectId, projectName) {
       endPointer(e);
       press = null;
       if (p && !p.moved && pointers.size === 0) {
-        if (p.id) select(p.id, { focus: true });
+        if (p.id) activate(p.id);
         else if (selected) select('');
       }
     });
@@ -545,7 +604,7 @@ async function renderViewer(body, projectId, projectName) {
       const step = e.shiftKey ? 160 : 40;
       let act = null;
       if (onNode && /^Arrow/.test(e.key)) act = () => select(neighbour(onNode, e.key), { focus: true });
-      else if (onNode && (e.key === 'Enter' || e.key === ' ')) act = () => select(onNode, { focus: true });
+      else if (onNode && (e.key === 'Enter' || e.key === ' ')) act = () => activate(onNode);
       else if (e.key === 'Escape' && selected) {
         act = () => {
           select('');
@@ -583,7 +642,7 @@ async function renderViewer(body, projectId, projectName) {
 
     // ----- details panel -----
     function renderInspect() {
-      const n = data.nodes.find((x) => x.id === selected);
+      const n = shown.nodes.find((x) => x.id === selected);
       inspect.classList.toggle('has-selection', Boolean(n));
       if (!n) {
         inspect.replaceChildren(...[
@@ -593,8 +652,17 @@ async function renderViewer(body, projectId, projectName) {
         ].filter(Boolean));
         return;
       }
-      const deps = data.edges.filter((e) => e.from === n.id).map((e) => data.nodes.find((x) => x.id === e.to)).filter(Boolean);
-      const users = data.edges.filter((e) => e.to === n.id).map((e) => data.nodes.find((x) => x.id === e.from)).filter(Boolean);
+      const deps = shown.edges.filter((e) => e.from === n.id).map((e) => shown.nodes.find((x) => x.id === e.to)).filter(Boolean);
+      const users = shown.edges.filter((e) => e.to === n.id).map((e) => shown.nodes.find((x) => x.id === e.from)).filter(Boolean);
+      // Folded children ("+N" on the node): one disclosure per kind, listing each resource.
+      const folded = n.folded?.length ? el('div', { class: 'tc-arch-rel tc-arch-folded' }, [
+        el('h4', { class: 'tc-label', text: `Folded in (${n.foldedCount})` }),
+        ...n.folded.map((f) => el('details', { class: 'tc-arch-fold' }, [
+          el('summary', { text: `${f.count} ${f.label}` }),
+          el('ul', { class: 'tc-arch-fold-list' }, f.items.map((it) => el('li', { text: `${it.name}${it.count > 1 ? ` ×${it.count}` : ''}${it.status ? ` (${it.status})` : ''}` })))
+        ]))
+      ]) : null;
+      const groupKey = overview && n.groupKey && vs.expanded.has(n.groupKey) ? n.groupKey : '';
       const row = (k, v) => (v ? [el('dt', { text: k }), el('dd', { text: v })] : []);
       const jump = (list, label) => list.length ? el('div', { class: 'tc-arch-rel' }, [
         el('h4', { class: 'tc-label', text: label }),
@@ -625,6 +693,9 @@ async function renderViewer(body, projectId, projectName) {
           n.consoleUrl ? h.createExternalLink(n.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-arch-btn' }) : null,
           n.incident?.url ? h.createExternalLink(n.incident.url, 'IBM Cloud status ↗', { className: 'tc-btn-subtle tc-arch-btn' }) : null
         ].filter(Boolean)),
+        folded,
+        n.members ? el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn tc-arch-expand', text: `Expand in place (${n.members})`, onClick: () => activate(n.id) }) : null,
+        groupKey ? el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn tc-arch-collapse', text: 'Collapse this group', onClick: () => collapse(groupKey) }) : null,
         jump(deps, `Depends on (${deps.length})`),
         jump(users, `Used by (${users.length})`)
       ].filter(Boolean));
