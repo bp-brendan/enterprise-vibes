@@ -397,6 +397,9 @@ export const CATALOG_SCHEMA = {
           ephemeral: { type: 'boolean' },
           // Where it was added from: the IBM Cloud catalog (default) or the IBM Cloud community registry.
           source: { type: 'string', enum: ['ibm', 'community'] },
+          // The one variation (flavor) this entry is; entries of the same template share one private offering.
+          variation: { type: 'string', minLength: 1, maxLength: 48 },
+          templateLabel: { type: 'string', maxLength: 60 },
           // The public offering it's imported from (Catalog Management catalog and offering IDs).
           catalogId: { type: 'string', pattern: '^[A-Za-z0-9-]{1,60}$' },
           offeringId: { type: 'string', pattern: '^[A-Za-z0-9._-]{1,80}$' },

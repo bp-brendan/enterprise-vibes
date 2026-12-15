@@ -7,7 +7,7 @@ import { loadConfig } from '../src/config.js';
 import { createCatalogImporter, inputsDiff } from '../src/catalogImport.js';
 import { catalogJsonFromState } from '../src/repo/export.js';
 import { CATALOG_SCHEMA, validate } from '../src/repo/schemas.js';
-import { compareVersions, createCatalogService, inputsToSend, PUBLIC_CATALOG_ID, teamDefaultsToSend, withTeamSettings } from '../src/services/ibmCatalog.js';
+import { bestForLine, compareVersions, createCatalogService, inputsToSend, PUBLIC_CATALOG_ID, teamDefaultsToSend, withTeamSettings } from '../src/services/ibmCatalog.js';
 import { createStore } from '../src/store.js';
 import { fakeGithub, fakeIamService, loadRepoFixture, PROD_ENV, repoEnv, startServer } from './helpers.js';
 
@@ -452,4 +452,99 @@ test('API: with a repo that requires review, team settings and version updates o
   } finally {
     await srv.close();
   }
+});
+
+/* ---------- One variation at a time ---------- */
+
+test('adding one variation imports only that flavor; a second variation is its own tile on the same private offering', async () => {
+  const t = await setup();
+  try {
+    const q = await t.add({ variation: { name: 'quickstart', label: 'QuickStart' } });
+    assert.equal(q.id, 'ibm-off-1--quickstart');
+    assert.equal(q.label, 'VPC DA — QuickStart');
+    assert.equal(q.flavor, 'QuickStart');
+    await t.run();
+    let list = (await t.store.getConfig()).teamCatalogDAs;
+    assert.deepEqual(list[0].variation, { name: 'quickstart', label: 'QuickStart' }, 'the variation survives the store');
+    assert.deepEqual(list[0].privateVersions.map((v) => v.flavor), ['quickstart']);
+    assert.deepEqual(t.cm.imports().map((c) => c.body.flavor.name), ['quickstart'], 'only the chosen flavor');
+
+    const f = await t.add({ variation: { name: 'full', label: 'Fully configurable' } });
+    assert.equal(f.privateOfferingId, 'priv-1', 'reuses the template’s private offering');
+    await t.run();
+    list = (await t.store.getConfig()).teamCatalogDAs;
+    assert.equal(t.cm.team.size, 1, 'no duplicate offering');
+    assert.equal(t.cm.imports()[1].path, `/api/v1-beta/catalogs/${TEAM}/offerings/priv-1/version`);
+    assert.deepEqual(list.map((d) => [d.id, d.privateOfferingId, d.privateVersions.map((v) => v.flavor).join()]), [['ibm-off-1--quickstart', 'priv-1', 'quickstart'], ['ibm-off-1--full', 'priv-1', 'full']]);
+
+    const again = await t.catalogService.addDaToTeamCatalog({ da: { id: 'ibm-off-1', name: 'vpc-da', variation: { name: 'quickstart' } }, consoleConfig: await t.store.getConfig() });
+    assert.equal(again.alreadyPresent, true);
+
+    const catalog = await t.catalogService.getTeamCatalog(await t.store.getConfig());
+    assert.deepEqual(catalog.privateOfferings.filter((o) => o.name === 'vpc-da').map((o) => o.label).sort(), ['VPC DA — Fully configurable', 'VPC DA — QuickStart'], 'a tile per variation');
+
+    // Removing one variation keeps the offering the other still uses.
+    const r = await t.catalogService.removeDaFromTeamCatalog({ id: 'ibm-off-1--full', consoleConfig: await t.store.getConfig() });
+    assert.equal(r.remaining.length, 1);
+    assert.ok(t.cm.team.has('priv-1'));
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('team settings and Update available are scoped to the variation', async () => {
+  const t = await setup();
+  try {
+    await t.add({ variation: { name: 'quickstart', label: 'QuickStart' } });
+    await t.add({ variation: { name: 'full', label: 'Fully configurable' } });
+    await t.run();
+    const c = await t.store.getConfig();
+    await t.store.updateConfig({ teamCatalogDAs: c.teamCatalogDAs.map((d) => (d.id === 'ibm-off-1--full' ? { ...d, team: { defaults: { prefix: 'acme' }, hidden: [], locked: [] } } : d)) });
+    await t.importer.settingsChanged('ibm-off-1--full');
+    await t.run();
+    const versions = t.cm.team.get('priv-1').kinds[0].versions;
+    const prefixOf = (fl) => versions.find((v) => v.flavor.name === fl).configuration.find((x) => x.key === 'prefix').default_value;
+    assert.equal(prefixOf('full'), 'acme');
+    assert.equal(prefixOf('quickstart'), 'dev', 'the other variation is untouched');
+
+    // A newer version of only the full flavor: only that tile gets "Update available".
+    t.cm.upstream.kinds[0].versions.push(config('1.1.0', 'full'));
+    await t.importer.checkUpdates({ force: true });
+    const list = (await t.store.getConfig()).teamCatalogDAs;
+    assert.equal(list.find((d) => d.id === 'ibm-off-1--full').updateAvailable.version, '1.1.0');
+    assert.equal(list.find((d) => d.id === 'ibm-off-1--quickstart').updateAvailable, undefined);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('multi-flavor entries from before are kept as they are and count as covering their flavors', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    await t.run();
+    const legacy = await t.entry();
+    assert.equal(legacy.variation, undefined);
+    assert.equal(legacy.privateVersions.length, 2, 'nothing is split or lost');
+    const r = await t.catalogService.addDaToTeamCatalog({ da: { id: 'ibm-off-1', name: 'vpc-da', variation: { name: 'full' } }, consoleConfig: await t.store.getConfig() });
+    assert.equal(r.alreadyPresent, true);
+    const [marked] = (await t.catalogService.searchPublicDAs({ q: '', consoleConfig: await t.store.getConfig() }).catch(() => ({ architectures: [] }))).architectures.filter((a) => a.name === 'vpc-da');
+    if (marked) assert.ok(marked.teamVariations.includes('full'));
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('repo catalog.json round-trips a variation entry', () => {
+  const json = catalogJsonFromState({}, [{ id: 'ibm-off-1--quickstart', name: 'vpc-da', label: 'VPC DA — QuickStart', variation: { name: 'quickstart', label: 'QuickStart' }, templateLabel: 'VPC DA' }]);
+  assert.equal(json.ibmArchitectures[0].variation, 'QuickStart');
+  assert.equal(validate(CATALOG_SCHEMA, json).length ?? 0, 0);
+});
+
+test('"Best for" lines come from the flavor description, else a curated map, and stay short', () => {
+  assert.equal(bestForLine('quickstart'), 'Best for: trying it out on a free account');
+  assert.equal(bestForLine('sso-cbr'), 'Best for: teams that need SSO and network guardrails');
+  assert.equal(bestForLine('demo'), 'Best for: demos and trials');
+  assert.equal(bestForLine('x', 'Ideal for production workloads with HA. Extra text.'), 'Best for: production workloads with HA');
+  assert.ok(bestForLine('x', 'A very long description that goes on and on about every single thing this flavor does in detail').length <= 72);
 });

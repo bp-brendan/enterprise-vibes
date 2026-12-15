@@ -4660,3 +4660,12 @@ svg[data-icon-pack] { flex: none; overflow: visible; }
 .tc-scroll-fade-x, .tc-chip-row, .tc-shortcuts-row, .tc-tabs, .tc-subtabs, .tc-code-pre, .tc-icon-preset-row, #tc-hero-chips, .tc-swatch-row, .tc-md-code, .tc-md-table-wrap, .tc-copy-field-text, .tc-content-switcher { scrollbar-width: none; }
 .tc-scroll-fade-x::-webkit-scrollbar, .tc-chip-row::-webkit-scrollbar, .tc-shortcuts-row::-webkit-scrollbar, .tc-tabs::-webkit-scrollbar, .tc-subtabs::-webkit-scrollbar, .tc-code-pre::-webkit-scrollbar, .tc-icon-preset-row::-webkit-scrollbar, #tc-hero-chips::-webkit-scrollbar, .tc-swatch-row::-webkit-scrollbar, .tc-md-code::-webkit-scrollbar, .tc-md-table-wrap::-webkit-scrollbar, .tc-copy-field-text::-webkit-scrollbar, .tc-content-switcher::-webkit-scrollbar { display: none; }
 html, body { overflow-x: clip; }
+
+/* One-variation picker (Add to team catalog) */
+.tc-var-picker { border: 1px solid var(--tc-border, #e0e0e0); border-radius: 8px; padding: 0.5rem 0.75rem 0.75rem; margin: 0.5rem 0 0; display: grid; gap: 0.25rem; min-width: 0; }
+.tc-var-picker legend { font-weight: 600; font-size: 0.85rem; padding: 0 0.25rem; }
+.tc-var-option { display: flex; gap: 0.5rem; align-items: flex-start; min-height: 44px; padding: 0.35rem 0; cursor: pointer; }
+.tc-var-option.is-done { cursor: default; opacity: 0.75; }
+.tc-var-option input { margin-top: 0.2rem; width: 1rem; height: 1rem; flex: none; }
+.tc-var-text { display: grid; gap: 0.15rem; min-width: 0; }
+.tc-var-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
