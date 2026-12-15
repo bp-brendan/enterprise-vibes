@@ -2765,7 +2765,7 @@ function projectStatusDetails(proj) {
     }
     if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
     return {
-      title: proj.statusLabel || 'Needs Attention',
+      title: proj.statusLabel || 'Needs attention',
       summary: issueText || `${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'} in ${proj.region} need attention (pending changes or drift reported by IBM Cloud Projects).`,
       actions
     };
@@ -4399,7 +4399,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       tabs.select(activeTab, { silent: true });
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
       tabs.element.hidden = Boolean(selectedOffering) || importOpen || !isAdmin();
-      searchIn.hidden = importOpen || Boolean(selectedOffering);
+      // Search only when the list is long enough to need it (6 or more).
+      searchIn.hidden = importOpen || Boolean(selectedOffering) || (activeTab === 'team' && (cat.privateOfferings || []).length < 6);
       // The team catalog puts the filter in its toolbar row; every other view keeps it above the content.
       if (searchIn.parentElement !== content.parentElement) content.before(searchIn);
       content.textContent = '';
@@ -6270,7 +6271,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           lines.push(el('strong', { style: 'font-size:0.84rem;', text: `Provider: OpenAI-compatible endpoint${p.host ? ` (${p.host})` : ''}` }));
           lines.push(el('span', { class: 'tc-muted-sm', text: `Model: ${p.model || 'not set'}` }));
           if (!p.configured) lines.push(el('span', { class: 'tc-muted-sm', text: 'Not fully set up: llm_base_url, llm_model or the key is missing, so Ask uses watsonx.ai.' }));
-          lines.push(el('span', { class: 'tc-muted-sm', text: `Key: ${p.keySource === 'secrets-manager' ? 'Secrets Manager secret' : p.keySource === 'code-engine-secret' ? 'deployment secret (llm_api_key)' : 'none'}${p.keySetAt ? ` · set ${new Date(p.keySetAt).toLocaleString()}` : ''}` }));
+          lines.push(el('span', { class: 'tc-muted-sm', text: `${p.keySource === 'secrets-manager' ? 'Key read from Secrets Manager (llm_api_key_secret_crn; wins over llm_api_key)' : p.keySource === 'code-engine-secret' ? 'Key stored as a Code Engine secret (llm_api_key)' : 'Key: none'}${p.keySetAt ? ` · set ${new Date(p.keySetAt).toLocaleString()}` : ''}` }));
           lines.push(el('span', { class: 'tc-muted-sm', text: p.fallbackToWatsonx ? 'If the provider fails, Ask falls back to watsonx.ai.' : 'No fallback: if the provider fails, Ask shows its no-AI answers.' }));
         }
         lines.push(el('span', { class: 'tc-muted-sm', text: 'Change the provider, model or key in your Projects configuration (ai_provider, llm_base_url, llm_model), then Validate and Deploy.' }));
@@ -6988,7 +6989,7 @@ fallback_mode: raw_cleanup
 Read the current Teamspace context carefully (team notes, Projects, status pulse, and recent Activity).
 
 Output a concise update with:
-1. **Needs attention** — Failed or Needs Attention projects and active incidents
+1. **Needs attention** — Failed or Needs attention projects and active incidents
 2. **In progress** — Key decisions or deadlines from team notes
 3. **Next actions** — Clear owner-ready follow-ups`;
 
@@ -7791,6 +7792,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
       // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
       let tab = initialTab === 'custom' ? 'custom' : 'ibm';
       let editingId = null;
+      let justIncluded = null; // the app just switched on: its options slide in once
       const appsLocked = admin && policyLocked('apps');
       const readOnly = repoReadOnly() || appsLocked;
       const isCustomApp = (a) => String(a.id || '').startsWith('custom-');
@@ -7812,8 +7814,9 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
       }
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
       const chipSlot = el('div');
-      // Admins can add a use-case set any time, not only while Home has no apps.
-      const starterSlot = admin && !readOnly
+      // Use-case sets are a first-run aid: shown only while no app is on, or when "Change" asks for them.
+      const noAppsOn = !(state.config?.apps || []).some((a) => normalizeVisibility(a.visibility) !== 'excluded');
+      const starterSlot = admin && !readOnly && (noAppsOn || openStarter)
         ? ui.disclosure({
             className: 'tc-settings-details',
             bodyClass: 'tc-settings-details-body',
@@ -7976,21 +7979,26 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             const on = vis !== 'excluded';
             const busy = readOnly || isInFlight(`app-vis:${appItem.id}`);
             const sw = ui.switchField({
-              label: 'Part of the team’s apps',
+              label: 'Include in team’s apps',
               checked: on,
               disabled: busy,
               badge: appsLocked ? policyLockBadge('apps') : null,
-              onChange: (checked) => setTeamVisibility(appItem, checked ? 'included' : 'excluded')
+              onChange: (checked) => { justIncluded = checked ? appItem.id : null; setTeamVisibility(appItem, checked ? 'included' : 'excluded'); }
             });
-            sw.input.setAttribute('aria-label', `${appItem.name}: part of the team’s apps`);
+            sw.input.setAttribute('aria-label', `${appItem.name}: include in team’s apps`);
+            let visOpts = null;
             const radioName = `tc-app-vis-${appItem.id}`;
-            const opt = (val, text) => el('label', { class: 'tc-layout-show tc-app-vis-opt' }, [
+            const opt = (val, text, help) => el('label', { class: 'tc-app-vis-opt' }, [
               el('input', { type: 'radio', name: radioName, value: val, checked: vis === val, disabled: busy, onChange: () => setTeamVisibility(appItem, val) }),
-              el('span', { text })
+              el('span', { class: 'tc-app-vis-opt-text' }, [el('span', { text }), el('span', { class: 'tc-muted-sm', text: help })])
             ]);
             const seg = el('div', { class: 'tc-app-vis' }, [
               sw,
-              on ? el('div', { class: 'tc-app-vis-opts', role: 'radiogroup', 'aria-label': `Who sees ${appItem.name}` }, [opt('included', 'Show to everyone'), opt('available', 'Members can add it')]) : null
+              on ? (visOpts = el('fieldset', { class: 'tc-app-vis-opts' }, [
+                el('legend', { class: 'tc-sr-only', text: `Who sees ${appItem.name}` }),
+                opt('included', 'Show to everyone', 'Appears on everyone’s Home'),
+                opt('available', 'Members can add it', 'Members can add it to their own Home')
+              ])) : null
             ]);
             const isCustom = appItem.id.startsWith('custom-');
             let statusEditor = null;
@@ -8068,6 +8076,12 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             ]);
             card.appendChild(footerRow);
             if (statusEditor) card.appendChild(statusEditor);
+            if (visOpts && justIncluded === appItem.id) {
+              justIncluded = null;
+              const node = visOpts;
+              node.hidden = true;
+              requestAnimationFrame(() => ui.reveal(node, true));
+            }
           }
 
           listWrap.appendChild(card);
@@ -8247,10 +8261,10 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         customSection.append(toggleCustomBtn, customForm);
         toggleCustomBtn.hidden = readOnly;
         if (appsLocked) body.append(policyLockBadge('apps'));
-        body.append(tabs.element, infoBanner, customSection, ...(starterSlot ? [starterSlot] : []), chipSlot, searchIn, listWrap);
+        body.append(tabs.element, infoBanner, customSection, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
       } else {
         if (appsLocked) body.append(policyLockBadge('apps'));
-        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), chipSlot, searchIn, listWrap);
+        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
       }
 
       function showTab() {
@@ -8258,6 +8272,9 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         const custom = tab === 'custom';
         chipSlot.hidden = custom;
         if (starterSlot) starterSlot.hidden = custom;
+        // Search only when the list is long enough to need it (6 or more); an empty Custom tab shows its empty state.
+        const tabCount = (state.config?.apps || []).filter((a) => isCustomApp(a) === custom && (admin || normalizeVisibility(a.visibility) !== 'excluded')).length;
+        searchIn.hidden = tabCount < 6;
         if (customSection) customSection.hidden = !custom;
         if (readOnlyNote) readOnlyNote.hidden = !custom;
         searchIn.placeholder = custom ? 'Search custom apps...' : 'Search IBM Cloud & SaaS apps...';

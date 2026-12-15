@@ -4072,22 +4072,22 @@
               "description": "With the OpenAI-compatible provider: the model name it expects."
             },
             {
-              "key": "llm_api_key_secret_crn",
-              "display_name": "LLM Key Secret CRN",
-              "type": "string",
-              "required": false,
-              "hidden": true,
-              "default_value": "",
-              "description": "Recommended key source for the OpenAI-compatible provider: the CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying."
-            },
-            {
               "key": "llm_api_key",
               "display_name": "LLM API Key",
               "type": "password",
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Alternative key source when you don't use Secrets Manager: kept in the Code Engine secret, never shown in the browser, MCP or logs. Use a key scoped to this one use and set a spend cap with the provider. Ignored when the LLM Key Secret CRN is set."
+              "description": "The provider key (stored as a Code Engine secret — free). Never shown in the browser, MCP or logs, and only sent to llm_base_url. Use a key scoped to this one use and set a spend cap with the provider. If LLM Key Secret CRN is also set, Secrets Manager wins and this key is not used."
+            },
+            {
+              "key": "llm_api_key_secret_crn",
+              "display_name": "LLM Key Secret CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
               "key": "console_keep_warm",
@@ -5010,22 +5010,22 @@
               "description": "With the OpenAI-compatible provider: the model name it expects."
             },
             {
-              "key": "llm_api_key_secret_crn",
-              "display_name": "LLM Key Secret CRN",
-              "type": "string",
-              "required": false,
-              "hidden": true,
-              "default_value": "",
-              "description": "Recommended key source for the OpenAI-compatible provider: the CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying."
-            },
-            {
               "key": "llm_api_key",
               "display_name": "LLM API Key",
               "type": "password",
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Alternative key source when you don't use Secrets Manager: kept in the Code Engine secret, never shown in the browser, MCP or logs. Use a key scoped to this one use and set a spend cap with the provider. Ignored when the LLM Key Secret CRN is set."
+              "description": "The provider key (stored as a Code Engine secret — free). Never shown in the browser, MCP or logs, and only sent to llm_base_url. Use a key scoped to this one use and set a spend cap with the provider. If LLM Key Secret CRN is also set, Secrets Manager wins and this key is not used."
+            },
+            {
+              "key": "llm_api_key_secret_crn",
+              "display_name": "LLM Key Secret CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
               "key": "console_keep_warm",
@@ -5948,22 +5948,22 @@
               "description": "With the OpenAI-compatible provider: the model name it expects."
             },
             {
-              "key": "llm_api_key_secret_crn",
-              "display_name": "LLM Key Secret CRN",
-              "type": "string",
-              "required": false,
-              "hidden": true,
-              "default_value": "",
-              "description": "Recommended key source for the OpenAI-compatible provider: the CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying."
-            },
-            {
               "key": "llm_api_key",
               "display_name": "LLM API Key",
               "type": "password",
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Alternative key source when you don't use Secrets Manager: kept in the Code Engine secret, never shown in the browser, MCP or logs. Use a key scoped to this one use and set a spend cap with the provider. Ignored when the LLM Key Secret CRN is set."
+              "description": "The provider key (stored as a Code Engine secret — free). Never shown in the browser, MCP or logs, and only sent to llm_base_url. Use a key scoped to this one use and set a spend cap with the provider. If LLM Key Secret CRN is also set, Secrets Manager wins and this key is not used."
+            },
+            {
+              "key": "llm_api_key_secret_crn",
+              "display_name": "LLM Key Secret CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
               "key": "console_keep_warm",

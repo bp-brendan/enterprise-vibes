@@ -33,7 +33,7 @@ const DEMO_PROJECTS = [
     region: 'us-east',
     configCount: 1,
     status: 'needs_attention',
-    statusLabel: 'Needs Attention',
+    statusLabel: 'Needs attention',
     statusTone: 'yellow',
     needsAttentionState: [{ event_id: 'drift_detected', message: 'drift detected on security group rule' }],
     consoleUrl: 'https://cloud.ibm.com/projects/proj-sandbox',
@@ -173,7 +173,7 @@ function classifyProjectState(configs = []) {
     return { status: failed, statusLabel: stateLabel(failed), statusTone: 'red', needsAttentionState: attention };
   }
   if (attention.length > 0) {
-    return { status: 'needs_attention', statusLabel: 'Needs Attention', statusTone: 'yellow', needsAttentionState: attention };
+    return { status: 'needs_attention', statusLabel: 'Needs attention', statusTone: 'yellow', needsAttentionState: attention };
   }
   if (states.some((s) => s === 'deployed' || s === 'installed')) {
     return { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', needsAttentionState: [] };
