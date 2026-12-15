@@ -4065,32 +4065,15 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-switch-field { display: flex; flex-direction: column; gap: 0.25rem; }
 .tc-switch-field > p { margin: 0; }
 
-/* DragHandle + Sortable (components.js): six-dot handle on hover and keyboard focus, always on touch; never shifts layout. */
-.tc-drag-handle { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; width: 20px; height: 20px; color: var(--tc-ink-secondary); cursor: grab; user-select: none; opacity: 0; transition: opacity 120ms ease; touch-action: none; }
-.tc-drag-handle[hidden] { display: none; }
-.tc-drag-handle svg { width: 16px; height: 16px; fill: currentColor; }
-.tc-drag-handle:active, body.tc-is-dragging, .tc-sortable.is-dragging { cursor: grabbing; }
-.tc-sortable { position: relative; }
-.tc-sortable:hover .tc-drag-handle, .tc-sortable:focus-within .tc-drag-handle, .tc-sortable:focus-visible .tc-drag-handle { opacity: 1; }
-.tc-drag-handle.is-overlay { position: absolute; top: var(--tc-tile-pad, 0.8rem); right: var(--tc-tile-pad, 0.8rem); left: auto; pointer-events: none; }
-.tc-shortcut-pill.has-overlay-handle { padding-left: 1.5rem; }
-.tc-shortcut-pill.has-overlay-handle .tc-drag-handle { top: 50%; transform: translateY(-50%); }
-@media (pointer: coarse) { .tc-drag-handle { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .tc-drag-handle { transition: none; } }
-
-/* Drag dots sit top right on tiles; badges in that corner slide left to make room while the dots show. */
-.tc-app-tile-badges { transition: right 120ms ease; }
-.tc-sortable:hover .tc-app-tile-badges,
-.tc-sortable:focus-within .tc-app-tile-badges { right: calc(1.05rem + 20px + 0.35rem); }
-@media (pointer: coarse) { .tc-sortable .tc-app-tile-badges { right: calc(1.05rem + 20px + 0.35rem); } }
-@media (prefers-reduced-motion: reduce) { .tc-app-tile-badges { transition: none; } }
-/* App tiles: the drag dots and badges share the tile's own padding (1rem top, 1.05rem sides) and sit centred on the
-   32px icon row, so the corner lines up with the icon on the left. */
-.tc-app-tile .tc-drag-handle.is-overlay { top: calc(1rem + 6px); right: 1.05rem; }
+/* Sortable (components.js): the whole item drags, no handle icon. Grab cursor on the draggable surface, grabbing while
+   dragging; interactive and text children keep their own cursor. */
+.tc-sortable { position: relative; cursor: grab; }
+body.tc-is-dragging, body.tc-is-dragging *, .tc-sortable.is-dragging { cursor: grabbing; }
+.tc-sortable :is(a[href], button, [role="button"], summary, .tc-code-inline-copy, .tc-copy-btn) { cursor: pointer; }
+.tc-sortable :is(input:not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable], .tc-copy-field-text) { cursor: text; }
+.tc-sortable :is(input[type="checkbox"], input[type="radio"], label, select) { cursor: pointer; }
+.tc-sortable :is(button, input, select, textarea):disabled { cursor: default; }
 .tc-app-tile .tc-app-tile-badges { top: 1rem; right: 1.05rem; height: 32px; }
-/* Drag dots are a quiet hint: lighter than secondary text, darkening when the pointer is on the dots themselves. */
-.tc-drag-handle { color: color-mix(in srgb, var(--tc-ink-secondary) 55%, transparent); }
-.tc-drag-handle:hover, .tc-drag-handle:focus-visible, .tc-drag-handle:active { color: var(--tc-ink-secondary); }
 
 /* Customize → AI: how the allowance estimate is worked out */
 .tc-cap-breakdown {
