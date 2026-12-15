@@ -30,6 +30,7 @@ test('studio UI: viewport meta on studio, login, revibe and server-rendered page
     storageMode: 'local',
     localDataDir: dir,
     bootstrapToken: 'ui-test-bootstrap-token-1234567890',
+    bootstrapTokenIssuedAt: new Date().toISOString(),
     sessionSecret: 'ui-test-session-secret-abcdef'
   });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));

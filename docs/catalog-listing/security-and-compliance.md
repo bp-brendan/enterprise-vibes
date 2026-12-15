@@ -29,7 +29,10 @@ What protects your studio and the pages you host, in plain terms first and with 
 - Terraform creates a 40-character random `BOOTSTRAP_TOKEN` in a Code Engine secret and the sensitive `studio_launch_url` output.
 - Opening the link shows a confirmation page with a **Continue to studio** button. Only the button's `POST` (same-origin checked) uses up the token, so link-preview bots and email scanners can't burn it.
 - The token is checked with a timing-safe compare and marked used in the bucket (`_meta/bootstrap.json`, which stores a SHA-256 hash of the token, never the token), so it can't be replayed across restarts or replicas.
-- Setting `rotate_bootstrap_token` in Projects generates a new token. Because the marker records which token used the link, the new token works once; the old one stays invalid. Only someone who can change and deploy the Projects configuration can do this, and such a person can already change `admin_email` or rotate the owner password.
+- **It expires 7 days after it was issued**, so a link nobody used doesn't stay valid. Terraform records the issue time with the token (`time_static.bootstrap_issued`) and the app checks it against the server's clock; nothing in the request can extend it. A missing or invalid time counts as expired. On deployments made before this existed, the 7 days start at the upgrade.
+- Setting `rotate_bootstrap_token` in Projects generates a new token with its own 7 days. Because the marker records which token used the link, the new token works once; the old one stays invalid. Only someone who can change and deploy the Projects configuration can do this, and such a person can already change `admin_email`. It is also the way back in for an owner who can't sign in.
+- Workplane's `workplane_launch_url` works the same way: a button, one use, 7 days, and its own `rotate_bootstrap_token`. It signs in as an Admin.
+- **No password in the outputs.** App ID needs a password to create the owner's user, so Terraform generates a random one and never prints or outputs it; like every generated secret it is in the Terraform state. The owner signs in with Google or sets their own password, which a redeploy leaves alone. `rotate_admin_password` replaces the current password with another random one nobody can see.
 
 ## 4. First-run owner claim
 
@@ -44,7 +47,7 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 - Both apps set `run_compute_resource_token_enabled`. Code Engine mounts a short-lived token that the app exchanges at IAM (`grant_type=urn:ibm:params:oauth:grant-type:cr-token`) for its own trusted profile (`cr_type = "CE"`, `component_type = "application"`).
 - **Studio profile:** COS `Writer` on **the site bucket only** (list, read, write, delete objects; no bucket create or delete), watsonx.ai Runtime `Viewer` + `Writer` on its instance (inference only), and App ID `Writer` on its own instance while it is needed (first-run claim, set-your-password email unless `owner_signin = "google"`, colleague invites), otherwise App ID `Reader` (to check whether company SSO is on).
 - **Site profile:** COS `Content Reader` on the site bucket only, plus Cloudant `Writer` on this deployment's database when Vibes Data is on.
-- Secrets that do exist (`SESSION_SECRET`, `SHARE_SECRET`, `BOOTSTRAP_TOKEN`, App ID client secret) are in a Code Engine secret, never in outputs except the sensitive launch URL and password.
+- Secrets that do exist (`SESSION_SECRET`, `SHARE_SECRET`, `BOOTSTRAP_TOKEN`, App ID client secret) are in a Code Engine secret, never in outputs except the sensitive launch URL.
 
 ## 6. Network rule (optional, report-only by default)
 

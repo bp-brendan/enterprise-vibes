@@ -26,7 +26,7 @@ Every job has `timeout-minutes`. Caches cover npm (`ci/e2e`), the Playwright bro
 | MCP conformance | Workplane `src/`, `ci/mcp/` | The official Python `mcp` SDK, 1.x and 2.x, runs initialize, tools, prompts, resources and call_tool against a local Workplane (`ci/mcp/conformance.py`), then the real SDK clients with a static key and with MCP OAuth sign-in against a production-mode Workplane (`test/mcp-python-sdk.test.js`, `test/mcp-oauth-python.test.js`). |
 | Catalog Manifest & SVG Validation | catalog, solutions, modules | `ci/validate_catalog.py` (Terraform parity per flavor, paid add-on rules), SVG well-formedness, App ID logo firewall, starter-template manifests. |
 | Docs links | `*.md` | Relative links and `#anchors` (offline). External links run nightly and only report (`ci/check_links.py --external`). |
-| Terraform Format, Validate, Test & Lock | `solutions/`, `modules/`, `starter-templates/` | `fmt`, `validate`, lock file. For each solution, a plan-only `terraform test` per catalog flavor with mocked providers (`ci/tftest/`). |
+| Terraform Format, Validate, Test & Lock | `solutions/`, `modules/`, `starter-templates/` | `fmt`, `validate`, lock file. For each solution, a plan-only `terraform test` per catalog flavor with mocked providers, plus hand-written tests, for example that a redeploy keeps the owner's App ID user, password and launch link (`ci/tftest/`). |
 | TFLint, Checkov (soft fail), Go vet | Terraform / `tests/` | Unchanged. |
 | Pre-commit hooks (IBM TIM) | every PR | fmt, validate, tflint, trivy, checkov, detect-secrets (line-drift tolerant, see below), shellcheck, hadolint, catalog. |
 | SBOM & Trivy image scan | PRs touching an app, tags, nightly | CycloneDX SBOM and a Trivy scan, uploaded to the Security tab. |

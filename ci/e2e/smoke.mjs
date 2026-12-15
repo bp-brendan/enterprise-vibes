@@ -586,7 +586,7 @@ async function clubhouse(browser) {
   const token = 'e2e-launch-token-0123456789abcdef';
   const srv = await startServer({
     name: 'clubhouse', cwd: 'app', port: 8192,
-    env: { WATSONX_MOCK: 'true', BOOTSTRAP_TOKEN: token, SESSION_SECRET: 'e2e-session-secret-0123456789abcdef0123', PUBLIC_BASE_URL: 'http://127.0.0.1:8192' } // pragma: allowlist secret
+    env: { WATSONX_MOCK: 'true', BOOTSTRAP_TOKEN: token, BOOTSTRAP_TOKEN_ISSUED_AT: new Date().toISOString(), SESSION_SECRET: 'e2e-session-secret-0123456789abcdef0123', PUBLIC_BASE_URL: 'http://127.0.0.1:8192' } // pragma: allowlist secret
   });
   try {
     for (const [ti, theme] of CH_THEMES.entries()) for (const vp of VIEWPORTS) {

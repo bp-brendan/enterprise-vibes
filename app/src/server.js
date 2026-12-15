@@ -175,6 +175,9 @@ ${actionHtml ? `<div class="actions">${actionHtml}</div>` : ''}
 `;
 }
 
+// Launch links that were genuine but no longer work: someone already signed in just goes in.
+const BOOTSTRAP_SPENT = new Set(['used', 'expired']);
+
 function sendPage(res, status, page, extraHeaders = {}) {
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -951,18 +954,24 @@ export function createApp(overrides = {}, deps = {}) {
     return serveSiteFile(req, res, rel, { sandbox: true, shared: config.shareMode !== 'public' });
   }
 
-  function bootstrapUsedMessage() {
-    return 'This one-time launch link has already been used, so it cannot sign you in again. ' +
-      'Sign in instead: with Google if you use Google for IBM Cloud, or with your email and password. ' +
-      'No password yet? Use <em>Email me a link to set my password</em> on the sign-in page, or the ' +
-      '<code>admin_initial_password</code> output from your IBM Cloud Projects deployment. ' +
-      'If sign-in was never set up (no owner email), set <code>rotate_bootstrap_token</code> to a new value in ' +
-      'IBM Cloud Projects and deploy: that issues a fresh <code>studio_launch_url</code>.';
+  /** What to do when the launch link no longer works: sign in normally, or get a fresh link. */
+  function bootstrapNextSteps(hasOwner) {
+    const fresh = "in IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today's " +
+      'date works) and deploy. Then open the new <code>studio_launch_url</code>. Your site is not affected.';
+    if (!hasOwner) return `Sign-in was never set up for this studio, so get a new link: ${fresh}`;
+    const noPassword = 'No password yet? Use <em>Email me a link to set my password</em> on the sign-in page.';
+    const signIn = {
+      password: `Sign in with your email and password instead. ${noPassword}`,
+      google: 'Sign in with Google instead, using the account you use for IBM Cloud.'
+    }[config.ownerSignin] || `Sign in instead: with Google if you use Google for IBM Cloud, or with your email and password. ${noPassword}`;
+    return `${signIn}<br /><br /><strong>Can't sign in?</strong> Get a new link: ${fresh}`;
   }
 
-  function sendBootstrapFailure(res, result) {
+  async function sendBootstrapFailure(res, result) {
+    const nextSteps = BOOTSTRAP_SPENT.has(result.code) ? bootstrapNextSteps(Boolean(await auth.getOwnerEmail())) : '';
     const map = {
-      used: { title: 'Launch link already used', messageHtml: bootstrapUsedMessage() },
+      used: { title: 'Launch link already used', messageHtml: `This one-time launch link has already been used. ${nextSteps}` },
+      expired: { title: 'This launch link has expired', messageHtml: `Launch links work for 7 days after they are issued. ${nextSteps}` },
       invalid: {
         title: 'Launch link not valid',
         messageHtml: 'This launch link is not valid. Copy the <code>studio_launch_url</code> output from IBM Cloud Projects again, or sign in with App ID.'
@@ -973,7 +982,7 @@ export function createApp(overrides = {}, deps = {}) {
       }
     };
     const page = map[result.code] || { title: 'Sign-in failed', messageHtml: escapeHtml(result.reason) };
-    sendPage(res, result.status || 400, { ...page, actions: [{ href: '/auth/login', label: 'Sign in' }] }, {
+    sendPage(res, result.status || 400, { ...page, actions: [{ href: '/studio', label: 'Go to sign-in' }] }, {
       'Referrer-Policy': 'no-referrer'
     });
   }
@@ -1120,7 +1129,7 @@ export function createApp(overrides = {}, deps = {}) {
     if (pathname === '/auth/bootstrap' && method === 'GET') {
       const token = url.searchParams.get('token') || '';
       const check = await auth.checkBootstrapToken(token);
-      if (check.code === 'used' && (await auth.getSession(req))) return sendRedirect(res, '/studio', { 'Referrer-Policy': 'no-referrer' });
+      if (BOOTSTRAP_SPENT.has(check.code) && (await auth.getSession(req))) return sendRedirect(res, '/studio', { 'Referrer-Policy': 'no-referrer' });
       if (!check.ok) return sendBootstrapFailure(res, check);
       // Do NOT consume on GET: link-preview bots and scanners would burn the one-time link.
       return sendPage(
@@ -1129,7 +1138,7 @@ export function createApp(overrides = {}, deps = {}) {
         {
           title: 'Open your studio',
           messageHtml:
-            'This one-time launch link signs you in to your Enterprise Vibes Clubhouse studio. It works once; after that, sign in with IBM Cloud App ID.',
+            'This one-time launch link signs you in to your Enterprise Vibes Clubhouse studio. It works once, within 7 days of being issued; after that, sign in with IBM Cloud App ID.',
           formHtml: `<form method="post" action="/auth/bootstrap"><input type="hidden" name="token" value="${escapeHtml(token)}" /><button class="btn" type="submit">Continue to studio</button></form>`
         },
         { 'Referrer-Policy': 'no-referrer' }
@@ -1145,7 +1154,7 @@ export function createApp(overrides = {}, deps = {}) {
       }
       const form = await readFormBody(req);
       const result = await auth.handleBootstrap(form.get('token') || '');
-      if (result.code === 'used' && (await auth.getSession(req))) return sendRedirect(res, '/studio', { 'Referrer-Policy': 'no-referrer' }, 303);
+      if (BOOTSTRAP_SPENT.has(result.code) && (await auth.getSession(req))) return sendRedirect(res, '/studio', { 'Referrer-Policy': 'no-referrer' }, 303);
       if (!result.ok) return sendBootstrapFailure(res, result);
       const cookie = auth.buildSessionCookieHeader(result.session, isHttpsRequest(req, config));
       return sendRedirect(res, '/studio', { 'Set-Cookie': cookie, 'Referrer-Policy': 'no-referrer' }, 303);

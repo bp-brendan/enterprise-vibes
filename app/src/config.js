@@ -114,6 +114,8 @@ export function loadConfig(env = process.env) {
     // Google sign-in is accepted unless this is 'password'; the set-password email is off for 'google'.
     ownerSignin: oneOf(env.OWNER_SIGNIN, OWNER_SIGNIN_MODES, 'both'),
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
+    // When Terraform issued the launch token (RFC 3339). The link works for 7 days from then; missing or invalid = expired.
+    bootstrapTokenIssuedAt: (env.BOOTSTRAP_TOKEN_ISSUED_AT || '').trim(),
     // True once rotate_bootstrap_token has been set in Terraform: launch-link markers written before v2
     // (which carry no token hash) then no longer block the new token.
     bootstrapTokenRotated: parseBool(env.BOOTSTRAP_TOKEN_ROTATED, false),

@@ -260,7 +260,7 @@ variable "allowed_admin_ips" {
 
 variable "rotate_bootstrap_token" {
   type        = string
-  description = "Change this to any new value (for example today's date) to issue a new one-time studio_launch_url on the next deploy, even if the old link was used. Use it to recover when no owner email is set up, for example after upgrading a v1 deployment made with a service ID or trusted profile, or when the launch-link session expired before you claimed sign-in. Leave null to keep the current link."
+  description = "Change this to any new value (for example today's date) to issue a new one-time studio_launch_url on the next deploy, even if the old link was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Leave null to keep the current link."
   default     = null
 }
 
@@ -272,13 +272,13 @@ variable "owner_claim_window_open" {
 
 variable "rotate_admin_password" {
   type        = string
-  description = "Change this to any new value (for example today's date) to generate a new App ID owner password on the next deploy. Leave null to keep the current password."
+  description = "Change this to any new value (for example today's date) to replace the password on the owner's App ID user with a new random one that nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Afterwards sign in with Google, or set a new password from the emailed link. Leave null to keep the current password."
   default     = null
 }
 
 variable "owner_signin" {
   type        = string
-  description = "How you sign in to your studio. 'both' (default): Google (if you use Google for IBM Cloud) or your email and password. 'google': Google only is offered and no set-your-password email is sent; your email and password (admin_initial_password) still work as a fallback. 'password': email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages (new instances, or manage_existing_appid_settings = true); without google_client_id it uses IBM's shared development credentials, limited to 20 Google sign-ins a day."
+  description = "How you sign in to your studio. 'both' (default): Google (if you use Google for IBM Cloud) or your email and password. 'google': Google only is offered and no set-your-password email is sent; Forgot password? on the App ID sign-in page still works as a fallback. 'password': email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages (new instances, or manage_existing_appid_settings = true); without google_client_id it uses IBM's shared development credentials, limited to 20 Google sign-ins a day."
   default     = "both"
 
   validation {

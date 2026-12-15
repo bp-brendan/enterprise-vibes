@@ -18,6 +18,7 @@ mock_provider "ibm" {
 }
 mock_provider "random" {}
 mock_provider "restapi" {}
+mock_provider "time" {}
 mock_provider "http" {
   mock_data "http" {
     defaults = {
