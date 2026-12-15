@@ -114,7 +114,6 @@ export const PEOPLE_ONLY = new Set([
   'PUT /api/skills/:id/enabled',
   'DELETE /api/skills/:id',
   'POST /api/projects/import',
-  'POST /api/projects/:id/architecture/description-link',
   // Broadcast housekeeping that only makes sense for a person looking at the banner.
   'POST /api/broadcast/keep',
   'POST /api/broadcast/dismiss',

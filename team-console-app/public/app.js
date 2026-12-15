@@ -11,7 +11,8 @@ import { band as uiBand } from './components.js';
 import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
-import { initArchitectureUi, openArchitecture } from './architecture.js';
+import { architecturePreview, initArchitectureUi, openArchitecture } from './architecture.js';
+import { showsStatusPill } from './projectTile.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
@@ -584,7 +585,7 @@ function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
 // Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
 initAgentUi({ el, ui, agentClientFor, agentClientTag, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, openConnectAiDrawer });
 // Live architecture viewer (public/architecture.js): opened from a project tile's ⋯ menu, its details panel, Status pulse or #architecture=<id>.
-initArchitectureUi({ el, ui, api, showToast, openDrawer, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, createExternalLink, skeletonLines, drawerEl: () => drawerController().element, getProject: (id) => (state.projects || []).find((p) => p.id === id) });
+initArchitectureUi({ el, ui, api, showToast, openDrawer, isAdmin, createExternalLink, skeletonLines, diagramIcon: () => UI_ICONS.diagram, drawerEl: () => drawerController().element, getProject: (id) => (state.projects || []).find((p) => p.id === id) });
 
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
@@ -1965,11 +1966,11 @@ function renderStatusPulse() {
       continue;
     }
     if (b.actionType === 'outputs' && b.projectId) {
-      // The block opens the project; "Architecture" beside it opens the live diagram with its drift and incident badges.
+      // The block opens the project; the diagram icon beside it opens the live diagram with its drift and incident badges.
       const projName = (state.projects || []).find((p) => p.id === b.projectId)?.name || 'this project';
       stack.appendChild(el('div', { class: `tc-status-block ${toneClass} tc-status-split` }, [
         el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body]),
-        el('button', { type: 'button', class: 'tc-pill-cta tc-status-arch', text: 'Architecture', 'aria-label': `View architecture for ${projName}`, onClick: () => openArchitecture(b.projectId) })
+        diagramButton(b.projectId, projName, 'tc-status-arch')
       ]));
     } else {
       const link = createExternalLink(b.url || 'https://cloud.ibm.com/status', null, {
@@ -2695,6 +2696,22 @@ function togglePinOutput(projectId, outputKey) {
   });
 }
 
+/** The architecture diagram entry point: a compact 44px icon button (neutral `diagram` icon) with a tooltip. */
+function diagramButton(projectId, projectName, className = '') {
+  const btn = el('button', {
+    type: 'button',
+    class: `tc-diagram-btn ${className}`.trim(),
+    title: 'Architecture diagram',
+    'aria-label': `View architecture diagram for ${projectName || 'this project'}`,
+    onClick: (e) => {
+      e.stopPropagation();
+      openArchitecture(projectId);
+    }
+  });
+  btn.innerHTML = UI_ICONS.diagram;
+  return btn;
+}
+
 function makeMiniIconButton(svgHtml, title, active, onClick) {
   const btn = el('button', { type: 'button', class: `tc-mini-btn ${active ? 'is-pinned' : ''}`, title, 'aria-label': title, onClick });
   btn.innerHTML = svgHtml;
@@ -3032,11 +3049,20 @@ function renderProjects() {
       previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: emptyCopy('outputs').text }));
     } else {
       for (const out of previewOutputs) {
+        // One anatomy for every row: label line + one-line value. A link value makes the whole label-and-value block
+        // the link (a 44px target in every theme), so link rows are exactly as tall as plain ones.
+        const href = outputExternalUrl(out.value, out.key);
+        const kvChildren = [el('span', { class: 'tc-output-key', text: out.key }), el('span', { class: 'tc-output-value', text: out.value || '' })];
+        let kv;
+        if (href) {
+          kv = createExternalLink(href, null, { className: 'tc-output-kv tc-output-link', title: `${out.key}: ${out.value} (open)` });
+          kv.prepend(...kvChildren);
+          kv.setAttribute('draggable', 'false');
+        } else {
+          kv = el('div', { class: 'tc-output-kv', title: `${out.key}: ${out.value}` }, kvChildren);
+        }
         const row = el('div', { class: 'tc-output-preview-row' }, [
-          el('div', { class: 'tc-output-kv', title: `${out.key}: ${out.value}` }, [
-            el('span', { class: 'tc-output-key', text: out.key }),
-            renderOutputValue(out, 'tc-output-value')
-          ]),
+          kv,
           el('div', { class: 'tc-output-actions' }, [
             makeMiniIconButton(UI_ICONS.copy, `Copy ${out.key}`, false, (e) => copyText(out.value, `Copied ${out.key}`, e.currentTarget))
           ])
@@ -3045,7 +3071,8 @@ function renderProjects() {
       }
     }
 
-    const statusBtn = el('button', {
+    // Healthy projects show no pill (status only when it needs attention); screen readers still hear it.
+    const statusBtn = !showsStatusPill(proj, state.status?.blocks) ? el('span', { class: 'tc-sr-only tc-project-healthy', text: `${proj.statusLabel || 'Deployed'}, healthy` }) : el('button', {
       type: 'button',
       class: `tc-state-pill tc-state-pill-btn tone-${proj.statusTone || 'neutral'}`,
       text: proj.statusLabel || 'Draft',
@@ -3059,31 +3086,28 @@ function renderProjects() {
       }
     });
 
-    const moreMenu = proj.pending ? null : ui.overflowMenu({
-      label: `More actions for ${proj.name}`,
-      className: 'tc-project-more',
-      items: [
-        { text: 'View architecture', onSelect: () => openArchitecture(proj.id) },
-        { text: 'Outputs and details', onSelect: () => openProjectOutputsDrawer(proj.id) }
-      ]
-    });
+    // No overflow menu: the tile's actions are visible and quiet (outputs and details link, diagram icon button).
     const card = el('article', { class: 'tc-project-card' }, [
       el('div', { class: 'tc-project-head' }, [
         el('div', {}, [
-          el('h3', { class: 'tc-project-name' }, [proj.name, proj.sample ? el('span', { class: 'tc-sample-tag', title: 'Sample data, not a real project', text: 'Sample' }) : null]),
+          el('h3', { class: 'tc-project-name', title: proj.name }, [proj.name, proj.sample ? el('span', { class: 'tc-sample-tag', title: 'Sample data, not a real project', text: 'Sample' }) : null]),
           el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
           projectRepoLine(proj.id)
         ]),
-        el('div', { class: 'tc-project-head-end' }, [statusBtn, moreMenu])
+        el('div', { class: 'tc-project-head-end' }, [statusBtn])
       ]),
       previewBox,
-      el('button', {
-        type: 'button',
-        class: 'tc-view-outputs-link',
-        text: proj.pending ? 'Creating in IBM Cloud Projects…' : `${(proj.outputs || []).length} total outputs`,
-        disabled: proj.pending ? true : undefined,
-        onClick: () => openProjectOutputsDrawer(proj.id)
-      }),
+      el('div', { class: 'tc-project-actions' }, [
+        el('button', {
+          type: 'button',
+          class: 'tc-view-outputs-link',
+          text: proj.pending ? 'Creating in IBM Cloud Projects…' : 'Details',
+          'aria-label': proj.pending ? undefined : `Details for ${proj.name}: architecture, outputs and status`,
+          disabled: proj.pending ? true : undefined,
+          onClick: () => openProjectOutputsDrawer(proj.id)
+        }),
+        proj.pending ? null : diagramButton(proj.id, proj.name, 'tc-project-diagram')
+      ]),
       // The timer is the tile's footer bar (countdown left, Extend right), pinned to the bottom so it never reflows
       // the content above, and tiles in a row keep equal heights.
       selfDestructLine(proj)
@@ -3562,7 +3586,7 @@ function openProjectOutputsDrawer(projectId) {
   if (!proj) return;
   openDrawer(`outputs:${proj.id}`, proj.name, `${proj.region} · ${(proj.outputs || []).length} outputs · ${proj.statusLabel}`, 460, (body) => {
     const topBar = el('div', { class: 'tc-btn-group' }, [
-      el('button', { type: 'button', class: 'tc-btn-subtle', id: 'tc-btn-view-architecture', text: 'View architecture', onClick: () => openArchitecture(proj.id) }),
+      Object.assign(diagramButton(proj.id, proj.name), { id: 'tc-btn-view-architecture' }),
       createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle' }),
       el('button', {
         type: 'button',
@@ -3646,7 +3670,8 @@ function openProjectOutputsDrawer(projectId) {
 
     searchInput.addEventListener('input', () => drawOutputs(searchInput.value));
     drawOutputs();
-    body.append(...(statusBox ? [statusBox] : []), topBar, searchInput, listWrap);
+    // The live diagram comes first (a preview that opens the full viewer), then status, actions and outputs.
+    body.append(...(proj.pending ? [] : [architecturePreview(proj.id, proj.name)]), ...(statusBox ? [statusBox] : []), topBar, el('h3', { class: 'tc-label', text: `Outputs (${(proj.outputs || []).length})` }), searchInput, listWrap);
   });
 }
 
@@ -9027,7 +9052,7 @@ async function loadWorkspace() {
   renderAll();
   loadBroadcast();
   loadSeen();
-  // "Live architecture: <link>" in an IBM Cloud project description lands here: #architecture=<project id>.
+  // Each project's own diagram link inside Teamspace: #architecture=<project id>.
   const archLink = /^#architecture=([A-Za-z0-9._-]{1,100})$/.exec(window.location.hash || '');
   if (archLink && (state.projects || []).some((p) => p.id === archLink[1])) openArchitecture(archLink[1]);
   loadRepoInsights().then(() => {

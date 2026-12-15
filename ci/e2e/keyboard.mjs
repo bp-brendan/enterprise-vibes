@@ -114,8 +114,9 @@ async function keyboardFlows(browser, base) {
       await page.keyboard.press('Enter');
     }
   });
-  // Live architecture: tile ⋯ → View architecture by keyboard; arrows pan, + zooms, ] selects and inspects a resource.
-  await keyboardDrawer(page, 'architecture', '.tc-project-more .tc-overflow-btn', async () => {
+  // Live architecture: the tile's diagram icon button by keyboard; arrows pan, + zooms, Tab reaches the resources,
+  // arrow keys move between them, Enter selects (the details panel fills), Escape clears.
+  await keyboardDrawer(page, 'architecture', '.tc-project-diagram >> nth=0', async () => {
     const canvas = page.locator('#tc-drawer .tc-arch-canvas');
     await canvas.waitFor({ state: 'visible' });
     await canvas.focus();
@@ -126,20 +127,20 @@ async function keyboardFlows(browser, base) {
     const z0 = await page.locator('#tc-drawer .tc-arch-zoom').textContent();
     await page.keyboard.press('+');
     if ((await page.locator('#tc-drawer .tc-arch-zoom').textContent()) === z0) throw new Error('+ did not zoom in');
-    await page.keyboard.press(']');
+    await page.keyboard.press('Tab');
+    const onNode = await page.evaluate(() => document.activeElement?.getAttribute('role') === 'button' && Boolean(document.activeElement.getAttribute('data-node-id')));
+    if (!onNode) throw new Error('Tab from the canvas did not reach a resource');
+    await page.keyboard.press('Enter');
     await page.waitForTimeout(150);
-    if ((await page.locator('#tc-drawer .tc-arch-inspect-title').textContent()) === 'Inspect') throw new Error('] did not select a resource');
-    await arrowTabs(page);
-    if (!(await page.locator('#tc-drawer .tc-arch-list-btn').first().isVisible())) throw new Error('the List view did not show');
-  }, {
-    returnTo: '.tc-project-more',
-    open: async () => {
-      await page.locator('.tc-project-more .tc-overflow-btn').first().focus();
-      await page.keyboard.press('Enter');
-      await page.locator('.tc-project-more [role="menuitem"]').first().waitFor({ state: 'visible' });
-      await page.keyboard.press('Enter');
-    }
-  });
+    const title = await page.locator('#tc-drawer .tc-arch-inspect-title').textContent();
+    if (title === 'Details') throw new Error('Enter on a resource did not show its details');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(150);
+    if (!(await page.evaluate(() => Boolean(document.activeElement?.getAttribute('data-node-id'))))) throw new Error('arrow keys lost focus from the resources');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    if ((await page.locator('#tc-drawer .tc-arch-inspect-title').textContent()) !== 'Details') throw new Error('Escape did not clear the selection');
+  }, { returnTo: '.tc-project-diagram >> nth=0' });
   checkErrors(errors, 'keyboard flows');
   await context.close();
 }

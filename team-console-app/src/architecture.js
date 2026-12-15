@@ -8,8 +8,6 @@ import { httpError, logError } from './errors.js';
 
 export const DIAGRAM_SKILL = 'carbon-diagram-style';
 export const MAX_NODES = 150;
-export const DESCRIPTION_PREFIX = 'Live architecture:';
-export const MAX_DESCRIPTION = 1024;
 
 /**
  * IAM and policy plumbing: collapsed into one side group ("Access and policies") instead of drawn as nodes. Terraform
@@ -265,17 +263,6 @@ export function annotate(graph, { needsAttention = [], notices = [] } = {}) {
       incidents: graph.nodes.filter((n) => n.incident).length
     }
   };
-}
-
-/** A project description with one "Live architecture: <link>" line added or replaced; every other line kept. */
-export function withArchitectureLine(description, link) {
-  const line = `${DESCRIPTION_PREFIX} ${link}`;
-  const lines = String(description || '').split('\n');
-  const i = lines.findIndex((l) => l.trim().startsWith(DESCRIPTION_PREFIX));
-  if (i >= 0) lines[i] = line;
-  else if (String(description || '').trim()) lines.push(line);
-  else return line;
-  return lines.join('\n');
 }
 
 /* ---------- demo states (DEMO_MODE and sample projects): synthetic, no real values ---------- */

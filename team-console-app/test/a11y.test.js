@@ -165,8 +165,20 @@ test('sortable: the item is its own ghost slot, Escape or a release outside rest
   assert.match(css, /\.tc-sortable\.is-dragging \{ opacity: 0\.45; outline: 2px dashed/);
 });
 
-test('project tile: the self-destruct timer is a footer bar pinned to the bottom, Extend on the right', () => {
-  assert.match(appJs, /onClick: \(\) => openProjectOutputsDrawer\(proj\.id\)\n\s*\}\),\n[\s\S]{0,260}selfDestructLine\(proj\)\n\s*\]\);/);
+test('project tile: the self-destruct timer is a footer bar pinned to the bottom, Extend on the right', async () => {
+  assert.match(appJs, /class: 'tc-project-actions' \}, \[[\s\S]{0,700}diagramButton\(proj\.id, proj\.name, 'tc-project-diagram'\)\n\s*\]\),\n[\s\S]{0,300}selfDestructLine\(proj\)\n\s*\]\);/);
+  // No overflow (kebab) menu on project tiles: visible, quiet actions only, and a 44px diagram icon button.
+  const tiles = appJs.slice(appJs.indexOf('function renderProjects('), appJs.indexOf('function projectRepoLine('));
+  assert.doesNotMatch(tiles, /overflowMenu|tc-project-more/);
+  assert.match(appJs, /title: 'Architecture diagram',\n\s*'aria-label': `View architecture diagram for \$\{projectName \|\| 'this project'\}`/);
+  assert.match(css, /\.tc-diagram-btn \{[^}]*width: 44px; height: 44px;/);
+  // The tile's quiet Details link opens project details, where the live diagram preview comes first.
+  assert.match(tiles, /text: proj\.pending \? 'Creating in IBM Cloud Projects…' : 'Details'/);
+  const details = appJs.slice(appJs.indexOf('function openProjectOutputsDrawer('), appJs.indexOf('function createAssistantAvatar('));
+  assert.match(details, /body\.append\(\.\.\.\(proj\.pending \? \[\] : \[architecturePreview\(proj\.id, proj\.name\)\]\)/);
+  const arch = await fs.readFile(new URL('../public/architecture.js', import.meta.url), 'utf8');
+  assert.match(arch, /title: 'Diagram unavailable'/, 'the preview explains when the diagram can’t load');
+  assert.match(arch, /h\.skeletonLines\(\[90, 70, 80\]\)/, 'a skeleton while the preview loads');
   assert.match(css, /\.tc-project-card > \.tc-self-destruct \{\s*margin: auto -1\.2rem -1\.15rem;/);
   assert.match(css, /\.tc-project-card > \.tc-self-destruct \.tc-pill-cta \{ margin-left: auto; flex: none; \}/);
 });

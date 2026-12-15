@@ -29,5 +29,7 @@ export const UI_NEUTRAL = {
   pin: 'pin',
   pinFilled: 'pin-filled',
   check: 'checkmark',
-  pencil: 'edit'
+  pencil: 'edit',
+  // The architecture diagram entry point (Carbon network--3; each pack's own network/topology icon).
+  diagram: 'network--3'
 };

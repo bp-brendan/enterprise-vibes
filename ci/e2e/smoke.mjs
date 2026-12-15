@@ -73,7 +73,7 @@ function checkErrors(errors, label) {
 }
 
 /** Open a drawer, check it, click through its tabs, close it. */
-async function drawer(page, { app, vp, theme, errors, name, open, root, close, reveal }) {
+async function drawer(page, { app, vp, theme, errors, name, open, root, close, reveal, check }) {
   const label = `${app} ${vp.name} ${theme.name} ${name}`;
   const step = `${theme.name}-${name}`;
   let btn = page.locator(open).first();
@@ -85,6 +85,7 @@ async function drawer(page, { app, vp, theme, errors, name, open, root, close, r
   await page.waitForTimeout(300);
   await shot(page, app, vp, step);
   await axe(page, label, root, theme);
+  if (check) await check(label).catch((e) => fail(`${label}: ${e.message.split('\n')[0]}`));
   // Focus rings: visible and never covered (sticky header, drawer head), checked once per drawer.
   if (vp.name === '1440' && theme.name === 'light') for (const p of await focusProblems(page, root)) fail(`${label}: ${p}`);
   // The drawer's own (first) tab row; a tab may hold a second row of its own (Skills: Team | Starter).
@@ -103,6 +104,39 @@ async function drawer(page, { app, vp, theme, errors, name, open, root, close, r
   await close();
   await page.waitForTimeout(150);
   summary.push(`${label}: ${count} tab(s)`);
+}
+
+/**
+ * Project tiles in the same row line up: their heads, each pinned-output slot, the Details actions row and the
+ * outputs area share tops and bottoms within 1px (getBoundingClientRect), and no tile has an overflow (⋯) menu.
+ */
+async function tileAlignment(page) {
+  return page.evaluate(() => {
+    const out = [];
+    const cards = [...document.querySelectorAll('#tc-projects-grid .tc-project-card:not(.is-pending)')];
+    if (cards.some((c) => c.querySelector('.tc-overflow-menu, .tc-project-more'))) out.push('a tile still has an overflow menu');
+    const rows = new Map();
+    for (const c of cards) {
+      const top = Math.round(c.getBoundingClientRect().top);
+      if (!rows.has(top)) rows.set(top, []);
+      rows.get(top).push(c);
+    }
+    const parts = { head: '.tc-project-head', outputs: '.tc-outputs-preview', slot1: '.tc-output-preview-row:nth-child(1)', slot2: '.tc-output-preview-row:nth-child(2)', actions: '.tc-project-actions' };
+    for (const row of rows.values()) {
+      if (row.length < 2) continue;
+      for (const [name, sel] of Object.entries(parts)) {
+        const rects = row.map((c) => c.querySelector(sel)?.getBoundingClientRect()).filter(Boolean);
+        if (rects.length < 2) continue;
+        for (const edge of ['top', 'bottom']) {
+          const vals = rects.map((r) => r[edge]);
+          if (Math.max(...vals) - Math.min(...vals) > 1) out.push(`${name} ${edge}s differ across a row (${vals.map((v) => Math.round(v)).join(', ')})`);
+        }
+      }
+      const heights = row.map((c) => c.getBoundingClientRect().height);
+      if (Math.max(...heights) - Math.min(...heights) > 1) out.push(`tile heights differ across a row (${heights.map(Math.round).join(', ')})`);
+    }
+    return out;
+  });
 }
 
 /**
@@ -178,6 +212,15 @@ async function teamspace(browser) {
         await shot(page, 'teamspace', vp, `${theme.name}-home`);
         await axe(page, `${at} home`, undefined, theme);
         if (vp.name === '1440' && theme.name === 'light') for (const p of await focusProblems(page, 'body', 60)) fail(`${at} home: ${p}`);
+        // Tile alignment at 768, 1024 and 1440 (checked once, from the 1440 light pass), then back to this viewport.
+        if (theme.name === 'light' && vp.name === '1440') {
+          for (const w of [768, 1024, 1440]) {
+            await page.setViewportSize({ width: w, height: 900 });
+            await page.waitForTimeout(250);
+            for (const p of await tileAlignment(page)) fail(`teamspace ${w} project tiles: ${p}`);
+          }
+          await page.setViewportSize({ width: vp.width, height: vp.height });
+        }
         checkErrors(errors, `${at} home`);
         // No page-level horizontal overflow, and horizontal scrollers hide their scrollbar (fades carry the cue).
         const hs = await page.evaluate(() => {
@@ -204,10 +247,30 @@ async function teamspace(browser) {
         await drawer(page, { ...common, name: 'manage-apps', open: '#tc-btn-apps-picker' });
         await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity' });
         await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
-        await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link' });
-        // Live architecture viewer: from a project tile's ⋯ menu (Diagram and List tabs are checked like any drawer).
-        const revealArch = async () => { await page.locator('#tc-projects-grid .tc-project-more .tc-overflow-btn').first().click(); return page.locator('#tc-projects-grid [role="menuitem"]:has-text("View architecture")').first(); };
-        await drawer(page, { ...common, name: 'architecture', open: '#tc-projects-grid [role="menuitem"]:has-text("View architecture")', reveal: revealArch });
+        // Project details (the tile's quiet Details link): the live diagram preview sits at the top.
+        const previewCheck = async () => {
+          await page.locator('#tc-drawer .tc-arch-preview-btn, #tc-drawer .tc-arch-preview .tc-empty').first().waitFor({ state: 'visible', timeout: 5000 });
+          const first = await page.locator('#tc-drawer-body > *').first().getAttribute('class').catch(() => '');
+          if (first && !/tc-arch-preview/.test(first)) throw new Error(`the diagram preview is not first in project details (${first})`);
+        };
+        await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link', check: previewCheck });
+        // Live architecture viewer: from a project tile's diagram icon button (no overflow menu on tiles). Clicking a
+        // resource fills the details panel with its name and type; the selected state is screenshotted and axe-checked.
+        const archCheck = async (label) => {
+          const node = page.locator('#tc-drawer .tc-arch-world [data-node-id]').first();
+          await node.waitFor({ state: 'visible', timeout: 4000 });
+          const name = await node.getAttribute('aria-label');
+          await node.click();
+          await page.waitForTimeout(200);
+          const title = (await page.locator('#tc-drawer .tc-arch-inspect-title').textContent()) || '';
+          if (!title || title === 'Details' || !name?.startsWith(title)) throw new Error(`clicking a resource did not show it in the details panel (got "${title}")`);
+          if (!(await page.locator('#tc-drawer .tc-arch-inspect-type').textContent())) throw new Error('the details panel shows no type');
+          if (await page.locator('#tc-drawer .tc-arch-list, #tc-drawer [role="tablist"]').count()) throw new Error('the list view is still in the viewer');
+          await shot(page, 'teamspace', vp, `${theme.name}-architecture-selected`);
+          await axe(page, `${label} › selected`, '#tc-drawer', theme);
+          await page.keyboard.press('Escape');
+        };
+        await drawer(page, { ...common, name: 'architecture', open: '#tc-projects-grid .tc-project-diagram', check: archCheck });
         await drawer(page, { ...common, name: 'edit-shortcuts', open: '#tc-btn-edit-shortcuts' });
         if (theme.name === 'light') await panelStability(page, vp, close);
         await context.close();
