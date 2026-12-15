@@ -1,5 +1,5 @@
 // Team catalog import: when an Admin adds an IBM Cloud catalog or community registry deployable architecture, a
-// background job copies the chosen version (every flavor) into the team's private catalog through Catalog
+// background job copies the chosen variation (one flavor; older entries every flavor) into the team's private catalog through Catalog
 // Management's public API, so it's a real private offering, deployable and visible in the IBM Cloud console.
 //
 // - Job state lives on the team catalog entry itself (importState, targetVersion, updating), saved with the rest of
@@ -11,7 +11,7 @@
 // - A background check notes newer public versions ("Update available"); nothing changes until an Admin pulls one in.
 import { logError } from './errors.js';
 import { createMutex } from './mutex.js';
-import { compareVersions, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, upstreamOf } from './services/ibmCatalog.js';
+import { compareVersions, flavorMatches, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, upstreamOf } from './services/ibmCatalog.js';
 
 const SWEEP_MS = 30_000;
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
@@ -31,11 +31,11 @@ function importFailure(err) {
   return "IBM Cloud didn't accept the import. Your entry is safe; retry, or check the offering in Catalog Management.";
 }
 
-/** The newest version of each flavor at `version` (one Catalog Management version per flavor). */
-function versionsAt(offering, version) {
+/** The newest version of each flavor at `version` (one Catalog Management version per flavor), or of one flavor. */
+function versionsAt(offering, version, flavor = '') {
   const byFlavor = new Map();
   for (const v of offeringVersions(offering)) {
-    if (compareVersions(v.version, version) !== 0) continue;
+    if (compareVersions(v.version, version) !== 0 || !flavorMatches(v, flavor)) continue;
     byFlavor.set(String(v.flavor?.name || v.flavor?.label || ''), v);
   }
   return [...byFlavor.values()].slice(0, 10);
@@ -43,6 +43,9 @@ function versionsAt(offering, version) {
 
 const hasVersion = (offering, version, flavor) =>
   offeringVersions(offering).some((v) => compareVersions(v.version, version) === 0 && String(v.flavor?.name || '') === String(flavor || ''));
+
+/** The one flavor an entry is scoped to (entries added one variation at a time), or '' for every flavor. */
+const scopeOf = (entry) => entry?.variation?.name || '';
 
 /** Inputs added, removed or with a changed default between two versions' configurations. */
 export function inputsDiff(fromConfig = [], toConfig = []) {
@@ -134,11 +137,15 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       if (!up) throw Object.assign(new Error('not found'), { statusCode: 404 });
       const source = await cm.getOffering(up.catalogId, up.offeringId);
       if (!source) throw Object.assign(new Error('not found'), { statusCode: 404 });
-      const version = (updating ? entry.updating.version : entry.targetVersion) || latestVersionOf(source);
-      const picks = versionsAt(source, version);
+      const scope = scopeOf(entry);
+      const version = (updating ? entry.updating.version : entry.targetVersion) || latestVersionOf(source, scope);
+      // One variation: only that flavor is imported, as a version of the template's shared private offering.
+      const picks = scope ? versionsAt(source, version, scope) : versionsAt(source, version);
       if (!picks.length) throw Object.assign(new Error('version not found'), { statusCode: 404 });
 
+      const siblingId = (await entries()).find((d) => d !== entry && !sameId(d, entry.id) && String(d.name || '').toLowerCase() === String(entry.name || '').toLowerCase() && d.privateOfferingId)?.privateOfferingId;
       let target = entry.privateOfferingId ? await cm.getTeamOffering(entry.privateOfferingId) : null;
+      if (!target && siblingId) target = await cm.getTeamOffering(siblingId);
       if (!target) target = await cm.findTeamOffering(entry.name);
       for (const v of picks) {
         if (target && hasVersion(target, version, v.flavor?.name)) continue;
@@ -146,7 +153,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
         if (!target) target = created?.id ? created : null;
       }
       const fresh = (target?.id && (await cm.getTeamOffering(target.id))) || target;
-      const mine = versionsAt(fresh, version);
+      const mine = versionsAt(fresh, version, scope);
       const privateVersions = mine
         .filter((v) => typeof v.version_locator === 'string')
         .map((v) => ({ flavor: String(v.flavor?.name || ''), label: String(v.flavor?.label || v.flavor?.name || ''), locator: v.version_locator }));
@@ -196,6 +203,8 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       for (const kind of offering.kinds || []) {
         for (const v of kind.versions || []) {
           if (compareVersions(v.version, entry.version) !== 0) continue;
+          // A variation's team settings go only into its own flavor's version.
+          if (scopeOf(entry) && !flavorMatches(v, scopeOf(entry))) continue;
           for (const c of Array.isArray(v.configuration) ? v.configuration : []) {
             const key = c?.key;
             if (!key || c.type === 'password' || /secure/i.test(String(c.type || ''))) continue;
@@ -257,7 +266,8 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       if (d.importState !== 'ready' || !d.version || !d.upstream) continue;
       try {
         const source = await cm.getOffering(d.upstream.catalogId, d.upstream.offeringId);
-        const latest = latestVersionOf(source);
+        // "Update available" is per variation: only a newer version of this entry's flavor counts.
+        const latest = latestVersionOf(source, scopeOf(d));
         checked += 1;
         const newer = latest && compareVersions(latest, d.version) > 0 && latest !== d.updateDismissed;
         await patchEntry(d.id, (e) => {
@@ -282,8 +292,8 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       return { current: entry.version || '', latest: target, notes: [], description: '', inputs: { added: [], removed: [], changed: [] }, settingsKept: [], settingsDropped: [] };
     }
     const source = await cm.getOffering(entry.upstream.catalogId, entry.upstream.offeringId);
-    const flavor = entry.privateVersions?.[0]?.flavor || '';
-    const pick = (ver) => versionsAt(source, ver).find((v) => String(v.flavor?.name || '') === flavor) || versionsAt(source, ver)[0];
+    const flavor = scopeOf(entry) || entry.privateVersions?.[0]?.flavor || '';
+    const pick = (ver) => versionsAt(source, ver, flavor)[0] || (scopeOf(entry) ? null : versionsAt(source, ver)[0]);
     const from = pick(entry.version);
     const to = pick(target);
     const diff = inputsDiff(from?.configuration, to?.configuration);
