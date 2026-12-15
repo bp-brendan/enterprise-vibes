@@ -202,3 +202,41 @@ test('Markdown copy (inline code and code blocks) uses the shared copyButton: Co
   assert.match(fn, /copyButton\(/);
   assert.ok(!/copyToClipboard|is-copied/.test(fn), 'no separate inline copy implementation');
 });
+
+test('copyButton reverts with a fade and eased width (instant under reduced motion)', async () => {
+  const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
+  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.equal(ui.COPY_REVERT_MS, 160);
+  assert.match(comp, /timer = setTimeout\(revert, 1500\)/);
+  assert.match(comp, /if \(prefersReducedMotion\(\) \|\| !btn\.isConnected\) \{\s*settle\(\);\s*paint\(false\);/);
+  assert.match(comp, /btn\.style\.transition = `width \$\{COPY_REVERT_MS\}ms ease-out`/);
+  assert.match(css, /\.tc-copy-btn\.is-reverting > \* \{ opacity: 0; transform: scale\(0\.9\); \}/);
+  assert.match(css, /\.tc-copy-btn\.is-restored > \* \{ animation: tc-copy-back 160ms ease-out; \}/);
+
+  // Behaviour: copied → (1.5 s) → reverting (width locked) → icon back, classes cleared.
+  Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async () => {} } }, configurable: true });
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  const btn = ui.copyButton({ text: 'x' });
+  doc.body.appendChild(btn);
+  globalThis.setTimeout = (fn, ms) => { if (ms >= 100) { timers.push(fn); return 0; } return realSet(fn, ms); };
+  try {
+    btn.click();
+    await new Promise((r) => realSet(r, 0));
+    assert.ok(btn.classList.contains('is-copied'));
+    timers.shift()();
+    const reduced = !btn.classList.contains('is-reverting');
+    if (!reduced) {
+      timers.shift()();
+      assert.ok(!btn.classList.contains('is-copied'));
+      assert.ok(btn.classList.contains('is-restored'));
+      timers.shift()();
+    }
+    assert.ok(!btn.classList.contains('is-copied'));
+    assert.ok(!btn.classList.contains('is-reverting') && !btn.classList.contains('is-restored'));
+    assert.equal(btn.style.width, '');
+    assert.equal(btn.getAttribute('aria-label'), 'Copy');
+  } finally {
+    globalThis.setTimeout = realSet;
+  }
+});

@@ -3267,6 +3267,15 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   animation: tc-copy-pop 180ms ease-out;
 }
 .tc-mini-btn.is-copied { gap: 0; }
+/* Copied → copy icon: the check and label fade/scale out, then the icon fades/scales in (same 160ms ease-out); the
+   button's width eases between the two (copyButton sets it), so nothing jumps. Reduced motion: instant (JS skips it). */
+@keyframes tc-copy-back {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+.tc-copy-btn > * { transition: opacity 160ms ease-out, transform 160ms ease-out; }
+.tc-copy-btn.is-reverting > * { opacity: 0; transform: scale(0.9); }
+.tc-copy-btn.is-restored > * { animation: tc-copy-back 160ms ease-out; }
 
 /* Customize collapsible section accordions */
 .tc-settings-accordion {

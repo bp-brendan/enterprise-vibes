@@ -473,6 +473,12 @@ function svgIcon(paths) {
 const COPY_PATHS = ['M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2Z', 'M4,18H2V4A2,2,0,0,1,4,2H18V4H4Z'];
 const CHECK_PATHS = ['M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z'];
 
+export const COPY_REVERT_MS = 160;
+function prefersReducedMotion() {
+  if (typeof window === 'undefined') return true;
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) || document.documentElement.classList.contains('tc-reduce-motion');
+}
+
 /** Copy `text` to the clipboard; resolves true when it worked. Announces "Copied" (or the failure) to screen readers. */
 export async function copyToClipboard(text, { announceText = 'Copied' } = {}) {
   try {
@@ -499,14 +505,48 @@ export function copyButton({ text, label = '', ariaLabel = 'Copy', title = '', c
   };
   paint(false);
   let timer = null;
+  let fadeTimers = [];
+  const settle = () => {
+    fadeTimers.forEach(clearTimeout);
+    fadeTimers = [];
+    btn.classList.remove('is-reverting');
+    btn.style.width = '';
+    btn.style.transition = '';
+  };
+  // Back to the copy icon: the check and "Copied" fade/scale out, the width eases to the icon's, the icon fades in
+  // (COPY_REVERT_MS each; instant under reduced motion), so nothing snaps or jumps.
+  const revert = () => {
+    if (prefersReducedMotion() || !btn.isConnected) {
+      settle();
+      paint(false);
+      return;
+    }
+    const from = btn.offsetWidth;
+    btn.style.width = `${from}px`;
+    btn.classList.add('is-reverting');
+    fadeTimers.push(setTimeout(() => {
+      paint(false);
+      btn.style.width = '';
+      const to = btn.offsetWidth;
+      btn.style.width = `${from}px`;
+      void btn.offsetWidth;
+      btn.style.transition = `width ${COPY_REVERT_MS}ms ease-out`;
+      btn.style.width = `${to}px`;
+      btn.classList.remove('is-reverting');
+      btn.classList.add('is-restored');
+      fadeTimers.push(setTimeout(() => { settle(); btn.classList.remove('is-restored'); }, COPY_REVERT_MS + 20));
+    }, COPY_REVERT_MS));
+  };
   btn.addEventListener('click', async (e) => {
     e.stopPropagation();
     const value = typeof text === 'function' ? text() : text;
     if (!(await copyToClipboard(value))) return;
+    settle();
+    btn.classList.remove('is-restored');
     paint(true);
     onCopied?.();
     clearTimeout(timer);
-    timer = setTimeout(() => paint(false), 1500);
+    timer = setTimeout(revert, 1500);
   });
   return btn;
 }
