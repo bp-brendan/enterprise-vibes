@@ -4262,6 +4262,9 @@ function openNewProjectDrawer(initialTab = 'team') {
     // Decided once the list has loaded (null until then), so a later change by the person sticks.
     let recCategory = null;
     let teamFilter = null;
+    let teamChipsShown = false;
+    let pubChipsShown = false;
+    let commChipsShown = false;
     const previewOpen = new Set();
     // One click deploy tiles whose small Deploy confirm is open.
     const deployConfirm = new Set();
@@ -4278,6 +4281,13 @@ function openNewProjectDrawer(initialTab = 'team') {
     let importOpen = initialTab === 'import';
     let activeTab = (isAdmin() ? ['team', 'ibm', 'community'] : ['team']).includes(initialTab) ? initialTab : 'team';
     let selectedOffering = null;
+    // Admin views over one team catalog template: its team settings, or a newer upstream version to review.
+    let settingsOffering = null;
+    let reviewOffering = null;
+    let importPoll = null;
+    let syncStatusEl = null;
+    // Templates that finished importing while this drawer was open ("Ready ✓").
+    const justReady = new Set();
     let searchQuery = '';
 
     const tabs = ui.tabs({
@@ -4364,8 +4374,47 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
     }
 
+    /** True while a template is importing, updating or syncing its team settings (the tiles poll until it's done). */
+    const catalogBusy = (d) => d.importState === 'importing' || Boolean(d.updating && !d.updating.error) || d.sync?.state === 'pending';
+
+    /** Note templates that just finished importing, and say so (once) to screen readers. */
+    function noteFinishedImports(prev, next) {
+      const wasBusy = new Set((prev || []).filter((d) => d.importState === 'importing' || (d.updating && !d.updating.error)).map((d) => d.id));
+      for (const d of next || []) {
+        if (!wasBusy.has(d.id)) continue;
+        if (d.importState === 'ready' && !d.updating) {
+          justReady.add(d.id);
+          announce(`${d.label} is ready in the team catalog.`);
+        } else if (d.importState === 'failed' || d.updating?.error) announce(`${d.label} couldn't be imported.`);
+      }
+    }
+
+    /** Poll the team catalog every few seconds while something is importing; tiles update in place, forms are left alone. */
+    function scheduleImportPoll() {
+      clearTimeout(importPoll);
+      if (!(cat.privateOfferings || []).some(catalogBusy)) return;
+      importPoll = setTimeout(async () => {
+        if (state.activeDrawer !== 'new-project') return;
+        try {
+          const nextCat = await api('/api/catalog');
+          noteFinishedImports(cat.privateOfferings, nextCat.privateOfferings);
+          state.catalog = nextCat;
+          cat.privateOfferings = nextCat.privateOfferings || [];
+          if (settingsOffering) {
+            const fresh = cat.privateOfferings.find((d) => d.id === settingsOffering.id);
+            if (fresh && syncStatusEl) syncStatusEl.replaceChildren(...syncStatusParts(fresh));
+          }
+          if (!selectedOffering && !settingsOffering && !reviewOffering && !importOpen && activeTab === 'team') renderTab();
+          else scheduleImportPoll();
+        } catch {
+          scheduleImportPoll();
+        }
+      }, 3000);
+    }
+
     async function refreshCatalogData() {
       const nextCat = await api('/api/catalog');
+      noteFinishedImports(cat.privateOfferings, nextCat.privateOfferings);
       state.catalog = nextCat;
       cat.privateOfferings = nextCat.privateOfferings || [];
       cat.curatedOfferings = nextCat.curatedOfferings || [];
@@ -4435,17 +4484,214 @@ function openNewProjectDrawer(initialTab = 'team') {
       return box;
     }
 
+    /** The small sync indicator in team settings: saved in Teamspace, then synced into the private catalog. */
+    function syncStatusParts(item) {
+      const st = item.sync?.state;
+      if (st === 'synced') return [el('span', { class: 'tc-sync-dot is-ok', 'aria-hidden': 'true' }), 'Synced to IBM Cloud'];
+      if (st === 'pending') return [el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), item.importState === 'ready' ? 'Saved · syncing to IBM Cloud…' : 'Saved · syncs when the import finishes'];
+      if (st === 'failed') return [el('span', { class: 'tc-sync-dot is-warn', 'aria-hidden': 'true' }), 'Saved in Teamspace · IBM Cloud sync will retry'];
+      if (st === 'local') return [el('span', { class: 'tc-sync-dot', 'aria-hidden': 'true' }), 'Saved in Teamspace'];
+      return [];
+    }
+
+    /** "From IBM Cloud catalog: <offering> v<version>" (or Community registry). */
+    const sourceText = (info) => `From ${info.kind === 'community' ? 'Community registry' : 'IBM Cloud catalog'}: ${info.offering}${info.version ? ` v${info.version}` : ''}`;
+
+    /** Team settings for one template (Admins): input defaults, hide or lock inputs for members, note, One click, timer. */
+    function renderTeamSettings(item) {
+      const vars = (item.variables || []).filter((v) => v && v.key);
+      const rows = [];
+      const original = (v) => (v.teamDefault ? { ...v, default: v.catalogDefault, hasDefault: v.catalogDefault !== '' && v.catalogDefault !== undefined } : v);
+      const hiddenSet = new Set(item.team?.hidden || []);
+      const lockedSet = new Set(item.team?.locked || []);
+      const fields = vars.map((v) => {
+        const id = `tc-ts-${v.key}`;
+        const control = v.sensitive ? null : catalogInputControl({ ...v, readOnly: false, required: false });
+        if (control) control.id = id;
+        const hide = el('input', { type: 'checkbox', id: `${id}-hide`, checked: hiddenSet.has(v.key) || undefined });
+        const lock = el('input', { type: 'checkbox', id: `${id}-lock`, checked: lockedSet.has(v.key) || undefined });
+        rows.push({ v, control, hide, lock });
+        return el('div', { class: 'tc-ts-row' }, [
+          control ? el('label', { class: 'tc-label', for: id, text: v.label || v.key }) : el('span', { class: 'tc-label', text: `${v.label || v.key} (secret)` }),
+          control ? withRestoreDefault(control, catalogDefaultText(original(v)), v.label || v.key) : el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Secret values are never stored in Teamspace.' }),
+          el('div', { class: 'tc-ts-flags' }, [
+            el('label', { class: 'tc-check', for: hide.id }, [hide, 'Hide from members']),
+            el('label', { class: 'tc-check', for: lock.id }, [lock, 'Lock'])
+          ])
+        ]);
+      });
+      const note = el('textarea', { id: 'tc-ts-note', class: 'tc-input', rows: '3', maxlength: '500', placeholder: 'Shown to everyone on this template, like when to use it' });
+      note.value = item.team?.note || '';
+      const oneClick = el('select', { id: 'tc-ts-oneclick', class: 'tc-select' }, [
+        el('option', { value: 'auto', text: 'Automatic (when every required input has a value)' }),
+        el('option', { value: 'on', text: 'On' }),
+        el('option', { value: 'off', text: 'Off' })
+      ]);
+      oneClick.value = item.team?.oneClick === true ? 'on' : item.team?.oneClick === false ? 'off' : 'auto';
+      const timer = cat.selfDestruct ? el('input', { type: 'checkbox', id: 'tc-ts-timer', checked: item.ephemeral ? true : undefined }) : null;
+      syncStatusEl = el('p', { class: 'tc-sync-status', role: 'status', 'aria-live': 'polite' }, syncStatusParts(item));
+      const save = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Save team settings' });
+      const form = el('form', { class: 'tc-team-settings', 'data-dirty-section': 'the team settings' }, [
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back to team catalog', onClick: () => { settingsOffering = null; syncStatusEl = null; renderTab(); } }),
+        el('div', { class: 'tc-list-box' }, [
+          el('strong', { text: `Team settings: ${item.label}` }),
+          item.sourceInfo ? el('span', { class: 'tc-muted-sm', text: sourceText(item.sourceInfo) }) : null,
+          syncStatusEl
+        ]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Defaults apply to every project started from this template. Hidden inputs keep their value out of sight; locked ones can’t be changed by anyone launching it.' }),
+        fields.length ? el('fieldset', { class: 'tc-ts-inputs' }, [el('legend', { class: 'tc-label', text: 'Inputs' }), ...fields]) : el('p', { class: 'tc-muted-sm', text: 'This template has no inputs to set.' }),
+        el('div', {}, [el('label', { class: 'tc-label', for: note.id, text: 'Team note' }), note]),
+        el('div', {}, [el('label', { class: 'tc-label', for: oneClick.id, text: 'One click deploy' }), oneClick]),
+        timer ? el('label', { class: 'tc-check', for: timer.id }, [timer, 'Allow the self-destruct timer']) : null,
+        save
+      ]);
+      const typed = (v, raw) => {
+        const kind = catalogInputKind(v);
+        if (kind === 'boolean') return raw === 'true';
+        if (kind === 'number') return raw.trim() === '' ? null : Number(raw);
+        if (kind === 'json') { try { return JSON.parse(raw); } catch { return undefined; } }
+        return raw;
+      };
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const defaults = {};
+        for (const { v, control } of rows) {
+          if (!control) continue;
+          const raw = fieldValue(control);
+          if (normalizeInputValue(raw) === normalizeInputValue(catalogDefaultText(original(v)))) continue;
+          const value = typed(v, raw);
+          if (value !== undefined && value !== null) defaults[v.key] = value;
+        }
+        const team = {
+          defaults,
+          hidden: rows.filter((r) => r.hide.checked).map((r) => r.v.key),
+          locked: rows.filter((r) => r.lock.checked).map((r) => r.v.key),
+          note: note.value.trim(),
+          ...(oneClick.value === 'auto' ? {} : { oneClick: oneClick.value === 'on' })
+        };
+        const timerChanged = timer && timer.checked !== Boolean(item.ephemeral);
+        optimistic({
+          key: `team-da-settings:${item.id}`,
+          control: save,
+          apply: () => {
+            const before = item.team;
+            item.team = team;
+            item.teamNote = team.note;
+            item.sync = { ...(item.sync || {}), state: 'pending' };
+            syncStatusEl.replaceChildren(...syncStatusParts(item));
+            return () => { item.team = before; };
+          },
+          request: async () => {
+            const resp = await api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/settings`, { method: 'PUT', body: JSON.stringify({ team }) });
+            if (timerChanged) await api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: JSON.stringify({ ephemeral: timer.checked }) });
+            return resp;
+          },
+          reconcile: (resp) => {
+            const fresh = { ...item, ...resp.item, inTeamCatalog: true, ...(timerChanged ? { ephemeral: timer.checked, ephemeralReady: timer.checked } : {}) };
+            cat.privateOfferings = (cat.privateOfferings || []).map((d) => (d.id === item.id ? fresh : d));
+            settingsOffering = fresh;
+            syncStatusEl.replaceChildren(...syncStatusParts(fresh));
+            scheduleImportPoll();
+          },
+          saved: 'Team settings saved'
+        });
+      });
+      content.appendChild(form);
+    }
+
+    /** Review a newer upstream version (changelog, inputs diff) and pull it in, keeping the team settings, or stay pinned. */
+    function renderUpdateReview(item) {
+      const latest = item.updateAvailable?.version || '';
+      const body = el('div', { class: 'tc-update-review', 'aria-busy': 'true' }, [skeletonLines([80, 65, 90, 50])]);
+      const pull = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: `Pull in v${latest}`, disabled: true });
+      const stay = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: `Stay on v${item.version || 'current'}` });
+      const back = () => { reviewOffering = null; renderTab(); };
+      content.append(
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back to team catalog', onClick: back }),
+        el('div', { class: 'tc-list-box' }, [
+          el('strong', { text: `Update available: ${item.label}` }),
+          el('span', { class: 'tc-muted-sm', text: `v${item.version || '?'} → v${latest}. Nothing changes until you pull it in.` })
+        ]),
+        body,
+        ui.actionRow({ start: [pull, stay] })
+      );
+      const list = (title, items, fmt) => (items.length ? el('div', {}, [el('strong', { class: 'tc-label', text: title }), el('ul', { class: 'tc-update-list' }, items.map((x) => el('li', { text: fmt(x) })))]) : null);
+      api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/update`)
+        .then((r) => {
+          const show = (x) => (typeof x === 'object' ? JSON.stringify(x) : String(x === '' ? '—' : x));
+          body.removeAttribute('aria-busy');
+          body.replaceChildren(...[
+            list('What’s new', r.notes || [], (n) => `${n.kind === 'breaking' ? 'Breaking: ' : ''}${n.title}${n.description ? ` — ${n.description}` : ''}`),
+            r.description ? el('p', { class: 'tc-muted-sm', text: r.description }) : null,
+            list('New inputs', r.inputs?.added || [], (i) => `${i.label}${i.required ? ' (needs a value)' : ''}`),
+            list('Removed inputs', r.inputs?.removed || [], (i) => i.label),
+            list('Changed defaults', r.inputs?.changed || [], (i) => `${i.label}: ${show(i.from)} → ${show(i.to)}`),
+            !(r.notes || []).length && !r.description && !(r.inputs?.added || []).length && !(r.inputs?.removed || []).length && !(r.inputs?.changed || []).length
+              ? el('p', { class: 'tc-muted-sm', text: 'IBM Cloud lists no changes to notes or inputs for this version.' })
+              : null,
+            (r.settingsKept || []).length ? el('p', { class: 'tc-muted-sm', text: `Your team settings for ${r.settingsKept.length} ${r.settingsKept.length === 1 ? 'input are' : 'inputs are'} kept.` }) : null,
+            (r.settingsDropped || []).length ? ui.notice({ tone: 'warning', text: `These inputs are gone in v${latest}, so their team settings stop applying: ${r.settingsDropped.join(', ')}.` }) : null
+          ].filter(Boolean));
+          pull.disabled = false;
+        })
+        .catch((err) => {
+          body.removeAttribute('aria-busy');
+          body.replaceChildren(ui.notice({ tone: 'warning', text: `Couldn’t load the changes: ${err.message} You can still pull it in.` }));
+          pull.disabled = false;
+        });
+      pull.addEventListener('click', () => optimistic({
+        key: `team-da-update:${item.id}`,
+        control: pull,
+        apply: () => {
+          const before = { updating: item.updating, updateAvailable: item.updateAvailable };
+          item.updating = { version: latest };
+          delete item.updateAvailable;
+          reviewOffering = null;
+          renderTab();
+          return () => { Object.assign(item, before); renderTab(); };
+        },
+        request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/update`, { method: 'POST', body: JSON.stringify({ version: latest }) }),
+        reconcile: () => scheduleImportPoll(),
+        saved: `Updating ${item.label} to v${latest}`
+      }));
+      stay.addEventListener('click', () => optimistic({
+        key: `team-da-update:${item.id}`,
+        control: stay,
+        apply: () => {
+          const before = item.updateAvailable;
+          delete item.updateAvailable;
+          reviewOffering = null;
+          renderTab();
+          return () => { item.updateAvailable = before; renderTab(); };
+        },
+        request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/keep-version`, { method: 'POST', body: '{}' }),
+        saved: `${item.label} stays on v${item.version}`
+      }));
+    }
+
     refreshCatalogData().catch(() => {});
 
     function renderTab() {
       tabs.select(activeTab, { silent: true });
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
+      const adminView = Boolean(settingsOffering || reviewOffering);
       tabs.element.hidden = Boolean(selectedOffering) || importOpen || !isAdmin();
+      if (adminView) tabs.element.hidden = true;
       // Search only when the list is long enough to need it (6 or more).
-      searchIn.hidden = importOpen || Boolean(selectedOffering) || (activeTab === 'team' && (cat.privateOfferings || []).length < 6);
+      searchIn.hidden = importOpen || adminView || Boolean(selectedOffering) || (activeTab === 'team' && (cat.privateOfferings || []).length < 6);
       // The team catalog puts the filter in its toolbar row; every other view keeps it above the content.
       if (searchIn.parentElement !== content.parentElement) content.before(searchIn);
       content.textContent = '';
+
+      scheduleImportPoll();
+      if (settingsOffering) {
+        renderTeamSettings(settingsOffering);
+        return;
+      }
+      if (reviewOffering) {
+        renderUpdateReview(reviewOffering);
+        return;
+      }
 
       if (importOpen && !selectedOffering) {
         content.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back to team catalog', onClick: () => { importOpen = false; activeTab = 'team'; renderTab(); } }));
@@ -4465,6 +4711,7 @@ function openNewProjectDrawer(initialTab = 'team') {
             el('strong', { text: selectedOffering.label }),
             el('span', { class: 'tc-muted-sm', text: selectedOffering.description })
           ]),
+          selectedOffering.teamNote ? ui.notice({ title: 'Team note', text: selectedOffering.teamNote }) : null,
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );
@@ -4489,14 +4736,14 @@ function openNewProjectDrawer(initialTab = 'team') {
             el('label', { class: 'tc-label', for: id }, [
               label,
               catalogInputNeedsValue(v) ? el('span', { class: 'tc-tag tc-tag-red tc-cat-required', text: 'Required' }) : null,
-              locked ? el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your catalog' }) : null
+              locked ? el('span', { class: 'tc-tag tc-tag-gray', text: v.teamLocked ? 'Set by your team' : 'Set by your catalog' }) : null
             ]),
             withRestoreDefault(inp, v.sensitive ? undefined : catalogDefaultText(v), label),
             v.description ? el('p', { id: helpId, class: 'tc-muted-sm tc-cat-help', text: v.description }) : null
           ]);
         };
         const summaryRow = (v) => [
-          el('dt', {}, [v.label || v.key, v.readOnly ? el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your catalog' }) : null]),
+          el('dt', {}, [v.label || v.key, v.readOnly ? el('span', { class: 'tc-tag tc-tag-gray', text: v.teamLocked ? 'Set by your team' : 'Set by your catalog' }) : null]),
           el('dd', {}, [el('span', { text: catalogInputSummary(v) }), v.description ? el('span', { class: 'tc-muted-sm tc-cat-help', text: v.description }) : null])
         ];
         if (mustFill.length) {
@@ -4669,9 +4916,12 @@ function openNewProjectDrawer(initialTab = 'team') {
         const recNames = new Set();
         if (pubNotice) content.appendChild(ui.notice({ tone: 'warning', text: pubNotice }));
         // Free is the first tab and the default: $0 templates only, across recommended and all templates.
-        if (recCategory === null && (recommended.length || publicDAs.length)) {
-          recCategory = [...recommended, ...publicDAs].some((d) => d.oneClick) ? 'one-click' : 'all';
-        }
+        // Filters only when they'd help: 6 or more results that a filter actually splits; otherwise just the list.
+        const pubPool = q ? publicDAs : [...recommended, ...publicDAs];
+        const showPubChips = ui.filtersUseful(pubPool, { predicates: [(d) => Boolean(d.oneClick), (d) => Boolean(d.cost?.free)], total: q ? pubTotal : null });
+        if (!showPubChips) recCategory = 'all';
+        else if (recCategory === null || (recCategory === 'all' && !pubChipsShown)) recCategory = pubPool.some((d) => d.oneClick) ? 'one-click' : 'all';
+        pubChipsShown = showPubChips;
         const freeOnly = recCategory === 'free';
         const oneClickOnly = recCategory === 'one-click';
         const priceOk = (d) => (!freeOnly || Boolean(d.cost?.free)) && (!oneClickOnly || Boolean(d.oneClick));
@@ -4688,7 +4938,7 @@ function openNewProjectDrawer(initialTab = 'team') {
           }
         });
         if (recCategory !== null) recCategory = chips.value;
-        content.append(chips.element);
+        if (showPubChips) content.append(chips.element);
         if (!q && recommended.length) {
           for (const r of recommended) recNames.add(r.name);
           drawRec();
@@ -4709,7 +4959,10 @@ function openNewProjectDrawer(initialTab = 'team') {
       if (activeTab === 'community') {
         // The community registry is searched on the server; same filters, tiles and empty state as the IBM Cloud catalog.
         const q = searchQuery.trim();
-        if (commFilter === null && communityDAs.length) commFilter = communityDAs.some((d) => d.oneClick) ? 'one-click' : 'all';
+        const showCommChips = ui.filtersUseful(communityDAs, { predicates: [(d) => Boolean(d.oneClick), (d) => Boolean(d.cost?.free)], total: commTotal });
+        if (!showCommChips) commFilter = 'all';
+        else if (commFilter === null || (commFilter === 'all' && !commChipsShown)) commFilter = communityDAs.some((d) => d.oneClick) ? 'one-click' : 'all';
+        commChipsShown = showCommChips;
         const chips = createFilterChips({
           value: commFilter || 'all',
           label: 'Filter community templates: one click deploy or free',
@@ -4721,9 +4974,9 @@ function openNewProjectDrawer(initialTab = 'team') {
         });
         if (commFilter !== null) commFilter = chips.value;
         content.append(
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Deployable architectures from the IBM Cloud community registry. Add one to the team catalog to start projects from it.' }),
-          chips.element
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Deployable architectures from the IBM Cloud community registry. Add one to the team catalog to start projects from it.' })
         );
+        if (showCommChips) content.append(chips.element);
         const list = communityDAs.filter((d) => (commFilter !== 'free' || Boolean(d.cost?.free)) && (commFilter !== 'one-click' || Boolean(d.oneClick)));
         if (communityError && !communityDAs.length) {
           content.appendChild(ui.errorState({ compact: true, title: 'Can’t reach the community registry right now', text: communityError, retryText: 'Retry', onRetry: () => loadCommunity() }));
@@ -4742,8 +4995,12 @@ function openNewProjectDrawer(initialTab = 'team') {
 
       const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
-      if (teamFilter === null && rawList.length) teamFilter = rawList.some((d) => d.oneClick) ? 'one-click' : 'all';
-      if (rawList.length) {
+      // Filters only when they'd help (6 or more templates that One click deploy actually splits); else just the list.
+      const showTeamChips = ui.filtersUseful(rawList, { predicates: [(d) => Boolean(d.oneClick)] });
+      if (!showTeamChips) teamFilter = 'all';
+      else if (teamFilter === null || (teamFilter === 'all' && !teamChipsShown)) teamFilter = rawList.some((d) => d.oneClick) ? 'one-click' : 'all';
+      teamChipsShown = showTeamChips;
+      if (showTeamChips) {
         const teamChips = createFilterChips({
           value: teamFilter || 'all',
           label: 'Filter team catalog templates',
@@ -4859,8 +5116,34 @@ function openNewProjectDrawer(initialTab = 'team') {
       // Projects start only from the team catalog (the server refuses anything else).
       const launchable = activeTab === 'team' || item.inTeamCatalog;
       const admin = isAdmin();
+      const onTeamTab = activeTab === 'team';
+      // Import state (team catalog tab): Importing… until the private copy is ready; a failure keeps the entry with Retry.
+      const importing = onTeamTab && item.importState === 'importing';
+      const failed = onTeamTab && item.importState === 'failed';
+      const notReady = (importing || failed) && !(item.privateVersions || []).length;
+      const retryImport = (control) =>
+        optimistic({
+          key: `team-da-import:${item.id}`,
+          control,
+          apply: () => {
+            const before = { importState: item.importState, importError: item.importError, updating: item.updating };
+            if (item.updating?.error) item.updating = { version: item.updating.version };
+            else Object.assign(item, { importState: 'importing', importError: '' });
+            renderTab();
+            return () => { Object.assign(item, before); renderTab(); };
+          },
+          request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/import`, { method: 'POST', body: '{}' }),
+          reconcile: () => scheduleImportPoll(),
+          saved: ''
+        });
       let primary = null;
-      if (launchable && item.oneClick) {
+      if (onTeamTab && notReady) {
+        primary = importing
+          ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Importing…', disabled: true, 'aria-disabled': 'true' })
+          : admin
+            ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Retry import', disabled: isInFlight(`team-da-import:${item.id}`), onClick: (e) => retryImport(e.currentTarget) })
+            : el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Not ready yet', disabled: true, 'aria-disabled': 'true' });
+      } else if (launchable && item.oneClick) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: () => { if (deployConfirm.has(item.id)) deployConfirm.delete(item.id); else deployConfirm.add(item.id); renderTab(); } });
       } else if (launchable) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } });
@@ -4869,6 +5152,24 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
       const inTeam = activeTab !== 'team' && item.inTeamCatalog ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' }) : null;
       const hint = !primary && !inTeam ? el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add it to the team catalog.' }) : null;
+      // Status line under the tile's actions (fixed place, so nothing jumps as it changes).
+      let status = null;
+      const statusLine = (parts, cls = '') => el('p', { class: `tc-import-status${cls}`, role: 'status' }, parts);
+      if (importing) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), 'Importing into your team catalog…']);
+      else if (failed) status = statusLine([item.importError || 'The import didn’t finish.'], ' is-blocking');
+      else if (onTeamTab && item.updating?.error) status = statusLine([item.updating.error], ' is-blocking');
+      else if (onTeamTab && item.updating) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), `Updating to v${item.updating.version}… (v${item.version || '?'} still deploys)`]);
+      const extra = [];
+      if (onTeamTab && justReady.has(item.id) && item.importState === 'ready' && !item.updating) extra.push(el('span', { class: 'tc-tag tc-tag-quiet', text: 'Ready ✓' }));
+      if (onTeamTab && admin && item.updating?.error) extra.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Retry update', onClick: (e) => retryImport(e.currentTarget) }));
+      if (onTeamTab && admin && item.importState === 'shell') {
+        extra.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Finish import', title: 'Copy this template into your team catalog in IBM Cloud, so deploys use your private copy', disabled: isInFlight(`team-da-import:${item.id}`), onClick: (e) => retryImport(e.currentTarget) }));
+      }
+      if (onTeamTab && item.updateAvailable && !item.updating) {
+        extra.push(admin
+          ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: `Update available: v${item.updateAvailable.version}`, onClick: () => { reviewOffering = item; renderTab(); } })
+          : el('span', { class: 'tc-tag tc-tag-quiet', text: `v${item.updateAvailable.version} available` }));
+      }
 
       const removeFromTeam = () =>
         optimistic({
@@ -4914,7 +5215,8 @@ function openNewProjectDrawer(initialTab = 'team') {
           apply: () => {
             const before = { team: cat.privateOfferings, pub: publicDAs, rec: recommended, comm: communityDAs };
             const mark = (d) => (d.id === item.id ? { ...d, inTeamCatalog: true } : d);
-            cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true }];
+            // The tile shows up at once as "Importing…"; the private copy is made in the background.
+            cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true, importState: 'importing', addedBy: state.me?.user?.email || '' }];
             publicDAs = publicDAs.map(mark);
             recommended = recommended.map(mark);
             communityDAs = communityDAs.map(mark);
@@ -4932,15 +5234,17 @@ function openNewProjectDrawer(initialTab = 'team') {
           },
           request: () => api('/api/catalog/team-das', { method: 'POST', body: JSON.stringify(payload) }),
           reconcile: () => refreshCatalogData().catch(() => {}),
-          saved: `Added ${item.label} to team catalog`
+          saved: `Added ${item.label} to team catalog · importing`
         });
       };
 
       const browsing = activeTab === 'ibm' || activeTab === 'community';
+      const source = onTeamTab && item.sourceInfo?.url ? { text: `${sourceText(item.sourceInfo)} ↗`, href: item.sourceInfo.url } : null;
       const menu = ui.overflowMenu({
         label: `More actions for ${item.label}`,
         items: [
-          item.consoleUrl ? { text: 'Open in IBM Cloud catalog ↗', href: item.consoleUrl } : null,
+          source || (item.consoleUrl ? { text: 'Open in IBM Cloud catalog ↗', href: item.consoleUrl } : null),
+          admin && onTeamTab && 'addedBy' in item && !repoReadOnly() ? { text: 'Team settings', onSelect: () => { settingsOffering = item; renderTab(); } } : null,
           browsing ? { text: previewOpen.has(item.id) ? 'Hide diagram' : 'Preview diagram', onSelect: () => { if (previewOpen.has(item.id)) previewOpen.delete(item.id); else previewOpen.add(item.id); renderTab(); } } : null,
           admin && activeTab === 'team' && cat.selfDestruct && 'addedBy' in item && !repoReadOnly()
             ? { text: 'Allow self-destruct timer', checked: Boolean(item.ephemeral), disabled: isInFlight(`team-da-sd:${item.id}`), onSelect: () => toggleTimer(!item.ephemeral) }
@@ -4950,12 +5254,14 @@ function openNewProjectDrawer(initialTab = 'team') {
       });
 
       const showPreview = browsing && previewOpen.has(item.id);
-      return el('div', { class: 'tc-list-box tc-da-card' }, [
+      return el('div', { class: `tc-list-box tc-da-card${importing || (onTeamTab && item.updating && !item.updating.error) ? ' is-importing' : ''}`, 'aria-busy': importing ? 'true' : undefined }, [
         el('div', { class: 'tc-da-head' }, [el('strong', { class: 'tc-da-title', text: item.label }), menu]),
         item.description ? el('p', { class: 'tc-da-desc', title: item.description, text: item.description }) : null,
+        onTeamTab && item.teamNote ? el('p', { class: 'tc-da-note', text: item.teamNote }) : null,
         daTags(item),
         showPreview ? previewBox(item, null) : null,
-        el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint].filter(Boolean)),
+        el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint, ...extra].filter(Boolean)),
+        status,
         deployConfirm.has(item.id) ? deployConfirmBox(item) : null
       ]);
     }

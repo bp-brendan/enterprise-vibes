@@ -47,9 +47,11 @@ export async function startServer(envOverrides = {}, overrides = {}) {
     ...envOverrides
   };
   const cfg = loadConfig(env);
-  const { server, auth, store, config, repoSync, mcp, fleetPolicyReady, deployKeyReady } = createTeamConsoleServer(cfg, {
+  const { server, auth, store, config, repoSync, mcp, catalogImporter, fleetPolicyReady, deployKeyReady } = createTeamConsoleServer(cfg, {
     env: envOverrides,
     catalogService: createCatalogService(cfg, { fetchImpl: offlineFetch }),
+    // Team catalog import jobs stay off unless a test turns them on (they write to the store in the background).
+    skipCatalogImporter: true,
     ...overrides
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -61,6 +63,7 @@ export async function startServer(envOverrides = {}, overrides = {}) {
     store,
     repoSync,
     mcp,
+    catalogImporter,
     baseUrl: `http://127.0.0.1:${port}`,
     cookieFor(email, role = 'user') {
       return auth
@@ -74,6 +77,8 @@ export async function startServer(envOverrides = {}, overrides = {}) {
       await deployKeyReady?.catch(() => {});
       repoSync?.cancelBackgroundSync?.();
       await repoSync?.whenIdle?.().catch(() => {});
+      catalogImporter?.stop();
+      await catalogImporter?.idle().catch(() => {});
       await new Promise((resolve) => server.close(resolve));
       await fs.rm(dir, { recursive: true, force: true });
     }

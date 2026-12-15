@@ -565,7 +565,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return proj;
   }
 
-  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, flavorName, inputs = {} }) {
+  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, versionLocator = '', flavorName, inputs = {} }) {
     const cleanName = String(name || '').trim().slice(0, 64);
     if (!cleanName || !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,62}$/.test(cleanName)) {
       throw httpError(400, 'Project name must be 2–64 alphanumeric, space, underscore, or hyphen characters.');
@@ -613,7 +613,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       await apiPost(`/v1/projects/${encodeURIComponent(created.id)}/configs`, {
         definition: {
           name: `${cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-config`,
-          locator_id: `${catalogId}.${offeringId}`,
+          // A private catalog version's locator (`<catalog>.<version>`) when the team catalog has one.
+          locator_id: /^[\w-]+\.[\w.-]+$/.test(versionLocator) ? versionLocator : `${catalogId}.${offeringId}`,
           inputs: {
             region: targetRegion,
             ...(inputs && typeof inputs === 'object' ? inputs : {})

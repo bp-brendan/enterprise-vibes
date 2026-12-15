@@ -1,0 +1,455 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { loadConfig } from '../src/config.js';
+import { createCatalogImporter, inputsDiff } from '../src/catalogImport.js';
+import { catalogJsonFromState } from '../src/repo/export.js';
+import { CATALOG_SCHEMA, validate } from '../src/repo/schemas.js';
+import { compareVersions, createCatalogService, inputsToSend, PUBLIC_CATALOG_ID, teamDefaultsToSend, withTeamSettings } from '../src/services/ibmCatalog.js';
+import { createStore } from '../src/store.js';
+import { fakeGithub, fakeIamService, loadRepoFixture, PROD_ENV, repoEnv, startServer } from './helpers.js';
+
+const TEAM = 'team-cat-1';
+const CM = 'https://cm.globalcatalog.cloud.ibm.com/api/v1-beta';
+const fakeIam = { isConfigured: () => true, getAccessToken: async () => 'tok' };
+
+const config = (v, flavor, extra = {}) => ({
+  version: v,
+  flavor: { name: flavor, label: flavor === 'quickstart' ? 'QuickStart' : 'Fully configurable' },
+  tgz_url: `https://github.com/acme/vpc-da/archive/refs/tags/v${v}.tar.gz`,
+  working_directory: `solutions/${flavor}`,
+  version_locator: `${PUBLIC_CATALOG_ID}.pub-${v}-${flavor}`,
+  configuration: [
+    { key: 'prefix', type: 'string', default_value: 'dev', required: true },
+    { key: 'region', type: 'string', default_value: 'us-south' },
+    { key: 'ibmcloud_api_key', type: 'password', required: true },
+    ...(extra.more || [])
+  ],
+  ...(extra.version || {})
+});
+
+/** A fake Catalog Management: one public offering and the team's private catalog (import, get, list, update). */
+function fakeCatalogManagement() {
+  const upstream = { id: 'off-1', name: 'vpc-da', label: 'VPC DA', catalog_id: PUBLIC_CATALOG_ID, kinds: [{ versions: [config('1.0.0', 'quickstart'), config('1.0.0', 'full')] }] };
+  const team = new Map();
+  const calls = [];
+  let failImports = 0;
+  let failPut = false;
+  let n = 0;
+  const addVersion = (off, url, body) => {
+    const v = url.searchParams.get('targetVersion');
+    if (!off.kinds?.length) off.kinds = [{ versions: [] }];
+    off.kinds[0].versions.push({
+      version: v,
+      flavor: body.flavor,
+      version_locator: `${TEAM}.ver-${++n}`,
+      configuration: structuredClone(upstream.kinds[0].versions.find((x) => x.version === v)?.configuration || [])
+    });
+  };
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const fetchImpl = async (raw, init = {}) => {
+    const url = new URL(raw);
+    const method = init.method || 'GET';
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ method, path: url.pathname, url, body, auth: init.headers?.Authorization });
+    const p = url.pathname.replace('/api/v1-beta', '');
+    if (method === 'GET' && p === `/catalogs/${PUBLIC_CATALOG_ID}/offerings/off-1`) return json(upstream);
+    if (method === 'GET' && p === `/catalogs/${TEAM}/offerings`) return json({ resources: [...team.values()].map((o) => ({ id: o.id, name: o.name })) });
+    let m = p.match(new RegExp(`^/catalogs/${TEAM}/offerings/([^/]+)$`));
+    if (m && method === 'GET') return team.has(m[1]) ? json(structuredClone(team.get(m[1]))) : json({}, 404);
+    if (m && method === 'PUT') {
+      if (failPut) return json({ message: 'nope' }, 500);
+      team.set(m[1], { ...body, _rev: `${Number(body._rev || 0) + 1}` });
+      return json(team.get(m[1]));
+    }
+    if (m && method === 'DELETE') {
+      team.delete(m[1]);
+      return json({});
+    }
+    if (method === 'POST' && p === `/catalogs/${TEAM}/import/offerings`) {
+      if (failImports > 0) {
+        failImports -= 1;
+        return json({ message: 'down' }, 503);
+      }
+      const off = { id: `priv-${team.size + 1}`, name: body.name, label: body.label, _rev: '1', kinds: [{ versions: [] }] };
+      addVersion(off, url, body);
+      team.set(off.id, off);
+      return json(off, 201);
+    }
+    m = p.match(new RegExp(`^/catalogs/${TEAM}/offerings/([^/]+)/version$`));
+    if (m && method === 'POST') {
+      addVersion(team.get(m[1]), url, body);
+      return json(team.get(m[1]), 201);
+    }
+    return json({ message: `unexpected ${method} ${p}` }, 404);
+  };
+  return {
+    fetchImpl,
+    calls,
+    upstream,
+    team,
+    imports: () => calls.filter((c) => c.method === 'POST'),
+    failNextImports: (k) => { failImports = k; },
+    failPut: (on) => { failPut = on; }
+  };
+}
+
+async function setup({ demo = false } = {}) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-import-'));
+  const cfg = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: demo ? 'true' : 'false', TEAM_CATALOG_ID: TEAM, SESSION_SECRET: 'x'.repeat(40) });
+  const cm = fakeCatalogManagement();
+  const store = createStore(cfg);
+  await store.ensureInitialized();
+  const catalogService = createCatalogService(cfg, { iamClient: fakeIam, fetchImpl: cm.fetchImpl });
+  const importer = createCatalogImporter({ config: cfg, store, catalogService, sleep: async () => {} });
+  const run = async () => {
+    importer.start();
+    await importer.idle();
+    importer.stop();
+  };
+  const add = async (extra = {}) => {
+    const c = await store.getConfig();
+    const r = await catalogService.addDaToTeamCatalog({ da: { id: 'ibm-off-1', name: 'vpc-da', label: 'VPC DA', catalogId: PUBLIC_CATALOG_ID, consoleUrl: 'https://cloud.ibm.com/catalog/architecture/vpc-da-off-1', ...extra }, consoleConfig: c, actorEmail: 'admin@corp.example' });
+    await store.updateConfig({ teamCatalogDAs: [...(c.teamCatalogDAs || []), r.item] });
+    return r.item;
+  };
+  const entry = async () => (await store.getConfig()).teamCatalogDAs[0];
+  return { cfg, cm, store, catalogService, importer, run, add, entry, cleanup: () => fs.rm(dir, { recursive: true, force: true }) };
+}
+
+test('adding an architecture imports every flavor of its latest version into the team catalog in the background', async () => {
+  const t = await setup();
+  try {
+    const item = await t.add();
+    assert.equal(item.importState, 'importing', 'the entry appears at once, importing');
+    assert.equal(item.privateOfferingId, '', 'no empty shell is created any more');
+    assert.deepEqual(item.upstream, { catalogId: PUBLIC_CATALOG_ID, offeringId: 'off-1', source: 'ibm', label: 'VPC DA', url: 'https://cloud.ibm.com/catalog/architecture/vpc-da-off-1' });
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.importState, 'ready');
+    assert.equal(e.version, '1.0.0');
+    assert.equal(e.privateOfferingId, 'priv-1');
+    assert.deepEqual(e.privateVersions.map((v) => [v.flavor, v.locator]), [['quickstart', `${TEAM}.ver-1`], ['full', `${TEAM}.ver-2`]]);
+    const [first, second] = t.cm.imports();
+    assert.equal(first.path, `/api/v1-beta/catalogs/${TEAM}/import/offerings`);
+    assert.equal(first.url.searchParams.get('zipurl'), 'https://github.com/acme/vpc-da/archive/refs/tags/v1.0.0.tar.gz', 'the same source package as the public version');
+    assert.equal(first.url.searchParams.get('targetVersion'), '1.0.0');
+    assert.equal(first.url.searchParams.get('includeConfig'), 'true');
+    assert.deepEqual(first.body.flavor, { name: 'quickstart', label: 'QuickStart' });
+    assert.equal(first.body.working_directory, 'solutions/quickstart');
+    assert.equal(first.body.product_kind, 'solution');
+    assert.equal(second.path, `/api/v1-beta/catalogs/${TEAM}/offerings/priv-1/version`);
+    assert.equal(second.body.flavor.name, 'full');
+    assert.equal(first.auth, 'Bearer tok');
+    assert.deepEqual(e.variables.map((v) => v.key), ['prefix', 'region', 'ibmcloud_api_key'], 'inputs come from the imported configuration');
+
+    const catalog = await t.catalogService.getTeamCatalog(await t.store.getConfig());
+    const shown = catalog.privateOfferings.find((o) => o.id === 'ibm-off-1');
+    assert.deepEqual(shown.sourceInfo, { kind: 'ibm', offering: 'VPC DA', version: '1.0.0', url: 'https://cloud.ibm.com/catalog/architecture/vpc-da-off-1' });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('a failed import keeps the entry with a clear message; Retry finishes it without importing twice', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    t.cm.failNextImports(1);
+    await t.run();
+    let e = await t.entry();
+    assert.equal(e.importState, 'failed');
+    assert.match(e.importError, /didn't answer in time/);
+    assert.equal(e.label, 'VPC DA', 'nothing is lost');
+    await t.importer.retry(e.id);
+    await t.run();
+    e = await t.entry();
+    assert.equal(e.importState, 'ready');
+    assert.equal(e.importError, undefined);
+    assert.equal(t.cm.team.size, 1);
+    assert.equal(t.cm.team.get('priv-1').kinds[0].versions.length, 2);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('an import interrupted by a restart resumes and only imports what is missing', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    // The first flavor made it in before the restart (the offering exists, found by name).
+    t.cm.team.set('priv-9', { id: 'priv-9', name: 'vpc-da', _rev: '1', kinds: [{ versions: [{ version: '1.0.0', flavor: { name: 'quickstart' }, version_locator: `${TEAM}.ver-q` }] }] });
+    const restarted = createCatalogImporter({ config: t.cfg, store: t.store, catalogService: t.catalogService, sleep: async () => {} });
+    restarted.start();
+    await restarted.idle();
+    restarted.stop();
+    const e = await t.entry();
+    assert.equal(e.importState, 'ready');
+    assert.equal(e.privateOfferingId, 'priv-9');
+    assert.deepEqual(t.cm.imports().map((c) => [c.path.endsWith('/version'), c.body.flavor.name]), [[true, 'full']]);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('team settings sync into the private version configuration, and taking them off restores IBM Cloud values', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    await t.run();
+    const save = async (team) => {
+      const c = await t.store.getConfig();
+      await t.store.updateConfig({ teamCatalogDAs: c.teamCatalogDAs.map((d) => ({ ...d, team })) });
+      await t.importer.settingsChanged('ibm-off-1');
+      await t.run();
+    };
+    await save({ defaults: { prefix: 'acme' }, hidden: ['region'], locked: ['prefix'], note: 'Use for sandboxes' });
+    let e = await t.entry();
+    assert.equal(e.sync.state, 'synced');
+    const puts = t.cm.calls.filter((c) => c.method === 'PUT');
+    assert.equal(puts.length, 1);
+    assert.equal(puts[0].path, `/api/v1-beta/catalogs/${TEAM}/offerings/priv-1`);
+    const cfgOf = (off) => Object.fromEntries(off.kinds[0].versions[0].configuration.map((c) => [c.key, c]));
+    assert.equal(cfgOf(puts[0].body).prefix.default_value, 'acme');
+    assert.equal(cfgOf(puts[0].body).region.hidden, true);
+    assert.equal(puts[0].body._rev, '1', 'the whole offering goes back with its revision');
+
+    // Members see the team's view; locked inputs can't be changed and the team default is sent with deploys.
+    const item = withTeamSettings(e);
+    const prefix = item.variables.find((v) => v.key === 'prefix');
+    assert.equal(prefix.default, 'acme');
+    assert.equal(prefix.catalogDefault, 'dev');
+    assert.equal(prefix.readOnly, true);
+    assert.equal(item.variables.find((v) => v.key === 'region').hidden, true);
+    assert.equal(item.teamNote, 'Use for sandboxes');
+    assert.throws(() => inputsToSend(item.variables, { prefix: 'other' }), /can't be changed/);
+    assert.deepEqual(teamDefaultsToSend(item), { prefix: 'acme' });
+
+    await save({ defaults: {}, hidden: [], locked: [] });
+    e = await t.entry();
+    const off = t.cm.team.get('priv-1');
+    assert.equal(cfgOf(off).prefix.default_value, 'dev', 'the original default is back');
+    assert.equal(cfgOf(off).region.hidden, false);
+    assert.equal(e.sync.state, 'synced');
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('a settings sync IBM Cloud refuses is kept in Teamspace and marked to retry', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    await t.run();
+    t.cm.failPut(true);
+    const c = await t.store.getConfig();
+    await t.store.updateConfig({ teamCatalogDAs: c.teamCatalogDAs.map((d) => ({ ...d, team: { defaults: { region: 'eu-de' }, hidden: [], locked: [] } })) });
+    await t.importer.settingsChanged('ibm-off-1');
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.sync.state, 'failed');
+    assert.match(e.sync.error, /Saved in Teamspace/);
+    assert.deepEqual(e.team.defaults, { region: 'eu-de' });
+    assert.deepEqual(teamDefaultsToSend(withTeamSettings(e)), { region: 'eu-de' }, 'deploys still get the team default');
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('a newer public version shows as an update; nothing changes until an Admin pulls it in, keeping the settings', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    await t.run();
+    let e = await t.entry();
+    const c = await t.store.getConfig();
+    await t.store.updateConfig({ teamCatalogDAs: c.teamCatalogDAs.map((d) => ({ ...d, team: { defaults: { prefix: 'acme' }, hidden: [], locked: [] }, sync: { state: 'synced' } })) });
+    t.cm.upstream.kinds[0].versions.push(
+      config('1.1.0', 'quickstart', { more: [{ key: 'zones', type: 'number', default_value: 3, required: true }], version: { change_notices: { new: [{ title: 'Zones input', description: 'Pick how many zones.' }] } } }),
+      config('1.1.0', 'full')
+    );
+    await t.importer.checkUpdates({ force: true });
+    e = await t.entry();
+    assert.equal(e.updateAvailable.version, '1.1.0');
+    assert.equal(e.version, '1.0.0', 'the team stays on its version');
+
+    const review = await t.importer.reviewUpdate(e.id);
+    assert.deepEqual(review.notes, [{ kind: 'new', title: 'Zones input', description: 'Pick how many zones.' }]);
+    assert.deepEqual(review.inputs.added, [{ key: 'zones', label: 'zones', required: false }]);
+    assert.deepEqual(review.settingsKept, ['prefix']);
+
+    // Stay pinned: the notice goes until something newer than 1.1.0 appears.
+    await t.importer.keepVersion(e.id);
+    await t.importer.checkUpdates({ force: true });
+    e = await t.entry();
+    assert.equal(e.updateAvailable, undefined);
+    assert.equal(e.updateDismissed, '1.1.0');
+
+    await t.importer.startUpdate(e.id, '1.1.0');
+    await t.run();
+    e = await t.entry();
+    assert.equal(e.version, '1.1.0');
+    assert.equal(e.updating, undefined);
+    assert.deepEqual(e.team.defaults, { prefix: 'acme' }, 'team settings are kept');
+    assert.equal(e.sync.state, 'synced', 'and synced onto the new version');
+    assert.equal(e.privateVersions.length, 2);
+    const v11 = t.cm.team.get('priv-1').kinds[0].versions.filter((v) => v.version === '1.1.0');
+    assert.equal(v11.find((v) => v.flavor.name === 'quickstart').configuration.find((x) => x.key === 'prefix').default_value, 'acme');
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('a failed update leaves the current version deployable with the reason', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    await t.run();
+    await t.importer.startUpdate('ibm-off-1', '9.9.9');
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.importState, 'ready');
+    assert.equal(e.version, '1.0.0');
+    assert.match(e.updating.error, /isn't in the IBM Cloud catalog/);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('demo mode imports without IBM Cloud calls', async () => {
+  const t = await setup({ demo: true });
+  try {
+    await t.add();
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.importState, 'ready');
+    assert.equal(t.cm.calls.length, 0);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('helpers: version order, inputs diff, repo export and schema', () => {
+  assert.ok(compareVersions('1.10.0', '1.9.9') > 0);
+  assert.ok(compareVersions('v2.0.0', '2.0.0-rc.1') > 0);
+  assert.equal(compareVersions('v1.2.3', '1.2.3'), 0);
+  const diff = inputsDiff([{ key: 'a', default_value: 1 }, { key: 'b' }], [{ key: 'a', default_value: 2 }, { key: 'c', required: true }]);
+  assert.deepEqual(diff.removed.map((x) => x.key), ['b']);
+  assert.deepEqual(diff.added, [{ key: 'c', label: 'c', required: true }]);
+  assert.deepEqual(diff.changed, [{ key: 'a', label: 'a', from: 1, to: 2 }]);
+  const json = catalogJsonFromState({}, [{ id: 'ibm-off-1', name: 'vpc-da', label: 'VPC DA', version: '1.0.0', upstream: { catalogId: PUBLIC_CATALOG_ID, offeringId: 'off-1' }, team: { defaults: { prefix: 'acme' }, hidden: [], locked: ['prefix'], note: 'Ask ops@corp.example first' } }]);
+  assert.deepEqual(json.ibmArchitectures[0], { id: 'ibm-off-1', name: 'vpc-da', label: 'VPC DA', catalogId: PUBLIC_CATALOG_ID, offeringId: 'off-1', version: '1.0.0', team: { defaults: { prefix: 'acme' }, hidden: [], locked: ['prefix'], note: 'Ask [email removed] first' } });
+  assert.deepEqual(validate(CATALOG_SCHEMA, json), []);
+});
+
+/* ---------- Through the API: governance, Finish import ---------- */
+
+function liveServer(env = {}, extra = {}) {
+  const cm = fakeCatalogManagement();
+  const cfg = loadConfig({ ...PROD_ENV, TEAM_CATALOG_ID: TEAM, ...env });
+  return startServer({ ...PROD_ENV, TEAM_CATALOG_ID: TEAM, ...env }, {
+    iamService: fakeIamService(),
+    catalogService: createCatalogService(cfg, { iamClient: fakeIam, fetchImpl: cm.fetchImpl }),
+    skipCatalogImporter: false,
+    catalogImporterOptions: { sleep: async () => {} },
+    ...extra
+  }).then((srv) => ({ srv, cm }));
+}
+
+async function call(srv, pathname, { method = 'GET', body } = {}) {
+  const res = await fetch(`${srv.baseUrl}${pathname}`, {
+    method,
+    headers: { Cookie: srv.cookieFor('admin@corp.example', 'admin'), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  return { status: res.status, data: await res.json().catch(() => null) };
+}
+
+test('API: add imports in the background, team settings save with an Activity entry, members get the team view', async () => {
+  const { srv } = await liveServer();
+  try {
+    const add = await call(srv, '/api/catalog/team-das', { method: 'POST', body: { id: 'ibm-off-1', name: 'vpc-da', label: 'VPC DA', catalogId: PUBLIC_CATALOG_ID } });
+    assert.equal(add.status, 201);
+    assert.equal(add.data.item.importState, 'importing');
+    await srv.catalogImporter.idle();
+    let cat = (await call(srv, '/api/catalog')).data;
+    assert.equal(cat.privateOfferings.find((o) => o.id === 'ibm-off-1').importState, 'ready');
+
+    const asMember = await fetch(`${srv.baseUrl}/api/catalog/team-das/ibm-off-1/settings`, { method: 'PUT', headers: { Cookie: srv.cookieFor('user@corp.example', 'user'), 'Content-Type': 'application/json' }, body: JSON.stringify({ team: {} }) });
+    assert.equal(asMember.status, 403);
+    const saved = await call(srv, '/api/catalog/team-das/ibm-off-1/settings', { method: 'PUT', body: { team: { defaults: { prefix: 'acme', unknown: 1, ibmcloud_api_key: 'secret' }, locked: ['prefix'], note: 'Sandboxes only' } } });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.data.item.team.defaults, { prefix: 'acme' }, 'unknown and secret inputs are dropped');
+    await srv.catalogImporter.idle();
+    cat = (await call(srv, '/api/catalog')).data;
+    const shown = cat.privateOfferings.find((o) => o.id === 'ibm-off-1');
+    assert.equal(shown.sync.state, 'synced');
+    assert.equal(shown.sync.original, undefined, 'internal sync bookkeeping stays on the server');
+    assert.equal(shown.variables.find((v) => v.key === 'prefix').teamLocked, true);
+    const activity = (await call(srv, '/api/activity')).data.entries.map((a) => a.detail);
+    assert.ok(activity.some((d) => /Change the team settings for VPC DA in the team catalog/.test(d)), activity.join('\n'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('API: an entry that only has the old empty shell offers Finish import, which completes it', async () => {
+  const { srv, cm } = await liveServer();
+  try {
+    cm.team.set('shell-1', { id: 'shell-1', name: 'vpc-da', _rev: '1', kinds: [] });
+    await srv.store.updateConfig({ teamCatalogDAs: [{ id: 'ibm-off-1', name: 'vpc-da', label: 'VPC DA', catalogId: TEAM, privateOfferingId: 'shell-1', addedBy: 'admin@corp.example' }] });
+    let item = (await call(srv, '/api/catalog')).data.privateOfferings.find((o) => o.id === 'ibm-off-1');
+    assert.equal(item.importState, 'shell');
+    const res = await call(srv, '/api/catalog/team-das/ibm-off-1/import', { method: 'POST', body: {} });
+    assert.equal(res.status, 202);
+    await srv.catalogImporter.idle();
+    item = (await call(srv, '/api/catalog')).data.privateOfferings.find((o) => o.id === 'ibm-off-1');
+    assert.equal(item.importState, 'ready');
+    assert.equal(item.privateOfferingId, 'shell-1', 'versions go into the existing shell offering');
+    assert.equal(cm.team.get('shell-1').kinds[0].versions.length, 2);
+    const activity = (await call(srv, '/api/activity')).data.entries.map((a) => a.detail);
+    assert.ok(activity.some((d) => /Finished importing VPC DA into the team catalog/.test(d)));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('API: with a repo that requires review, team settings and version updates open a pull request', async () => {
+  const files = await loadRepoFixture('valid');
+  const catalog = JSON.parse(files['teamspace/catalog.json']);
+  catalog.ibmArchitectures = [{ id: 'ibm-off-1', name: 'vpc-da', label: 'VPC DA', catalogId: PUBLIC_CATALOG_ID, offeringId: 'off-1', version: '1.0.0' }];
+  files['teamspace/catalog.json'] = JSON.stringify(catalog, null, 2);
+  const github = fakeGithub({ files });
+  const { srv } = await liveServer(repoEnv(), { githubFetch: github.fetch, repoSyncDelayMs: 0 });
+  try {
+    await srv.repoSync.importNow();
+    await srv.catalogImporter.idle();
+    let entry = (await srv.store.getConfig()).teamCatalogDAs[0];
+    assert.equal(entry.importState, 'ready', 'an architecture from the repo is imported too');
+    assert.equal(entry.version, '1.0.0');
+
+    const res = await call(srv, '/api/catalog/team-das/ibm-off-1/settings', { method: 'PUT', body: { team: { defaults: { prefix: 'acme' } } } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.pendingReview.number, 1);
+    entry = (await srv.store.getConfig()).teamCatalogDAs[0];
+    assert.equal(entry.team, undefined, 'nothing changes until the PR merges');
+    const pr = github.pulls[0];
+    const proposed = JSON.parse(github.filesAt(github.branches.get(pr.head)).get('teamspace/catalog.json'));
+    assert.deepEqual(proposed.ibmArchitectures[0].team, { defaults: { prefix: 'acme' }, hidden: [], locked: [] });
+
+    github.merge(1);
+    await srv.repoSync.importNow();
+    await srv.catalogImporter.idle();
+    entry = (await srv.store.getConfig()).teamCatalogDAs[0];
+    assert.deepEqual(entry.team.defaults, { prefix: 'acme' });
+    assert.equal(entry.sync.state, 'synced');
+
+    const upd = await call(srv, '/api/catalog/team-das/ibm-off-1/update', { method: 'POST', body: { version: '1.0.1' } });
+    assert.equal(upd.status, 202);
+    assert.equal(upd.data.pendingReview.number, 2);
+  } finally {
+    await srv.close();
+  }
+});
