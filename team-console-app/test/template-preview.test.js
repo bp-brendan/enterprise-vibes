@@ -7,6 +7,7 @@ import { ESTIMATE_LIMITS, parseCostEstimate } from '../src/costEstimate.js';
 import { costShort, costWords, estimateForAgents, estimateGaps, estimateGraph, estimateHeadline, estimateNotes, estimateText, formatMoney, formatPrice, unitWords } from '../public/costEstimate.js';
 import { layoutGraph, renderSvg, DEFAULT_DIAGRAM_STYLE } from '../public/architectureLayout.js';
 import { pictureSize } from '../public/architecture.js';
+import { previewKey, previewTarget, templatePreview } from '../public/templatePreview.js';
 import { COMMUNITY_CATALOG_ID, createCatalogService, PUBLIC_CATALOG_ID } from '../src/services/ibmCatalog.js';
 import { SAMPLE_COST_ESTIMATES } from '../src/sampleCostEstimates.js';
 import { loadConfig } from '../src/config.js';
@@ -14,6 +15,7 @@ import { createMcpHandler } from '../src/mcp.js';
 import { createProjectsService } from '../src/services/ibmProjects.js';
 import { createStatusService } from '../src/services/ibmStatus.js';
 import { createStore } from '../src/store.js';
+import { installDom } from './dom-shim.js';
 import { fakeIamService, makeTempDir, PROD_ENV, startServer } from './helpers.js';
 
 const NOW = Date.parse('2026-12-15T12:00:00Z');
@@ -70,7 +72,7 @@ test('estimate: what the publisher only counts still shows (a Code Engine templa
   const counted = e.services.filter((s) => s.counted).map((s) => `${s.product} ×${s.count} ${s.state}`);
   assert.deepEqual(counted, ['Code Engine project ×1 none', 'Registry namespace ×2 none', 'Subnet ×3 none']);
   assert.equal(e.unlisted, 26, 'policies and keys stay a number');
-  assert.match(estimateNotes(e, { now: NOW })[1], /26 more resources with no price/);
+  assert.match(estimateNotes(e, { now: NOW })[1], /26 more resources have no price here; some may cost money\./);
   assert.equal(parse(estimate([], { summary: { noPriceResourceCounts: { ibm_code_engine_project: 1 } } })), null, 'an estimate that lists nothing is no estimate');
 });
 
@@ -118,7 +120,7 @@ test('What you’ll get: one box per service, no connectors, and the picture its
     const svg = renderSvg(layout, DEFAULT_DIAGRAM_STYLE, { title: 't', theme });
     assert.doesNotMatch(svg, /class="arch-edge"/);
     const notes = [...svg.matchAll(/<text class="arch-note"[^>]*>([^<]*)</g)].map((m) => m[1]).join(' ');
-    assert.match(notes, /Estimated: \$775\.10 a month plus usage/);
+    assert.match(notes, /Estimated: \$775\.10 a month plus usage.*An estimate, not a quote\./);
     assert.match(notes, /one set of inputs in us-south, made 3 November 2026.*may be missing.*No lines: the estimate/);
   }
   for (const n of layout.legend.notes) assert.ok(n.y < layout.legend.y + layout.legend.h);
@@ -236,4 +238,73 @@ test('agents: list_team_catalog has a short estimate only when asked, marked as 
   assert.deepEqual([ocp.fixedMonthlyTotal, ocp.plusUsage, ocp.currency], [775.1, true, 'USD']);
   assert.ok(JSON.stringify(ocp).length < 2000);
   assert.equal(list.find((o) => o.name === 'deploy-arch-ibm-cloud-logs').costEstimate, null);
+});
+
+test('preview: versions from the Community catalog count only when ready, whichever tab lists them', async () => {
+  const draft = versionDoc('standard', 'v9.9.9', 999, 'c.draft', { state: { current: 'new' } });
+  const ready = versionDoc('standard', 'v2.0.0', 200, 'c.ready');
+  const offering = { id: 'c1', name: 'x', label: 'X', catalog_id: COMMUNITY_CATALOG_ID, tags: ['ibm_created'], product_kind: 'solution', kinds: [{ format_kind: 'terraform', versions: [draft, ready] }] };
+  const fetchImpl = async (url) => {
+    const v = [draft, ready].find((x) => String(url).endsWith(x.version_locator));
+    return new Response(JSON.stringify(v ? { ...offering, kinds: [{ versions: [v] }] } : { resources: [offering], total_count: 1 }), { status: 200 });
+  };
+  const service = createCatalogService({ catalogApiUrl: 'https://cm.example', region: 'us-south' }, { fetchImpl });
+  // IBM's own community templates show on the IBM Cloud catalog tab too, as ibm-….
+  for (const id of ['ibm-c1', 'cr-c1']) assert.equal((await service.templatePreview({ id, flavor: 'standard' })).version, '2.0.0', id);
+});
+
+test('catalog tiles: each variation once, named by its newest version; "Cost: see estimate" only with a usable estimate', async () => {
+  const named = (version, label, cost, locator) => ({ ...versionDoc('standard', version, cost, locator), flavor: { name: 'standard', label } });
+  const offering = (id, versions) => ({ id, name: `n-${id}`, label: id, catalog_id: PUBLIC_CATALOG_ID, product_kind: 'solution', kinds: [{ format_kind: 'terraform', versions }] });
+  const offerings = [
+    offering('old-labels', [named('1.0.0', '[Experimental] Standard', 10, 'a.1'), named('3.0.0', 'Standard - Integrated setup', 30, 'a.3'), named('2.0.0', 'Standard', 20, 'a.2'), versionDoc('quickstart', '1.0.0', 5, 'a.q')]),
+    offering('no-estimate', [versionDoc('standard', '1.0.0', 0, 'b.1')]),
+    // The newest version has none, though an older one does.
+    offering('lost-estimate', [versionDoc('standard', '1.0.0', 10, 'd.1'), versionDoc('standard', '2.0.0', 0, 'd.2')])
+  ];
+  const fetchImpl = async (url) => {
+    const loc = decodeURIComponent(String(url)).match(/\/versions\/([\w.-]+)$/)?.[1];
+    const hit = loc && offerings.flatMap((o) => o.kinds[0].versions).find((v) => v.version_locator === loc);
+    return new Response(JSON.stringify(loc ? { kinds: [{ versions: [hit] }] } : { resources: offerings, total_count: offerings.length }), { status: 200 });
+  };
+  const service = createCatalogService({ catalogApiUrl: 'https://cm.example', region: 'us-south' }, { fetchImpl });
+  const by = Object.fromEntries((await service.searchPublicDAs({})).architectures.map((a) => [a.label, a]));
+  assert.deepEqual(by['old-labels'].variationInfo.map((v) => [v.name, v.label]), [['standard', 'Standard - Integrated setup'], ['quickstart', 'Quickstart']]);
+  assert.deepEqual(by['old-labels'].variations, ['Standard - Integrated setup', 'Quickstart']);
+  assert.deepEqual(Object.values(by).map((a) => [a.label, a.cost.label]).sort(), [['lost-estimate', ''], ['no-estimate', ''], ['old-labels', 'Cost: see estimate']]);
+});
+
+/* ---------- the panel (the browser smoke drives the same three cases in the real page) ---------- */
+
+const twoVariations = { id: 't1', label: 'T', flavor: 'Quickstart', version: '1.0.0', privateVersions: [{ flavor: 'standard', label: 'Standard', locator: 't.s1' }, { flavor: 'quickstart', label: 'Quickstart', locator: 't.q1' }] };
+
+test('the start form previews the variation it submits, whatever the tile was showing', () => {
+  const tile = previewTarget(twoVariations);
+  const form = previewTarget(twoVariations, { form: true });
+  assert.notEqual(tile.key, form.key, 'what was picked on the tile is not carried over');
+  assert.deepEqual([form.flavor, form.label, form.variations, form.others], ['quickstart', 'Quickstart', [], ['Standard']]);
+  assert.deepEqual([tile.flavor, tile.variations.length, tile.starts], ['quickstart', 2, 'Quickstart']);
+  // No match: the server starts the first one, so that's the one shown.
+  assert.equal(previewTarget({ ...twoVariations, flavor: 'Gone' }, { form: true }).flavor, 'standard');
+  assert.deepEqual(previewTarget({ id: 'x', flavor: 'Standard' }, { form: true }), { key: 'form|x|Standard', flavor: 'Standard', label: 'Standard', variations: [], starts: '', others: [] });
+});
+
+test('an updated template is asked for again: the answer is kept per version and locator', async () => {
+  installDom();
+  const { el } = await import('../public/components.js');
+  const asked = [];
+  const deps = { el, ui: {}, createExternalLink: () => el('a'), api: async (url) => { asked.push(url); return { architecture: { version: String(asked.length), flavor: 'Quickstart', diagrams: [] }, estimate: null }; } };
+  const cache = new Map();
+  const draw = async (item) => {
+    templatePreview(deps, { item, view: { flavor: 'quickstart' }, cache, stack: () => {} });
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  await draw(twoVariations);
+  await draw({ ...twoVariations });
+  assert.equal(asked.length, 1, 'the same version is cached');
+  await draw({ ...twoVariations, version: '2.0.0' });
+  assert.equal(asked.length, 2, 'a new version asks again');
+  await draw({ ...twoVariations, version: '2.0.0', privateVersions: [{ flavor: 'quickstart', label: 'Quickstart', locator: 't.q2' }] });
+  assert.equal(asked.length, 3, 'so does a new copy of the same version');
+  assert.equal(new Set([previewKey(twoVariations, { flavor: 'a' }), previewKey(twoVariations, { flavor: 'b' }), previewKey(twoVariations, { flavor: 'a', fromPublic: true })]).size, 3);
 });

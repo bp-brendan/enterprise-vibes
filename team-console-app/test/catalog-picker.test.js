@@ -84,7 +84,7 @@ test('the IBM Cloud catalog tab reads Catalog Management public deployable archi
   assert.equal(top.consoleUrl, 'https://cloud.ibm.com/catalog/architecture/deploy-arch-sample-07-off-7-global');
   const rest = first.architectures.slice(1);
   assert.deepEqual(rest.map((a) => a.label), [...rest.map((a) => a.label)].sort((x, y) => x.localeCompare(y)), 'then alphabetical');
-  assert.ok(rest.every((a) => a.oneClick === false && a.cost.label === 'Cost: see estimate'));
+  assert.ok(rest.every((a) => a.oneClick === false && a.cost.label === ''), 'no cost tag without an estimate to see');
   assert.equal(rest.find((a) => a.provider === 'IBM').verified, true);
   assert.equal(rest.find((a) => a.provider === 'Acme' && a.name.startsWith('deploy-arch-sample')).verified, false);
 
@@ -167,7 +167,7 @@ test('the cost badge says $0 only with evidence of a free or Lite plan', () => {
   assert.equal(costBadge({ metadata: { pricing: { type: 'free' } } }).free, true);
   assert.equal(costBadge({ tags: ['Free'] }).free, true);
   const paid = costBadge({ description: 'Free to try! $0!', costTier: '$0 Lite' });
-  assert.deepEqual(paid, { free: false, label: 'Cost: see estimate', url: 'https://cloud.ibm.com/estimator' });
+  assert.deepEqual(paid, { free: false, label: '', url: 'https://cloud.ibm.com/estimator' });
   assert.equal(costBadge({ metadata: { pricing: { type: 'paid', url: 'https://cloud.ibm.com/estimator/review?x=1' } } }).url, 'https://cloud.ibm.com/estimator/review?x=1');
   assert.equal(costBadge({ estimateUrl: 'http://insecure.example' }).url, 'https://cloud.ibm.com/estimator');
   assert.equal(isIbmVerified({ provider: { name: 'IBM' } }), true);

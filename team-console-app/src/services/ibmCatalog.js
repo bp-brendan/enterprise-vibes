@@ -201,7 +201,8 @@ function lowerTags(entry) {
 
 /**
  * The cost badge. "$0 on free plans" only with evidence: a `free` or `lite` pricing type, or a `free` or
- * `lite` catalog tag. Anything else is "Cost: see estimate", linking to the offering's estimate or the
+ * `lite` catalog tag. Anything else has no label here: withCostTags adds "Cost: see estimate" when the version the tile
+ * stands for publishes one. The link goes to the offering's estimate or the
  * IBM Cloud cost estimator.
  */
 export function costBadge(entry) {
@@ -209,7 +210,7 @@ export function costBadge(entry) {
   const tags = lowerTags(entry);
   const free = ['free', 'lite'].includes(pricing) || tags.includes('free') || tags.includes('lite');
   const estimate = [entry?.estimateUrl, entry?.metadata?.pricing?.url].find((u) => typeof u === 'string' && /^https:\/\//i.test(u));
-  return free ? { free: true, label: '$0 on free plans' } : { free: false, label: 'Cost: see estimate', url: estimate || ESTIMATOR_URL };
+  return free ? { free: true, label: '$0 on free plans' } : { free: false, label: '', url: estimate || ESTIMATOR_URL };
 }
 
 /** True when the catalog marks the offering as IBM's: provider IBM, or a verified badge or tag. */
@@ -525,6 +526,20 @@ export function isCuratedArchitecture(entry) {
  */
 export function isFoundByName(entry, catalogId) {
   return isCuratedArchitecture(entry) && !/^(ibm|cr)-/.test(String(entry?.id || '')) && String(catalogId || '') !== PUBLIC_CATALOG_ID;
+}
+
+/**
+ * The newest version of each flavor, by flavor name, in the order the flavors first appear. Catalog Management doesn't
+ * list versions in order, and a flavor may have had other labels over time: its newest version says what it's called.
+ */
+export function newestPerFlavor(versions) {
+  const out = new Map();
+  for (const v of Array.isArray(versions) ? versions : []) {
+    const key = String(v?.flavor?.name || v?.flavor?.label || '').trim().toLowerCase();
+    const best = out.get(key);
+    if (!best || compareVersions(v?.version, best.version) > 0) out.set(key, v);
+  }
+  return [...out.values()];
 }
 
 /** True when a Catalog Management version is the named flavor (by name or label, case ignored). */
@@ -902,14 +917,24 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   const ibmFlavorLocators = new Map();
   // Every live version a listed public or community template has: picker item ID → [{ version, locator, flavor, ready }].
   const publishedVersions = new Map();
-  const notePublished = (id, versions) => publishedVersions.set(id, versions.filter((v) => v?.version && v.deprecated !== true && /^[\w.-]{1,160}$/.test(String(v.version_locator || ''))).map((v) => ({ version: String(v.version), locator: v.version_locator, flavor: v.flavor, ready: isReadyVersion(v) })));
+  // From the Community catalog only ready versions count, as for an import (readUpstream in src/catalogImport.js).
+  const notePublished = (id, versions, catalogId) => publishedVersions.set(id, versions.filter((v) => v?.version && v.deprecated !== true && (catalogId !== COMMUNITY_CATALOG_ID || isReadyVersion(v)) && /^[\w.-]{1,160}$/.test(String(v.version_locator || ''))).map((v) => ({ version: String(v.version), locator: v.version_locator, flavor: v.flavor })));
+  /** Each variation once, by its newest version's name: { name, label, bestFor }. */
+  const variationsOf = (versions) => newestPerFlavor(versions).filter((v) => v?.flavor?.label || v?.flavor?.name).slice(0, 10).map((v) => {
+    const name = String(v.flavor.name || v.flavor.label).trim();
+    const label = String(v.flavor.label || v.flavor.name).trim();
+    return { name: name.slice(0, 48), label: label.slice(0, 48), bestFor: bestForLine(name, v.flavor.description || v.flavor.short_description || v.short_description || '').slice(0, 72) };
+  });
   const versionCache = new Map();
+  const VERSION_CACHE_MAX = 200;
 
   /** A public Catalog Management deployable architecture (digest) as a picker item. */
   function fromIbmOffering(o) {
     const versions = (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : []));
     const live = versions.filter((v) => v?.deprecated !== true);
-    const variations = [...new Set(live.map((v) => String(v?.flavor?.label || v?.flavor?.name || '').trim()).filter(Boolean))].slice(0, 10);
+    // Each variation's name, label and "Best for" line, for the one-variation picker.
+    const variationInfo = variationsOf(live);
+    const variations = variationInfo.map((v) => v.label);
     const name = String(o.name).trim().slice(0, 80);
     const offeringId = String(o.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 70);
     const catalogId = String(o.catalog_id || PUBLIC_CATALOG_ID).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60);
@@ -917,24 +942,16 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const latest = live[live.length - 1] || null;
     // The latest version of each flavor (up to 3): their configuration decides One click.
     const byFlavor = new Map();
-    for (const v of live) if (locatorOk(v?.version_locator)) byFlavor.set(String(v?.flavor?.name || v?.flavor?.label || ''), v.version_locator);
+    for (const v of newestPerFlavor(live.filter((x) => locatorOk(x?.version_locator)))) byFlavor.set(String(v?.flavor?.name || v?.flavor?.label || ''), v.version_locator);
     const id = `ibm-${offeringId}`;
     ibmFlavorLocators.set(id, [...byFlavor.values()].slice(-3));
-    notePublished(id, live);
+    notePublished(id, live, catalogId);
     const provider = String(o?.provider_info?.name || (typeof o?.provider === 'string' ? o.provider : o?.provider?.name) || '').slice(0, 60);
-    // Each variation's name, label and "Best for" line, for the one-variation picker.
-    const variationInfo = [];
-    for (const v of live) {
-      const label = String(v?.flavor?.label || v?.flavor?.name || '').trim();
-      if (!label || variationInfo.some((x) => x.label === label)) continue;
-      const desc = v?.flavor?.description || v?.flavor?.short_description || v?.short_description || '';
-      variationInfo.push({ name: String(v?.flavor?.name || label).slice(0, 48), label: label.slice(0, 48), bestFor: bestForLine(v?.flavor?.name || label, desc).slice(0, 72) });
-    }
     const item = {
       id,
       catalogId,
       source: 'ibm',
-      variationInfo: variationInfo.slice(0, 10),
+      variationInfo,
       name,
       label: String(o.label || name).slice(0, 90),
       category: String(o.product_kind_label || 'Deployable architecture').slice(0, 48),
@@ -1017,6 +1034,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     } catch (err) {
       logError('Public catalog version lookup failed', err);
     }
+    if (versionCache.size >= VERSION_CACHE_MAX) versionCache.delete(versionCache.keys().next().value);
     versionCache.set(locator, { at: Date.now(), value });
     return value;
   }
@@ -1031,6 +1049,22 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         const offerings = await Promise.all(locators.map(publicVersion));
         const versions = offerings.flatMap((o) => (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : [])));
         return versions.length ? withOneClick(item, { kinds: [{ versions }] }) : item;
+      }))));
+    }
+    return out;
+  }
+
+  /**
+   * Items with "Cost: see estimate" where the version a tile stands for (the newest of the variation it shows) really has
+   * an estimate "What you'll get" can draw. Free badges stay as they are.
+   */
+  async function withCostTags(items) {
+    const out = [];
+    for (let i = 0; i < items.length; i += 8) {
+      out.push(...(await Promise.all(items.slice(i, i + 8).map(async (item) => {
+        if (item.cost?.free) return item;
+        const { estimate } = await templatePreview({ id: item.id, flavor: item.variationInfo?.[0]?.name || item.variations?.[0] || '' });
+        return { ...item, cost: { ...item.cost, label: estimate ? 'Cost: see estimate' : '' } };
       }))));
     }
     return out;
@@ -1054,7 +1088,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const cache = await ibmOfferings();
     if (cache.items?.length) {
       const all = freeFirst(cache.items.filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.variations.join(' ')} ${c.keywords.join(' ')}`, words)));
-      const items = await withLiveOneClick(all.slice(off, off + lim));
+      const items = await withCostTags(await withLiveOneClick(all.slice(off, off + lim)));
       return {
         architectures: markInTeam(items, consoleConfig),
         total: all.length,
@@ -1066,7 +1100,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       };
     }
     const all = freeFirst(CURATED_IBM_ARCHITECTURES.map(withBadges).filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.category}`, words)));
-    const items = all.slice(off, off + lim);
+    const items = await withCostTags(all.slice(off, off + lim));
     return {
       architectures: markInTeam(items, consoleConfig),
       total: all.length,
@@ -1100,7 +1134,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         }
         if (found && !out.some((o) => o.name === found.name)) out.push({ ...found, categories: rec.categories, recommended: true });
       }
-      recommendedCache = { at: Date.now(), value: freeFirst(out) };
+      recommendedCache = { at: Date.now(), value: freeFirst(await withCostTags(out)) };
     }
     return markInTeam(recommendedCache.value, consoleConfig);
   }
@@ -1114,15 +1148,18 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   function fromCommunityOffering(o) {
     const versions = (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : []));
     const live = versions.filter((v) => v?.deprecated !== true);
-    const variations = [...new Set(live.map((v) => String(v?.flavor?.label || v?.flavor?.name || '').trim()).filter(Boolean))].slice(0, 10);
+    const ready = live.filter(isReadyVersion);
+    const variationInfo = variationsOf(ready.length ? ready : live);
+    const variations = variationInfo.map((v) => v.label);
     const name = String(o.name).trim().slice(0, 80);
     const offeringId = String(o.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 70);
     const latest = live[live.length - 1] || null;
-    notePublished(`cr-${offeringId}`, versions);
+    notePublished(`cr-${offeringId}`, versions, COMMUNITY_CATALOG_ID);
     const item = {
       id: `cr-${offeringId}`,
       catalogId: COMMUNITY_CATALOG_ID,
       source: 'community',
+      variationInfo,
       name,
       label: String(o.label || name).slice(0, 90),
       category: 'Community',
@@ -1206,7 +1243,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     if (!cache.items) throw cache.error || httpError(502, COMMUNITY_UNAVAILABLE);
     const words = query.toLowerCase().split(' ').filter(Boolean);
     const all = freeFirst(cache.items.filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.variations.join(' ')} ${c.keywords.join(' ')}`, words)));
-    const items = all.slice(off, off + lim);
+    const items = await withCostTags(all.slice(off, off + lim));
     return {
       architectures: markInTeam(items, consoleConfig),
       total: all.length,
@@ -1323,7 +1360,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           const pubId = await publishedIdOf(item, id);
           const of = (f) => (publishedVersions.get(pubId) || []).filter((v) => flavorMatches(v, f));
           const pinned = version || (item && (item.version || item.targetVersion)) || '';
-          const choices = of(mine?.flavor || want).filter((v) => (pinned ? compareVersions(v.version, pinned) === 0 : !pubId.startsWith('cr-') || v.ready));
+          const choices = of(mine?.flavor || want).filter((v) => (!pinned || compareVersions(v.version, pinned) === 0));
           const pick = choices.sort((a, b) => compareVersions(b.version, a.version))[0];
           if (pick) {
             const doc = await publicVersion(pick.locator);

@@ -119,6 +119,8 @@ export function createStage({ el, label, describedBy = '', size, fitMin = 0, fit
   let pinch = null;
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    // A link or button on the canvas (a message with Try again) keeps its own click: capturing the pointer would take it.
+    if (e.target.closest?.('a, button, select, input, summary')) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     press = pointers.size === 1 ? { id: hitId(e.target), x: e.clientX, y: e.clientY, moved: false } : null;
     canvas.setPointerCapture?.(e.pointerId);

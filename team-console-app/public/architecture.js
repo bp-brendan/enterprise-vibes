@@ -4,7 +4,7 @@
 // this module adds no globals. The picture comes from architectureLayout.js, the same renderer the server uses.
 import { catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, diagramTokens, layoutGraph, nodeBadges, nodeLabel, nodeTitle, OVERVIEW_MIN_NODES, overviewGraph, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
 import { shownAppearance } from './brandTokens.js';
-import { costWords, estimateGaps, estimateGraph, estimateHeadline, estimateNotes, estimateText, formatMoney, formatPrice, NO_LINES_NOTE, unitWords } from './costEstimate.js';
+import { costWords, estimateGaps, estimateGraph, estimateHeadline, estimateNotes, estimateText, formatMoney, formatPrice, NO_LINES_NOTE, NOT_A_QUOTE, unitWords } from './costEstimate.js';
 import { createStage } from './diagramStage.js';
 import { activeIconPackGlyphs } from './icons.js';
 
@@ -242,7 +242,7 @@ export function watchAppearance(node, onChange, now = appearanceNow) {
 export function estimateSummary(e, id = '') {
   const { el } = h;
   return el('div', { class: 'tc-est-summary', ...(id ? { id } : {}) }, [
-    el('p', { class: 'tc-est-total' }, [el('span', { class: 'tc-tag tc-tag-quiet', text: 'Estimate' }), ' ', el('strong', { text: estimateHeadline(e) })]),
+    el('p', { class: 'tc-est-total' }, [el('strong', { text: estimateHeadline(e) }), ' ', el('span', { class: 'tc-tag tc-tag-quiet', text: NOT_A_QUOTE })]),
     estimateGaps(e) ? el('p', { class: 'tc-est-gaps', text: `Not in the total: ${estimateGaps(e)}.` }) : null,
     el('p', { class: 'tc-muted-sm', text: `${estimateNotes(e).join(' ')} ${NO_LINES_NOTE}` })
   ].filter(Boolean));

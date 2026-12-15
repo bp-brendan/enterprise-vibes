@@ -64,11 +64,13 @@ export function estimateNotes(e, { now = Date.now() } = {}) {
   const made = e.madeAt ? new Date(e.madeAt) : null;
   const day = made ? made.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
   const out = [`The publisher’s estimate for one set of inputs${e.locations?.length ? ` in ${e.locations.join(', ')}` : ''}${day ? `, made ${day}` : '; it doesn’t say when it was made'}.${made && now - made > YEAR_MS ? ' That’s over a year ago, so prices may have changed.' : ''} Your inputs, region, usage and discounts change it.`];
-  out.push(`Free services and settings may be missing${e.unlisted ? `: the publisher’s plan has ${plural(e.unlisted, 'more resource')} with no price` : ''}.${e.more ? ` ${plural(e.more, 'more service')} not shown.` : ''}`);
+  out.push(`Free services and settings may be missing.${e.unlisted ? ` ${plural(e.unlisted, 'more resource')} ${e.unlisted === 1 ? 'has' : 'have'} no price here; some may cost money.` : ''}${e.more ? ` ${plural(e.more, 'more service')} not shown.` : ''}`);
   if (e.publisherTotal !== undefined) out.push(`The publisher’s own total is ${formatMoney(e.publisherTotal, e.currency)} a month; this adds up the services listed here.`);
   if (!e.currency) out.push('It doesn’t say which currency.');
   return out;
 }
+/** Said beside every total. */
+export const NOT_A_QUOTE = 'An estimate, not a quote';
 export const NO_LINES_NOTE = 'No lines: the estimate doesn’t say how these services connect.';
 
 /** The estimate as a graph for the architecture renderer: one box per service, no connectors. */
@@ -90,7 +92,7 @@ export function estimateGraph(e, { name = 'Template' } = {}) {
       cost: s
     })),
     edges: [],
-    notes: [`Estimated: ${estimateHeadline(e)}${estimateGaps(e) ? ` (${estimateGaps(e)})` : ''}.`, ...estimateNotes(e), NO_LINES_NOTE]
+    notes: [`Estimated: ${estimateHeadline(e)}${estimateGaps(e) ? ` (${estimateGaps(e)})` : ''}. ${NOT_A_QUOTE}.`, ...estimateNotes(e), NO_LINES_NOTE]
   };
 }
 
@@ -98,7 +100,7 @@ export function estimateGraph(e, { name = 'Template' } = {}) {
 export function estimateText(e, { name = 'Template' } = {}) {
   return [
     `${name}: what you’ll get`,
-    `Estimated: ${estimateHeadline(e)}${estimateGaps(e) ? ` (${estimateGaps(e)})` : ''}.`,
+    `Estimated: ${estimateHeadline(e)}${estimateGaps(e) ? ` (${estimateGaps(e)})` : ''}. ${NOT_A_QUOTE}.`,
     '',
     ...e.services.map((s) => `- ${s.product}${s.count > 1 ? ` ×${s.count}` : ''}${s.plan ? `, ${s.plan}` : ''}${s.location ? `, ${s.location}` : ''}: ${costWords(s, e.currency)}`),
     '',

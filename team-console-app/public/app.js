@@ -5,7 +5,7 @@ import { createIconPicker } from './iconPicker.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
-import { templatePreview } from './templatePreview.js';
+import { previewTarget, templatePreview } from './templatePreview.js';
 import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
 import * as ui from './components.js';
 import { band as uiBand } from './components.js';
@@ -397,6 +397,8 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
     // A save from the dirty panel means its edits are kept.
     if (dirty.root && control && dirty.root.contains(control)) clearDirty();
     else if (dirty.root && dirty.root.contains(document.activeElement)) clearDirty();
+    // The same for a panel kept under a viewer.
+    if (keptPanel?.dirty.root && control && keptPanel.dirty.root.contains(control)) keptPanel.dirty = { section: '', root: null };
     if (reconcile) await reconcile(data);
     if (data?.pendingReview) {
       await afterRepoEdit(data);
@@ -4047,12 +4049,12 @@ document.addEventListener('input', trackDirtyEvent, true);
 document.addEventListener('change', trackDirtyEvent, true);
 function trackDirtyEvent(e) {
   const t = e.target;
-  if (!(t instanceof Element) || t.matches('input[type="search"]')) return;
+  if (!(t instanceof Element) || t.matches('input[type="search"]') || t.closest('[data-no-dirty]')) return;
   const root = t.closest('[data-dirty-section]');
   if (root) markDirty(root.dataset.dirtySection, root);
 }
 window.addEventListener('beforeunload', (e) => {
-  if (!isDirty() && !state.notesEditing) return;
+  if (!isDirty() && !keptPanel?.dirty.section && !state.notesEditing) return;
   e.preventDefault();
   e.returnValue = '';
 });
@@ -4113,6 +4115,16 @@ function closeOverlays() {
 }
 
 /**
+ * The panel a viewer covers (stackDrawer), kept whole until the viewer closes. Work that finishes in the meantime (a
+ * project being created) still changes it, so it's right when it comes back.
+ */
+let keptPanel = null;
+/** The start form's create request while it runs (a promise), in whichever panel it was sent from. */
+let creatingProject = null;
+/** True while this panel is on screen or kept under a viewer. */
+const panelOpen = (key) => state.activeDrawer === key || keptPanel?.key === key;
+
+/**
  * Open a viewer over the current panel and, when it closes, put the same panel back: its own elements (so typed values,
  * loaded lists and open tiles are untouched), its scroll and its focus. `open(returnTo)` opens the viewer.
  */
@@ -4124,21 +4136,28 @@ function stackDrawer(open, onReturn = () => {}) {
     title: $('tc-drawer-title').textContent,
     subtitle: $('tc-drawer-sub').textContent,
     width: Number.parseInt(shell.element.style.getPropertyValue('--drawer-width'), 10) || 460,
-    nodes: [...body.childNodes],
+    holder: el('div'),
     top: body.scrollTop,
     focus: document.activeElement,
     dirty: { ...dirty }
   };
-  // Nothing is lost, so unsaved edits underneath don't ask; they count again once the panel is back.
+  // Its elements move together, so code that redraws part of the panel works the same while it's covered.
+  was.holder.append(...body.childNodes);
+  // Nothing is lost, so unsaved edits underneath don't ask now; leaving the page still warns (beforeunload).
   clearDirty();
+  keptPanel = was;
   open(() => {
+    keptPanel = null;
     shell.element.querySelector('.tc-drawer-head-actions')?.remove();
     state.activeDrawer = was.key;
-    shell.open(was.key, was.title, was.subtitle, was.width, (b) => b.append(...was.nodes));
-    Object.assign(dirty, was.dirty);
+    shell.open(was.key, was.title, was.subtitle, was.width, (b) => b.append(...was.holder.childNodes));
+    if (was.dirty.root?.isConnected) Object.assign(dirty, was.dirty);
     const settle = () => {
       body.scrollTop = was.top;
-      if (was.focus?.isConnected) was.focus.focus({ preventScroll: true });
+      // Redrawn meanwhile: the same control, by its name.
+      const name = was.focus?.dataset?.returnFocus;
+      const focus = was.focus?.isConnected ? was.focus : name && [...body.querySelectorAll('[data-return-focus]')].find((n) => n.dataset.returnFocus === name);
+      focus?.focus?.({ preventScroll: true });
     };
     settle();
     // The shell scrolls every panel to its top on the next frame: run after that.
@@ -4158,6 +4177,7 @@ function openDrawer(key, title, subtitle, widthPx, renderFn, { returnTo = null }
     drawerReturn = returnTo;
   } else if (drawerReturn) {
     drawerReturn = null;
+    keptPanel = null;
     if (history.state?.tcStacked) history.replaceState({ ...history.state, tcStacked: false }, '');
   }
   clearDirty();
@@ -5379,24 +5399,25 @@ function openNewProjectDrawer(initialTab = 'team') {
       return out.length ? el('div', { class: 'tc-tag-group', role: 'list', 'aria-label': 'Tags' }, out.map((t) => (t.setAttribute('role', 'listitem'), t))) : null;
     }
 
+    /** Which variation the form starts, when the template has more than one (they deploy different things). */
+    function variationLine(item) {
+      const { label, others } = previewTarget(item, { form: true });
+      if (!others.length) return '';
+      return el('p', { class: 'tc-cat-variation' }, ['Starts the ', el('strong', { text: cleanFlavorLabel(label) }), ` variation. This template also has ${others.map(cleanFlavorLabel).join(', ')}.`]);
+    }
+
     /** The same preview on the start form, loaded when it's opened. */
     function templatePreviewSection(item) {
       const holder = el('div');
-      return ui.collapsibleSection({ title: 'Diagram and cost', subtitle: 'What this template sets up, before you start', children: [holder], onToggle: (open) => { if (open && !holder.childElementCount) holder.appendChild(previewBox(item)); } });
+      return ui.collapsibleSection({ title: 'Diagram and cost', subtitle: 'What this template sets up, before you start', children: [holder], onToggle: (open) => { if (open && !holder.childElementCount) holder.appendChild(previewBox(item, { form: true })); } });
     }
 
     /** A template's preview: the publisher's diagram and what it costs, for one variation (templatePreview.js). */
-    function previewBox(item) {
-      const fromPublic = activeTab !== 'team' && !selectedOffering;
-      const variations = fromPublic
-        ? item.variationInfo || []
-        : !item.variation && !selectedOffering ? (item.privateVersions || []).map((v) => ({ name: v.flavor || v.label, label: v.label || v.flavor })) : [];
-      const key = `${fromPublic ? 'public' : 'team'}|${item.id}`;
-      if (!previewViews.has(key)) {
-        const start = fromPublic ? defaultVariation(item)?.name : variations.find((v) => [v.name, v.label].includes(item.flavor))?.name || variations[0]?.name || item.flavor;
-        previewViews.set(key, { flavor: start || '', tab: '', index: 0 });
-      }
-      return templatePreview({ el, ui, api, createExternalLink }, { item, variations, view: previewViews.get(key), cache: previews, fromPublic, stack: (open, { onReturn } = {}) => stackDrawer(open, () => { scheduleImportPoll(); onReturn?.(); }) });
+    function previewBox(item, { form = false } = {}) {
+      const fromPublic = !form && activeTab !== 'team';
+      const target = previewTarget(item, { form, fromPublic, start: fromPublic ? defaultVariation(item)?.name : '' });
+      if (!previewViews.has(target.key)) previewViews.set(target.key, { flavor: target.flavor, tab: '', index: 0 });
+      return templatePreview({ el, ui, api, createExternalLink }, { item, variations: target.variations, starts: target.starts, view: previewViews.get(target.key), cache: previews, fromPublic, stack: (open, { onReturn } = {}) => stackDrawer(open, () => { scheduleImportPoll(); onReturn?.(); }) });
     }
 
     /** The small sync indicator in team settings: saved in Workplane, then synced into the private catalog. */
@@ -5627,6 +5648,7 @@ function openNewProjectDrawer(initialTab = 'team') {
             el('span', { class: 'tc-muted-sm', text: selectedOffering.description })
           ]),
           selectedOffering.teamNote ? ui.notice({ title: 'Team note', text: selectedOffering.teamNote }) : '',
+          variationLine(selectedOffering),
           templatePreviewSection(selectedOffering),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
@@ -5720,6 +5742,10 @@ function openNewProjectDrawer(initialTab = 'team') {
         let customIn = null;
         let syncTimerLimits = () => {};
         const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Start project' });
+        // One project at a time: Start stays off while one is being created, whatever else changes on the form.
+        let atTimerLimit = false;
+        const syncStart = () => { submitBtn.disabled = atTimerLimit || Boolean(creatingProject); };
+        creatingProject?.then(syncStart);
         if (sd) {
           const pol = sd.policy;
           const lockedBy = (k) => (sd.locked?.[k] ? 'Locked by Platform Team' : 'Set by your Admin');
@@ -5758,7 +5784,8 @@ function openNewProjectDrawer(initialTab = 'team') {
             ttlNote.textContent = note;
             ttlNote.hidden = !note;
             ttlNote.classList.toggle('is-blocking', atLimit && !never);
-            submitBtn.disabled = atLimit && !never;
+            atTimerLimit = atLimit && !never;
+            syncStart();
           };
           ttlSel.addEventListener('change', syncTimerLimits);
           customIn.addEventListener('change', syncTimerLimits);
@@ -5783,6 +5810,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         syncTimerLimits();
         form.addEventListener('submit', (e) => {
           e.preventDefault();
+          if (creatingProject) return;
           const offering = selectedOffering;
           // Only values changed from the catalog's defaults are sent (secrets only when typed), so its defaults stay in charge.
           const inputs = {};
@@ -5809,7 +5837,7 @@ function openNewProjectDrawer(initialTab = 'team') {
           };
           // A "Creating…" card shows on Home at once; it becomes the real project when IBM Cloud answers.
           const pendingId = `pending-${Date.now()}`;
-          optimistic({
+          const run = optimistic({
             key: `create-project:${payload.name}`,
             control: submitBtn,
             apply: () => {
@@ -5835,7 +5863,7 @@ function openNewProjectDrawer(initialTab = 'team') {
               state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
               renderProjects();
               if (resp.warning || resp.notice) showToast(resp.warning || resp.notice);
-              if (state.activeDrawer !== 'new-project' || selectedOffering !== offering) return;
+              if (!panelOpen('new-project') || selectedOffering !== offering) return;
               selectedOffering = null;
               searchIn.hidden = true;
               content.textContent = '';
@@ -5854,6 +5882,8 @@ function openNewProjectDrawer(initialTab = 'team') {
             },
             saved: 'Draft project created'
           });
+          creatingProject = run.finally(() => { creatingProject = null; });
+          creatingProject.then(syncStart);
         });
         content.appendChild(form);
         return;

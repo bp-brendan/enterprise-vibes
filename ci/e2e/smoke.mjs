@@ -8,7 +8,7 @@
 //
 //   node smoke.mjs [workplane|clubhouse ...]     (default: both)
 //   SCREENSHOT_DIR=shots  AXE_ALLOW=rule-id,rule-id (temporarily downgrade named axe rules to warnings)
-//   THEMES=light,dark,high-contrast  VIEWPORTS=360,768,1440 (subsets for local runs)
+//   ONLY=start-form (just the start form checks)  THEMES=light,dark,high-contrast  VIEWPORTS=360,768,1440 (subsets for local runs)
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -419,6 +419,17 @@ async function templatePreviews(page, { app, vp, theme, errors, close }) {
     await root.locator('.tc-pub-pick select').selectOption('1');
     await need(root.locator('.tc-pub-status:has-text("didn’t load")'), 'a missing picture is not explained');
     await check('publisher-missing');
+    // Its buttons work with a mouse (the canvas captures the pointer for panning, but not from them).
+    const again = page.waitForRequest((r) => r.url().endsWith('/deployable-architecture-ocp-cluster.svg'), { timeout: 4000 }).catch(() => null);
+    const tryAgain = root.locator('.tc-pub-status button:has-text("Try again")');
+    await tryAgain.click();
+    if (!(await again)) fail(`${label}: clicking Try again does not load the picture again`);
+    await need(root.locator('.tc-pub-status:has-text("didn’t load")'), 'the second failure is not explained');
+    const popup = page.waitForEvent('popup', { timeout: 4000 }).catch(() => null);
+    await root.locator('.tc-pub-status a:has-text("Open original")').click();
+    const tab = await popup;
+    if (!tab) fail(`${label}: clicking Open original opens nothing`);
+    await tab?.close();
     await root.locator('.tc-pub-pick select').selectOption('0');
     await need(img, 'the first diagram did not come back');
   });
@@ -455,6 +466,110 @@ async function templatePreviews(page, { app, vp, theme, errors, close }) {
   await page.unroute('https://raw.githubusercontent.com/**');
   await close();
   summary.push(`${label}: publisher’s diagram and estimate, there and back`);
+}
+
+/**
+ * The start form with a template that holds several variations, its team catalog and create request stood in for here:
+ * the preview is of the variation the form submits; an updated template shows its new version in an open panel; and a
+ * project created while the viewer covers the panel comes back as created, never as a form to submit again.
+ */
+async function templateStartForm(browser, srv) {
+  const label = 'workplane 1440 start-form';
+  const [{ parseCostEstimate }, { SAMPLE_COST_ESTIMATES }, { DEFAULT_DIAGRAM_STYLE }] = await Promise.all(['src/costEstimate.js', 'src/sampleCostEstimates.js', 'public/architectureLayout.js'].map((f) => import(new URL(`../../team-console-app/${f}`, import.meta.url))));
+  const estimate = parseCostEstimate(SAMPLE_COST_ESTIMATES['deploy-arch-ibm-slz-ocp']);
+  await setWorkplaneTheme(srv.base, 'carbon-white');
+  const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 }, srv.base, { colorScheme: 'light' });
+  let version = '1.0.0';
+  let creates = 0;
+  let finish = () => {};
+  const entry = (extra) => ({ catalogId: 'team', description: 'Smoke test template', region: 'us-south', inTeamCatalog: true, source: 'custom', importState: 'ready', deployable: true, oneClick: false, tags: [], variables: [], ...extra });
+  await page.route('**/api/catalog', async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    // The second one keeps "importing", so the panel keeps refreshing.
+    body.privateOfferings = [
+      entry({ id: 'smoke-two', name: 'smoke-two', label: 'Two variations', flavor: 'Quickstart', version, privateVersions: [['standard', 'Standard'], ['quickstart', 'Quickstart']].map(([flavor, l]) => ({ flavor, label: l, locator: `t.${flavor}-${version}` })) }),
+      entry({ id: 'smoke-busy', name: 'smoke-busy', label: 'Still importing', importState: 'importing', flavor: 'Standard' })
+    ];
+    await r.fulfill({ response: res, json: body });
+  });
+  await page.route('**/api/catalog/architecture-preview?*', (r) => {
+    const flavor = new URL(r.request().url()).searchParams.get('flavor');
+    const diagrams = ['One', 'Two'].map((caption) => ({ url: `https://raw.githubusercontent.com/smoke/${caption}.svg`, caption, description: '' }));
+    return r.fulfill({ json: { architecture: { version, flavor: /standard/i.test(flavor) ? 'Standard' : 'Quickstart', diagrams }, estimate, style: DEFAULT_DIAGRAM_STYLE } });
+  });
+  await page.route('https://raw.githubusercontent.com/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#e5f6ff"/></svg>' }));
+  await page.route('**/api/projects', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    creates += 1;
+    const sent = r.request().postDataJSON();
+    if (sent.flavorName !== 'Quickstart') fail(`${label}: the form submitted ${sent.flavorName}`);
+    await new Promise((resolve) => { finish = resolve; });
+    return r.fulfill({ status: 201, json: { project: { id: 'smoke-project', name: sent.name, region: 'us-south', configCount: 1, statusLabel: 'Draft', statusTone: 'neutral', outputs: [], consoleUrl: 'https://cloud.ibm.com/projects/smoke-project' } } });
+  });
+  const root = page.locator('#tc-drawer');
+  const says = async (locator, text, what) => {
+    const ok = await locator.filter({ hasText: text }).first().waitFor({ state: 'visible', timeout: 12000 }).then(() => true, () => false);
+    if (!ok) fail(`${label}: ${what}`);
+    return ok;
+  };
+  try {
+    await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
+    await page.locator('#tc-btn-new-project').first().click();
+    const card = root.locator('.tc-da-card', { has: page.locator('.tc-da-title:text-is("Two variations")') });
+    await card.locator('.tc-overflow-btn').click();
+    await root.locator('[role="menuitem"]:has-text("Preview diagram and cost")').first().click();
+    await says(card, 'For Quickstart · version 1.0.0', 'the tile preview does not start on the variation it deploys');
+    await card.locator('.tc-pub-pick select').first().selectOption('standard');
+    await says(card, 'For Standard · version 1.0.0', 'the tile preview does not switch variation');
+    await says(card, 'starts Quickstart', 'the tile does not say which variation its button starts');
+    // An update arrives while the panel is open.
+    version = '2.0.0';
+    await says(card, 'For Standard · version 2.0.0', 'an updated template still shows its old version in an open panel');
+
+    await card.locator('button:text-is("Configure & launch")').click();
+    const form = root.locator('form');
+    await says(form, 'Starts the Quickstart variation', 'the form does not say which variation it starts');
+    await form.locator('button:has-text("Diagram and cost")').first().click();
+    await says(form, 'For Quickstart · version 2.0.0', 'the form previews another variation than the one it submits');
+    // Looking around isn't an edit.
+    await form.locator('.tc-pub-pick select').first().selectOption('1');
+    const warns = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    if (await warns()) fail(`${label}: picking a diagram counts as an unsaved edit`);
+    await form.locator('[data-preview-tab="estimate"]').click();
+    const view = async (inside) => {
+      await form.locator('.tc-arch-preview-btn').first().click();
+      await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 5000 });
+      await inside();
+      await page.locator('#tc-drawer-close').click();
+      await root.locator('.tc-arch-canvas').waitFor({ state: 'hidden', timeout: 5000 });
+    };
+    await form.locator('input[type="text"]').first().fill('smoke-project');
+    await view(async () => {
+      if (!(await warns())) fail(`${label}: leaving the page with the viewer open loses typed values without a warning`);
+      await page.emulateMedia({ colorScheme: 'dark' });
+    });
+    if ((await form.locator('.tc-arch-preview-btn svg').first().getAttribute('data-theme')) !== 'dark') fail(`${label}: the thumbnail kept the old theme after the viewer closed`);
+    const start = form.locator('button[type="submit"]');
+    await start.click();
+    await view(async () => {});
+    if (!(await start.isDisabled())) fail(`${label}: Start works again while the project is being created`);
+    await start.click({ force: true }).catch(() => {});
+    await form.locator('.tc-arch-preview-btn').first().click();
+    await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 5000 });
+    finish();
+    await page.waitForTimeout(600);
+    await page.locator('#tc-drawer-close').click();
+    await says(root, 'Created draft "smoke-project"', 'a project created while the viewer was open came back as a form to submit again');
+    if (await form.count()) fail(`${label}: the submitted form is still there`);
+    if (creates !== 1) fail(`${label}: ${creates} create requests for one project`);
+    if (await warns()) fail(`${label}: a submitted form still warns about unsaved edits`);
+  } catch (err) {
+    fail(`${label}: ${String(err.message).split('\n')[0]}`);
+  }
+  checkErrors(errors, label);
+  summary.push(label);
+  await context.close();
 }
 
 /**
@@ -509,6 +624,7 @@ async function diagramThemes(browser, srv) {
 async function workplane(browser) {
   const srv = await startServer({ name: 'workplane', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
+    if (process.env.ONLY === 'start-form') return await templateStartForm(browser, srv);
     for (const theme of TS_THEMES) {
       await setWorkplaneTheme(srv.base, theme.theme);
       for (const vp of VIEWPORTS) {
@@ -679,7 +795,10 @@ async function workplane(browser) {
         await context.close();
       }
     }
-    if (VIEWPORTS.some((v) => v.name === '1440')) await diagramThemes(browser, srv);
+    if (VIEWPORTS.some((v) => v.name === '1440')) {
+      await templateStartForm(browser, srv);
+      await diagramThemes(browser, srv);
+    }
   } finally { srv.stop(); }
 }
 

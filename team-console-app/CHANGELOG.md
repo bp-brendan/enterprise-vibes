@@ -8,6 +8,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
   - **Publisher's diagram** opens in the same viewer as project diagrams, with zoom, pan, minimap, full screen and download, and closing it brings the panel back where you were. Templates with several diagrams let you switch. The picture always sits on white, and stays a picture: nothing in a publisher's file can run.
   - **What you'll get** draws the publisher's cost estimate in Workplane's diagram style: each service with its plan and monthly cost, the total, and the cost parts when you select one. It says what the total leaves out (services billed by usage, items with no price listed) and when the estimate was made, and never calls anything free.
 - **Fix: a template's preview could show another version's diagram.** Catalog versions aren't listed in order, so the last one isn't always the newest. The preview now uses the newest version of the chosen variation, the one an import takes.
+- **Clearer catalog tiles.** **Cost: see estimate** shows only when the version a tile stands for has an estimate to see, and **Add to team catalog** lists each variation once, by its current name.
 - **Agents:** `list_team_catalog` takes `includeCostEstimates` for a short summary of each template's published estimate, marked as an estimate.
 
 ## Unreleased
