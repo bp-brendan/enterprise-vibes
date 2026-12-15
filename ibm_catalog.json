@@ -4149,6 +4149,15 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "rotate_repo_webhook_secret",
+              "display_name": "Rotate Repo Webhook Secret",
+              "type": "number",
+              "required": false,
+              "hidden": true,
+              "default_value": 0,
+              "description": "Increase by 1 (0 → 1 → 2 …) to rotate the GitHub webhook secret on the next deploy. The new value is the repo_webhook_secret output; the previous secret keeps working for 7 days (overlap) so you can update the webhook in GitHub without missed deliveries. Default 0 (never rotated). Only ever increase it."
+            },
+            {
               "key": "console_keep_warm",
               "display_name": "Keep Teamspace Warm (paid)",
               "type": "boolean",
@@ -5146,6 +5155,15 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "rotate_repo_webhook_secret",
+              "display_name": "Rotate Repo Webhook Secret",
+              "type": "number",
+              "required": false,
+              "hidden": true,
+              "default_value": 0,
+              "description": "Increase by 1 (0 → 1 → 2 …) to rotate the GitHub webhook secret on the next deploy. The new value is the repo_webhook_secret output; the previous secret keeps working for 7 days (overlap) so you can update the webhook in GitHub without missed deliveries. Default 0 (never rotated). Only ever increase it."
+            },
+            {
               "key": "console_keep_warm",
               "display_name": "Keep Teamspace Warm (paid)",
               "type": "boolean",
@@ -6141,6 +6159,15 @@
               "hidden": true,
               "default_value": "",
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
+            },
+            {
+              "key": "rotate_repo_webhook_secret",
+              "display_name": "Rotate Repo Webhook Secret",
+              "type": "number",
+              "required": false,
+              "hidden": true,
+              "default_value": 0,
+              "description": "Increase by 1 (0 → 1 → 2 …) to rotate the GitHub webhook secret on the next deploy. The new value is the repo_webhook_secret output; the previous secret keeps working for 7 days (overlap) so you can update the webhook in GitHub without missed deliveries. Default 0 (never rotated). Only ever increase it."
             },
             {
               "key": "console_keep_warm",

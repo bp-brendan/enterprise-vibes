@@ -210,8 +210,40 @@ export function createGithubClient({ repo, token = '', fetchImpl = globalThis.fe
     };
   }
 
+  /** The repo's webhooks (needs the token's Webhooks read permission; admin:repo_hook for classic tokens). */
+  async function listHooks() {
+    const data = await call('GET', `${base}/hooks`, { query: { per_page: 100 }, what: `the webhooks of ${repo}` });
+    return (Array.isArray(data) ? data : []).map((h) => ({
+      id: Number(h.id),
+      active: h.active !== false,
+      events: Array.isArray(h.events) ? h.events.map(String) : [],
+      url: String(h.config?.url || ''),
+      contentType: String(h.config?.content_type || ''),
+      secretSet: Boolean(h.config?.secret),
+      lastResponse: h.last_response ? { code: h.last_response.code ?? null, status: String(h.last_response.status || ''), message: String(h.last_response.message || '').slice(0, 200) } : null
+    }));
+  }
+
+  /** The most recent deliveries of one webhook (newest first). */
+  async function listHookDeliveries(hookId, perPage = 5) {
+    const data = await call('GET', `${base}/hooks/${encodeURIComponent(hookId)}/deliveries`, { query: { per_page: perPage }, what: 'the webhook deliveries' });
+    return (Array.isArray(data) ? data : []).slice(0, perPage).map((d) => ({
+      id: Number(d.id),
+      guid: String(d.guid || ''),
+      at: String(d.delivered_at || ''),
+      event: String(d.event || ''),
+      action: d.action ? String(d.action) : '',
+      status: String(d.status || ''),
+      statusCode: Number(d.status_code) || 0,
+      redelivery: Boolean(d.redelivery),
+      durationSec: Number(d.duration) || 0
+    }));
+  }
+
   return {
     repo,
+    listHooks,
+    listHookDeliveries,
     getRepo,
     getCommit,
     readFolder,

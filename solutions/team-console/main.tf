@@ -54,6 +54,7 @@ module "team_console_core" {
   event_notifications_manage_destinations = var.event_notifications_manage_destinations
 
   console_keep_warm               = var.console_keep_warm
+  rotate_repo_webhook_secret      = var.rotate_repo_webhook_secret
   auto_register_orchestrate       = var.auto_register_orchestrate
   orchestrate_write_access        = var.orchestrate_write_access
   ai_provider                     = var.ai_provider

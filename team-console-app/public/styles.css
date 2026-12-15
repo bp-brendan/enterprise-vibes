@@ -4617,6 +4617,13 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-arch-badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .tc-arch-rel h4 { margin: 0 0 0.3rem; }
 .tc-arch-rel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+/* Full diagram / Overview and the overview's grouping; folded children as disclosures in the details panel. */
+.tc-arch-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.tc-arch-modes .tc-content-switcher { flex: 0 1 auto; }
+.tc-arch-fold { font-size: 0.82rem; }
+.tc-arch-fold summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+.tc-arch-fold summary:focus-visible { outline: 2px solid var(--tc-info-border); outline-offset: 2px; }
+.tc-arch-fold-list { margin: 0 0 0.4rem; padding-left: 1.1rem; overflow-wrap: anywhere; }
 .tc-arch-snap { display: flex; align-items: center; gap: 0.4rem; flex: 1 1 100%; font-size: 0.82rem; }
 .tc-arch-link { display: inline-flex; align-items: center; min-height: 44px; }
 @media (max-width: 900px) {

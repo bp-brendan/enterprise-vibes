@@ -12,6 +12,20 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - Optional IBM Cloud Event Notifications (`event_notifications_mode` off/auto/existing, `event_notifications_instance_crn`): Teamspace registers an API source, creates no topics up front, gets Publisher only on an adopted instance (Manager when it created the instance or `notifications.manageDestinations` is on), names everything `teamspace-…` and never deletes an adopted instance.
 - New fleet keys `notifications.enabled`, `notifications.routes` and deploy-time `notifications.manageDestinations`.
 
+**Repo webhook: setup checklist, lasting status, Test delivery, rotation with overlap.**
+
+- Customize → Repo → Webhook is a checklist with copy buttons: Payload URL, content type `application/json`, events (Pushes and Pull requests), where to reveal the `repo_webhook_secret` output, and status.
+- The last delivery and its outcome (importing → imported / already up to date / failed with the reason, ignored, rejected) are stored in the config bucket, so they survive restarts and scale to zero; a push still gets `202` at once and is imported in the background.
+- **Test delivery** sends a ping signed with the current secret to the payload URL and, if the GitHub token can read webhooks, checks the GitHub webhook's settings and lists its last 5 deliveries.
+- New hidden input `rotate_repo_webhook_secret` (all flavors, default 0): increase it by 1 to rotate the secret; the previous secret keeps working for 7 days (`REPO_WEBHOOK_SECRET_PREVIOUS`, `REPO_WEBHOOK_SECRET_PREVIOUS_UNTIL`). Existing deployments keep their current secret on upgrade.
+**Architecture diagrams: fewer boxes, fewer lines, an overview for large projects.**
+
+- Child resources fold into their parent with a "+N" tab (rules, listeners, pools, prefixes, routing tables, Code Engine secrets, App ID settings, DNS/CIS records, secrets, keys, topics, Cloudant databases, connections, cluster parts, toolchain tools); the details panel lists them. IAM policies and members fold into their access group, trusted profile or service ID. A VPC landing zone drops from 39 boxes to 22, a 92-box mix to 49.
+- Connectors: lines implied by others are dropped, lines into a container whose child already has one are gone, access granted by an IAM policy is dashed and data reads and writes are heavier, each in the legend.
+- Layout: tall lanes wrap into more columns, security and observability sit under what uses them, connectors stay out of group headers, and ordering keeps the fewest crossings (about half to a fifth of before on large projects).
+- Above 40 resources the viewer opens on an overview (by service or by module); select a group to expand it in place.
+- The catalog export redraws wide diagrams as bands on fewer columns so text stays at 12px, and offers the overview only when even that is too small.
+
 **Ask about a file** ([docs](../docs/team-console.md#ask-about-a-file)).
 
 - Paste, drop or attach up to 3 text files a question (`.log .txt .tf .tfvars .json .yaml .yml .md .csv`, 200 KB each); a long paste becomes an attachment. Accessible chips with size, masked count, token estimate and a labelled remove button; changes are announced.

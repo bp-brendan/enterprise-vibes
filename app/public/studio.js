@@ -2673,9 +2673,10 @@
     const where = `Watching ${watch.repo} (${watch.branch}${watch.subfolder ? `, folder ${watch.subfolder}` : ''}).`;
     let lastText = ' No pushes received yet.';
     if (last) {
-      lastText = last.ok
-        ? ` Last deploy ${formatWhen(last.at)}: ${String(last.commit || '').slice(0, 7)}, ${last.files} files.`
-        : ` Last push ${formatWhen(last.at)} failed: ${last.error}`;
+      const sha7 = String(last.commit || '').slice(0, 7);
+      if (last.status === 'accepted') lastText = ` Push ${sha7} received ${formatWhen(last.at)}: deploying now. Refresh in a minute.`;
+      else if (last.ok) lastText = ` Last deploy ${formatWhen(last.at)}: ${sha7}, ${last.files} files.`;
+      else lastText = ` Last push ${sha7} ${formatWhen(last.at)} failed: ${last.error}`;
     }
     repoEls.watchStatus.textContent = where + lastText;
   }
