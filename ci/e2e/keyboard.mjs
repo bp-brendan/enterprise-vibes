@@ -116,7 +116,7 @@ async function keyboardFlows(browser, base) {
   });
   // Live architecture: the tile's diagram icon button by keyboard; arrows pan, + zooms, Tab reaches the resources,
   // arrow keys move between them, Enter selects (the details panel fills), Escape clears.
-  await keyboardDrawer(page, 'architecture', '.tc-project-diagram', async () => {
+  await keyboardDrawer(page, 'architecture', '.tc-project-diagram >> nth=0', async () => {
     const canvas = page.locator('#tc-drawer .tc-arch-canvas');
     await canvas.waitFor({ state: 'visible' });
     await canvas.focus();
@@ -140,7 +140,7 @@ async function keyboardFlows(browser, base) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
     if ((await page.locator('#tc-drawer .tc-arch-inspect-title').textContent()) !== 'Details') throw new Error('Escape did not clear the selection');
-  }, { returnTo: '.tc-project-diagram' });
+  }, { returnTo: '.tc-project-diagram >> nth=0' });
   checkErrors(errors, 'keyboard flows');
   await context.close();
 }

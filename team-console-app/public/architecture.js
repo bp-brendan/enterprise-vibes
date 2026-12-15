@@ -12,6 +12,7 @@ export function initArchitectureUi(helpers) {
 
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 3;
+const FIT_MIN = 0.7;
 const fileSafe = (s) => String(s || 'project').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60);
 
 function download(name, blob) {
@@ -310,9 +311,12 @@ async function renderViewer(body, projectId, projectName) {
     function fit() {
       const cw = canvas.clientWidth || 800;
       const ch = canvas.clientHeight || 500;
-      view.s = clampZoom(Math.min(cw / layout.width, ch / layout.height, 1.25) * 0.96);
-      view.tx = (cw - layout.width * view.s) / 2;
-      view.ty = (ch - layout.height * view.s) / 2;
+      // Fit, but never so small that a resource is under a 44px target (64px nodes at 0.7 are 45px): a larger
+      // diagram starts at its top left and pans, with the minimap showing the rest.
+      const want = Math.min(cw / layout.width, ch / layout.height, 1.25) * 0.96;
+      view.s = clampZoom(Math.max(FIT_MIN, want));
+      view.tx = want >= FIT_MIN ? (cw - layout.width * view.s) / 2 : 16;
+      view.ty = want >= FIT_MIN ? (ch - layout.height * view.s) / 2 : 16;
       applyView();
     }
     function reset() {
