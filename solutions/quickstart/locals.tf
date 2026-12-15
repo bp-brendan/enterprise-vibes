@@ -76,7 +76,9 @@ locals {
   # In "report" / "disabled" mode the public endpoint is kept so the default deploy behaves exactly as before.
   cos_public_endpoint = "https://s3.${var.region}.cloud-object-storage.appdomain.cloud"
   cos_direct_endpoint = "https://s3.direct.${var.region}.cloud-object-storage.appdomain.cloud"
-  cos_endpoint        = var.cbr_enforcement_mode == "enabled" ? local.cos_direct_endpoint : local.cos_public_endpoint
+  # "off": this deployment creates no CBR zone or rule (enable_cbr = false).
+  cbr_mode     = var.enable_cbr ? var.cbr_enforcement_mode : "off"
+  cos_endpoint = local.cbr_mode == "enabled" ? local.cos_direct_endpoint : local.cos_public_endpoint
 
   # App ID resolution
   create_appid_instance = var.existing_appid_instance_crn == null || trimspace(var.existing_appid_instance_crn) == ""
@@ -106,6 +108,10 @@ locals {
   google_oauth_redirect_uri = "https://${local.appid_region}.appid.cloud.ibm.com/oauth/v4/${local.appid_guid}/Google/callback"
   # Where the set-your-password email sends the owner after App ID's "password changed" page.
   studio_signin_url = "${ibm_code_engine_app.studio.endpoint}/studio"
+
+  # Wording for the one App ID set-your-password email, which the owner and invited colleagues share.
+  password_email_google_hint = local.google_signin_enabled ? ", or with Google if this is your Google address" : ""
+  password_email_invite_hint = local.colleague_invite ? "Invited to use a tool? Open the tool link you were sent. " : ""
 
   # Deploy-time set-your-password email: only for a real owner email this deployment created a user for.
   send_owner_password_email = local.password_email_enabled && local.owner_email_known
@@ -265,6 +271,13 @@ check "sso_needs_managed_appid" {
   assert {
     condition     = !local.sso_requested || local.manage_appid_owner_signin
     error_message = "Company SSO inputs are set, but this deployment does not manage the existing App ID instance (manage_existing_appid_settings is not true), so SSO was NOT configured. Set manage_existing_appid_settings = true, or configure SAML on that instance yourself."
+  }
+}
+
+check "cbr_mode_without_cbr" {
+  assert {
+    condition     = var.enable_cbr || var.cbr_enforcement_mode != "enabled"
+    error_message = "cbr_enforcement_mode is \"enabled\" but enable_cbr is false, so no network rule is created and nothing is blocked. Set enable_cbr = true (the deployer needs the Context-Based Restrictions Administrator role) to enforce it."
   }
 }
 
