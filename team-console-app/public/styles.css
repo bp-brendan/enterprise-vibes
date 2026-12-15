@@ -4436,13 +4436,14 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-connect-pane { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
 .tc-connect-pane.is-revealed { animation: tc-fade-in 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .tc-connect-pane.is-revealed { animation: none; } }
-.tc-connect-group { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.85rem; }
-.tc-connect-group .tc-connect-group-title { margin: 0; }
-.tc-connect-group-hint { margin: 0; }
-.tc-band.tc-connect-group.is-signin { background: color-mix(in srgb, var(--tc-accent-blue) 7%, var(--tc-surface)); border-color: color-mix(in srgb, var(--tc-accent-blue) 30%, var(--tc-border)); }
-.tc-band.tc-connect-group.is-key { background: var(--tc-surface); }
-.tc-band.tc-connect-group.is-files { background: color-mix(in srgb, var(--tc-ink-secondary) 6%, var(--tc-surface)); }
-@media (forced-colors: active) { .tc-band.tc-connect-group { background: Canvas; } }
+/* Connect: three stacked collapsibleSections with filled header bars (one style; no tinted bands). */
+.tc-connect-ways { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-connect-ways > .tc-settings-accordion { overflow: hidden; }
+.tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head { width: 100%; min-height: 44px; text-align: left; background: var(--tc-surface-subtle); border: 0; border-radius: 0; font: inherit; color: inherit; }
+.tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head:hover { background: color-mix(in srgb, var(--tc-ink-secondary) 10%, var(--tc-surface)); border-radius: 0; }
+.tc-connect-ways > .tc-settings-accordion.is-open > .tc-settings-accordion-body { animation: tc-fade-in 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .tc-connect-ways > .tc-settings-accordion.is-open > .tc-settings-accordion-body { animation: none; } .tc-connect-ways .tc-settings-accordion-caret { transition: none; } }
+@media (forced-colors: active) { .tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head { background: ButtonFace; color: ButtonText; } }
 .tc-member-skills { display: flex; flex-direction: column; gap: 0.6rem; }
 .tc-member-skill { display: flex; flex-direction: column; gap: 0.4rem; }
 .tc-member-skill-steps { margin: 0; padding-left: 1.2rem; }
