@@ -16,6 +16,8 @@ export const OWNER_TAG = 'workplane-owner';
 export const TORN_DOWN_TAG = 'workplane-torn-down';
 export const TEARDOWN_FAILED_TAG = 'workplane-teardown-failed';
 export const TEARDOWN_TXN_TAG = 'workplane-teardown-txn';
+/** The teardown job asked for an undeploy, for the timer in its value (an extended timer starts over). */
+export const TEARDOWN_ASKED_TAG = 'workplane-teardown-asked';
 /** Private Catalog offering tag that marks a template as eligible. */
 export const EPHEMERAL_READY_TAG = 'workplane:ephemeral_ready';
 export const TEARDOWN_MODES = ['off', 'warn-only', 'on'];
@@ -75,13 +77,15 @@ export function selfDestructFromTags(tags = []) {
   if (!expires) return null;
   const tornDown = tagValue(tags, TORN_DOWN_TAG);
   const failed = tagValue(tags, TEARDOWN_FAILED_TAG);
+  const asked = tagValue(tags, TEARDOWN_ASKED_TAG);
   return {
     expiresAt: expires.toISOString(),
     expiresTag: `${EXPIRES_TAG}:${tagValue(tags, EXPIRES_TAG)}`,
     owner: tagValue(tags, OWNER_TAG) || '',
     tornDownAt: tornDown ? parseExpiry(tornDown)?.toISOString() || tornDown : '',
     teardownFailedAt: failed ? parseExpiry(failed)?.toISOString() || failed : '',
-    teardownTransactionId: tagValue(tags, TEARDOWN_TXN_TAG)
+    teardownTransactionId: tagValue(tags, TEARDOWN_TXN_TAG),
+    ...(asked ? { teardownAskedFor: asked } : {})
   };
 }
 

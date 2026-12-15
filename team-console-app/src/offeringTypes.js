@@ -67,8 +67,8 @@ const flavorKey = (v) => lower(v?.flavor?.name || v?.flavor?.label);
 export const versionFlavorLabel = (v) => String(v?.flavor?.label || v?.flavor?.name || 'Default').trim();
 
 /**
- * True for a version Workplane itself imported from the team's catalog.json: it stays a draft in Catalog Management
- * (Workplane never validates it there), and was approved when the file was. Only the exact version and flavors the file
+ * True for a version Workplane itself imported from the team's catalog.json: Workplane makes it a
+ * pre-release there (never validated), and it was approved when the file was. Only the exact version and flavors the file
  * declares count. With no flavors declared, that's the version without one, or the only flavor there is at that version.
  */
 function importedByWorkplane(offering, v, imported) {
@@ -125,7 +125,7 @@ export function classifyOffering(offering, { imported = [] } = {}) {
       ? 'No versions yet. An Admin adds one in Catalog Management.'
       : all.every((s) => s === 'deprecated')
         ? 'Every version is deprecated. An Admin adds a newer version in Catalog Management.'
-        : 'No version is ready yet. An Admin validates one in Catalog Management.';
+        : 'No version is ready yet. An Admin validates one in Catalog Management and chooses Ready to share (it stays inside the account).';
   }
   return out;
 }

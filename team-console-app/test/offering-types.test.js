@@ -349,7 +349,7 @@ test('no version locator, no project: refused before anything is created in IBM 
     posts.push({ url, body: opts.body ? JSON.parse(opts.body) : null });
     return jsonResponse(url.endsWith('/configs') ? { id: 'cfg-1' } : { id: 'p1', crn: 'crn:p1', definition: { name: 'web-dev' } }, 201);
   };
-  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, teamName: 'Team' }, { iamClient, fetchImpl });
+  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, resourceGroupName: 'team-rg', teamName: 'Team' }, { iamClient, fetchImpl });
   const body = { name: 'web-dev', offeringName: 'Web', catalogId: CAT, offeringId: 'web', inputs: {} };
   await assert.rejects(svc.createProject(body), (e) => e.statusCode === 409 && /Web has no imported version to deploy yet, so no project was created/.test(e.message));
   assert.equal(posts.length, 0);

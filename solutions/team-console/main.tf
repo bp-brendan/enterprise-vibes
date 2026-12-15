@@ -49,6 +49,7 @@ module "team_console_core" {
   orchestrate_instance_crn        = var.orchestrate_instance_crn
 
   console_keep_warm          = var.console_keep_warm
+  rotate_bootstrap_token     = var.rotate_bootstrap_token
   rotate_repo_webhook_secret = var.rotate_repo_webhook_secret
   auto_register_orchestrate  = var.auto_register_orchestrate
   orchestrate_write_access   = var.orchestrate_write_access
@@ -65,4 +66,20 @@ module "team_console_core" {
   event_notifications_mode                = var.event_notifications_mode
   event_notifications_instance_crn        = var.event_notifications_instance_crn
   event_notifications_manage_destinations = var.event_notifications_manage_destinations
+}
+
+# Plan warnings for what one click deploys need from the account; both are outputs too. They live here, not in the
+# module, so `terraform test` can expect them.
+check "projects_authorizations" {
+  assert {
+    condition     = module.team_console_core.projects_authorizations_note == ""
+    error_message = module.team_console_core.projects_authorizations_note
+  }
+}
+
+check "deploy_lite_instances" {
+  assert {
+    condition     = module.team_console_core.deploy_lite_note == ""
+    error_message = module.team_console_core.deploy_lite_note
+  }
 }

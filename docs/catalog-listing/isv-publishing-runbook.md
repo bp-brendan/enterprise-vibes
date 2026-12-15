@@ -40,7 +40,7 @@ Order: GitHub release → public image → private catalog import and validation
    - **Carbon** (Quickstart with `design_system = "carbon"`)
 4. For each flavor, check the configuration tab:
    - **No inputs to fill in.** Quickstart shows none other than the reserved `ibmcloud_api_key` (supplied by the project's authentication, not typed); Carbon and Internal Tools also show the five optional `sso_*` inputs, empty. Everything else is hidden and prefilled; `region` defaults to `us-south`.
-   - Outputs include `next_steps_text`, `next_step_primary_label` (**Open your studio**), `next_step_primary_url`, `studio_url`, `site_url`, and the sensitive `studio_launch_url` and `admin_initial_password`. Workplane flavors show `next_steps_text`, **Open Workplane** (`next_step_primary_url`), `workplane_url` and the sensitive `workplane_launch_url`. Projects shows the `next_step*` outputs as the deployment's next steps (the same output names terraform-ibm-modules DAs use); `hosted_site_url` remains as a deprecated alias (Clubhouse).
+   - Outputs include `next_steps_text`, `next_step_primary_label` (**Open your studio**), `next_step_primary_url`, `studio_url`, `site_url`, and the sensitive `studio_launch_url` (no password output). Workplane flavors show `next_steps_text`, **Open Workplane** (`next_step_primary_url`), `workplane_url` and the sensitive `workplane_launch_url`. Projects shows the `next_step*` outputs as the deployment's next steps (the same output names terraform-ibm-modules DAs use); `hosted_site_url` remains as a deprecated alias (Clubhouse).
    - The architecture diagram and IAM permissions render.
 
 ## 3. Validate both flavors

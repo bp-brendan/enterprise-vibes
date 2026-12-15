@@ -176,6 +176,8 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       }
       const fresh = (target?.id && (await cm.getTeamOffering(target.id))) || target;
       const mine = versionsAt(fresh, version, scope);
+      // Drafts are for catalog editors only: make what was imported usable by the deploy profile (catalog Viewer).
+      for (const v of mine) await cm.makeUsable?.(fresh, v);
       const privateVersions = mine
         .filter((v) => typeof v.version_locator === 'string')
         .map((v) => ({ flavor: String(v.flavor?.name || ''), label: String(v.flavor?.label || v.flavor?.name || ''), locator: v.version_locator }));

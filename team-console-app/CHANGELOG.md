@@ -12,6 +12,39 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
+**Starting a project now matches IBM Cloud's APIs at every step.** In 2.8.3, **Deploy** failed on its first call (`401`, "User not authorized"). Update Workplane in IBM Cloud Projects to get the new access.
+
+- **Creating the project:** Workplane sends its resource group's name, which is what the Projects API takes, instead of its ID, and no longer cuts names off at 40 characters. Its trusted profile gets the access IBM requires to create projects: **Viewer on the resource group itself** and **Schematics Editor and Manager** in that group (it was Reader). Without a known group name it stops and says so.
+- **Regions:** IBM Cloud Projects isn't in every region. For Tokyo and Sydney the project is kept in Dallas and the template still gets your region. Templates with no region input aren't sent one.
+- **Trusting the project:** IAM's `409` means too many updates at once. Workplane took it for "already trusted"; now it waits and tries again.
+- **Reading the template:** the Deploys access group gets **Viewer on the team catalog**. Versions Workplane imports become pre-releases in your private catalog, because drafts are for catalog editors only. Nothing is shared outside your account, and a version that isn't ready says so.
+- **Deploy again** validates again after a failed validation or deploy, instead of reporting the old failure. A project created seconds ago that IBM Cloud can't find yet is waited for. A step that never starts is reported after five minutes, not four hours.
+- **Why it failed** now comes from the Schematics job and the configuration's error, not an event ID.
+- **No leftovers:** if the template can't be added, Workplane checks that the new project is empty and removes it, so the same name works again.
+- **Outputs stay hidden unless they're known not to be secret:** IBM's flag decides, or the template's own when IBM doesn't say. One-time sign-in links, passwords, secrets, tokens and keys are never shown, to people, Ask or agents.
+- **Whoever starts a project owns it.** For a template with an `admin_email` input, such as Enterprise Vibes Clubhouse, Workplane fills in the email of the person starting it (or the person an agent works for) unless someone set one. The confirm shows **Owner**, and **Change settings** changes it. The address stays out of outputs, agents, the repo and logs.
+- **First sign-in:** after the deploy, the project panel tells that person what happens next, such as the set-your-password email or Google, without showing anyone the one-time sign-in link.
+- **Outputs and needs-attention items** are read from each configuration; IBM's list doesn't include them. More than 50 projects are listed.
+- **Architecture diagrams** read Terraform state from the documented Schematics address, in the workspace's own region.
+- **An Admin who deploys a member's draft** doesn't become its owner: **Deploy** shows the project's owner first, and you can change it.
+- **Adding a template** now says plainly that deploys run with access to Workplane's own data and to account access settings, so only add templates you trust. For teams that can't accept that, the docs explain `one_click_deploy_profile = false`.
+- **Self-destruct timer:** a project whose configurations can't be read, or with an earlier version that may still hold resources, is never marked torn down. Each undeploy is asked for once, and removing the failure tag now really tries once more.
+- **Two new checks** (outputs and plan warnings): `projects_authorizations_note` when IBM Cloud Projects isn't set up in the account yet, and `deploy_lite_note` when the account's free Lite instances are in a group deploys can't reach. [More](../docs/team-console.md#one-click-deploy-templates).
+
+**Errors you can read**
+
+- A failed call shows one plain sentence and what to do next, never JSON. The transaction ID is under **Details** (Admins also see what IBM Cloud answered).
+- A failed deploy is explained next to the Deploy button you pressed, with **Deploy again** in the project's panel. The message at the bottom is short and no longer covers the panel.
+
+**Also**
+
+- Workplane needs a Pay-As-You-Go (or Subscription) account, because Code Engine does. The docs said Lite accounts work.
+- The catalog's product version matches the release, so adding Workplane to another catalog no longer offers 1.0.0.
+- [Upgrading an existing workspace to Terraform 1.14](../docs/support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027) has steps that work, with commands for IBM Cloud Shell.
+- Demo sample data uses `workplane.example` addresses.
+
+**Architecture diagrams**
+
 - **Architecture diagrams in colour, the way IBM draws them** ([docs](../docs/team-console.md#live-architecture)). Each function group now has one Carbon colour for its outline, its light fill, the bar and icon beside its name, and its resources' icon blocks: networking cyan, compute green, storage and databases blue, AI purple, observability teal, integration dark purple, security black (white in dark), the rest gray. Red, orange and yellow only ever mean status. Connectors stay neutral, and the legend now names every colour in use. The viewer, details preview, snapshots, SVG, PNG and catalog export all match.
 - **Expanded overview groups are containers.** Expanding a box keeps its resources together in a labelled container inside their group, instead of spreading them through it. Boxes that are still closed have a side bar rather than an icon block.
 - **High contrast diagrams.** The High contrast theme, or the system's contrast setting, draws diagrams with stronger colours, 2px outlines and black or white lines.
@@ -19,6 +52,15 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Follow one resource's connections.** Selecting a resource keeps its own connectors strong and fades the rest.
 - **Long names stay in their box.** Resource and group names are shortened by how wide they are, so capitals no longer run over the edge.
 - **Change the colours in the `carbon-diagram-style` skill:** `color.Networking: Cyan 50, Cyan 30` (light, dark). Status colours (and magenta, which looks like red), unknown swatches and steps outside IBM's range are refused, keep the default and are explained to Admins in the viewer. Edited copies of the skill keep working and get the new colours; a colour setting that no longer works goes back to the default by itself instead of undoing all of them.
+
+**Launch link**
+
+- **The launch link expires after 7 days.** `workplane_launch_url` works once, within 7 days of being issued, checked against the server's clock. An expired or used link says what to do, or takes you in if you're already signed in. On an existing deployment the 7 days start at the update.
+- **Can't sign in? Get a new launch link at any time:** change the new hidden input `rotate_bootstrap_token` to any new value and deploy. Before this, a used launch link couldn't be replaced. Don't clear the input afterwards, which issues a new link too. A new link doesn't end sessions the old one started, so if a link may have been stolen, also choose **Sign everyone out** in the profile menu.
+- **Link scanners can't use up the launch link.** Opening it shows a **Continue to Workplane** button; only the button signs you in. Two app instances can't both accept the same link.
+
+**Home and Start a project**
+
 - **Use case tiles on an empty Apps area:** the app icons and "+N more" are now the button that shows the apps, in line at the bottom of each tile. The separate **See apps** link is gone.
 - **Project tiles** no longer show who started or created the project. It's in the project's details, under **Owner**.
 - **Clear all** in Manage team apps is now quiet text instead of a button.

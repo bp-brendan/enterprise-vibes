@@ -101,6 +101,21 @@ export function signInProvider(claims) {
   return named.length === 1 ? named[0] : null;
 }
 
+// The one-time launch link works for 7 days after Terraform issued its token (BOOTSTRAP_TOKEN_ISSUED_AT).
+export const LAUNCH_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const ISSUED_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const ISSUED_AT_SKEW_MS = 60 * 60 * 1000;
+
+/**
+ * Whether a launch link issued at `issuedAt` (RFC 3339) has expired, by the server's clock. Fails closed: a missing or
+ * invalid time, or one more than an hour ahead, counts as expired.
+ */
+export function launchLinkExpired(issuedAt, nowMs = Date.now()) {
+  const issued = ISSUED_AT_RE.test(String(issuedAt || '')) ? Date.parse(issuedAt) : NaN;
+  if (!Number.isFinite(issued) || issued - nowMs > ISSUED_AT_SKEW_MS) return true;
+  return nowMs - issued >= LAUNCH_LINK_TTL_MS;
+}
+
 export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now(), userDirectory = null, samlStatus = null } = {}) {
   const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
 
@@ -250,6 +265,9 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     if (await isBootstrapConsumed()) {
       return { ok: false, status: 403, code: 'used', reason: 'This one-time launch link has already been used.' };
     }
+    if (launchLinkExpired(config.bootstrapTokenIssuedAt, now())) {
+      return { ok: false, status: 403, code: 'expired', reason: 'This one-time launch link has expired.' };
+    }
     return { ok: true };
   }
 
@@ -278,7 +296,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     if (!(await getOwnerEmail())) {
       return 'App ID sign-in is not set up yet because this studio has no owner email. ' +
         'Open the one-time studio_launch_url from IBM Cloud Projects first and finish "Set up sign-in", ' +
-        'or set admin_email in IBM Cloud Projects and redeploy.';
+        'or set admin_email in IBM Cloud Projects and redeploy. Link used or expired? Change rotate_bootstrap_token there and deploy for a new one.';
     }
     return null;
   }

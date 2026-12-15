@@ -1,5 +1,5 @@
 import { httpError, logError } from '../errors.js';
-import { keepUpstream, upstreamError } from '../upstream.js';
+import { plainText, keepUpstream, upstreamError } from '../upstream.js';
 
 const DEMO_MEMBERS = [
   { iamId: 'IBMid-6620001BF', email: 'alex@workplane.example', name: 'Alex B.', role: 'admin', status: 'ACTIVE' },
@@ -275,7 +275,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
         throw upstreamError('IBM Cloud User Management', inviteRes, {
           bodyText: detail,
           statusCode: status,
-          message: `Could not invite ${cleanEmail} via IBM Cloud User Management (${inviteRes.status})${detail ? `: ${detail.slice(0, 140)}` : ''}`
+          message: `Could not invite ${cleanEmail} via IBM Cloud User Management (${inviteRes.status})${plainText(detail, 140) ? `: ${plainText(detail, 140)}` : ''}`
         });
       }
       const inviteData = await inviteRes.json().catch(() => ({}));

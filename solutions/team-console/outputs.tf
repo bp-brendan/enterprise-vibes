@@ -6,21 +6,21 @@ output "workplane_url" {
 }
 
 output "workplane_launch_url" {
-  description = "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. In IBM Cloud Projects, open the configuration's Outputs and reveal it. After it is used, sign in at workplane_url."
+  description = "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. In IBM Cloud Projects, open the configuration's Outputs and reveal it. It works once and expires 7 days after it was issued; after that, sign in at workplane_url. Can't sign in? Set rotate_bootstrap_token to a new value and deploy for a fresh link."
   value       = module.team_console_core.workplane_launch_url
   sensitive   = true
 }
 
 output "next_steps_text" {
   description = "Short next step shown in IBM Cloud Projects. The full guide is the getting_started output."
-  value       = "Open Workplane. First visit: use the sensitive workplane_launch_url output to sign in once as Admin. More in the getting_started output."
+  value       = "Open Workplane. First visit, within 7 days: use the sensitive workplane_launch_url output to sign in once as Admin (later, rotate_bootstrap_token issues a new one). More in the getting_started output."
 }
 
 output "getting_started" {
   description = "Full first-run guide. The short version is next_steps_text."
   value = join("\n", [
     "Your Workplane is ready.",
-    "1. First visit: reveal the sensitive workplane_launch_url output (Outputs list) and open it. It signs you in once as Admin, without a password.",
+    "1. First visit: reveal the sensitive workplane_launch_url output (Outputs list) and open it. It signs you in once as Admin, without a password, and expires after 7 days. Can't get in later? Change the hidden input rotate_bootstrap_token to any new value and deploy for a new link.",
     "2. Bookmark Workplane (the Open Workplane button, or the workplane_url output): ${module.team_console_core.workplane_url}",
     "3. Later visits: sign in there with your IBM Cloud email (Google, or email and password). Only people in the Workplane Users or Admins access group get in; invite teammates from Workplane's Team panel.",
     "4. The first request after a quiet spell can take 10-30 seconds while Workplane wakes up.",
@@ -89,8 +89,18 @@ output "resource_group_id" {
 }
 
 output "resource_group_note" {
-  description = "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
+  description = "Which resource group Workplane uses and why."
   value       = module.team_console_core.resource_group_note
+}
+
+output "projects_authorizations_note" {
+  description = "Empty when IBM Cloud Projects is set up in this account; otherwise the one-time step an account administrator takes before projects can deploy."
+  value       = module.team_console_core.projects_authorizations_note
+}
+
+output "deploy_lite_note" {
+  description = "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
+  value       = module.team_console_core.deploy_lite_note
 }
 
 output "cos_bucket_name" {

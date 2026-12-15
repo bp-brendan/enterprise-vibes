@@ -13,6 +13,9 @@ import { upstreamDetails } from '../upstream.js';
 import { cleanBaseUrl, parseSecretCrn } from './aiProvider.js';
 import { enBaseUrl } from '../eventNotifications.js';
 
+/** Regions with their own Schematics endpoint (https://<region>.schematics.cloud.ibm.com). */
+export const SCHEMATICS_REGIONS = ['us-south', 'us-east', 'eu-de', 'eu-gb', 'ca-tor', 'ca-mon', 'us', 'eu'];
+
 const MINUTE = 60_000;
 const RETRY_STATUSES = new Set([429, 502, 503, 504]);
 const NULL_BODY = new Set([101, 204, 205, 304]);
@@ -35,6 +38,8 @@ export function ibmEndpoints(config = {}) {
     { name: 'projects', prefix: config.projectsApiUrl, ttlMs: MINUTE, service: 'IBM Cloud Projects' },
     { name: 'tagging', prefix: config.taggingApiUrl, ttlMs: MINUTE, service: 'IBM Cloud Global Tagging' },
     { name: 'schematics', prefix: config.schematicsApiUrl, ttlMs: MINUTE, service: 'IBM Cloud Schematics' },
+    // Workspaces answer at their own region's endpoint (src/services/ibmProjects.js workspaceFromCrn).
+    ...SCHEMATICS_REGIONS.map((r) => ({ name: 'schematics', prefix: `https://${r}.schematics.cloud.ibm.com/`, ttlMs: MINUTE, service: 'IBM Cloud Schematics' })),
     { name: 'resource-controller', prefix: 'https://resource-controller.cloud.ibm.com', ttlMs: MINUTE, service: 'IBM Cloud Resource Controller' },
     { name: 'status', prefix: 'https://cloud.ibm.com/status/', ttlMs: 5 * MINUTE, timeoutMs: 10_000, service: 'IBM Cloud status' },
     { name: 'iam-groups', prefix: config.iamGroupsApiUrl, ttlMs: 0, service: 'IBM Cloud IAM' },

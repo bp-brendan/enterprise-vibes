@@ -80,6 +80,7 @@ async function withServer(overrides, deps, fn) {
     storageMode: 'local',
     localDataDir: dir,
     bootstrapToken: BOOT,
+    bootstrapTokenIssuedAt: new Date().toISOString(),
     sessionSecret: 'session-secret-deploy-test',
     adminEmail: 'owner@example.com',
     ...overrides
