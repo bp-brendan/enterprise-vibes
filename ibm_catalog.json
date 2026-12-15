@@ -3556,7 +3556,7 @@
         "free-tier"
       ],
       "short_description": "A team home page for IBM Cloud, plus one prompt that gives every coding agent your projects, skills and notes. $0 on free plans.",
-      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles, shortcuts, every project with its outputs and architecture diagram, Team Notes and a Status Pulse.\n- Broadcast banners from Admins, shown first on Home and to AI.\n\n### AI that knows your team\n\n- Ask runs Team skills and Starter skills such as **Catch me up** and **Format a team note**, from a button or with `/skill-name`.\n- Work with AI gives any coding agent one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Governed self-service\n\n- Admins pick approved templates for the Team Catalog. **One click deploy** templates need no inputs: Workplane validates, approves and deploys them through IBM Cloud Projects and shows each stage on the project.\n- An opt-in self-destruct timer tears down short-lived projects, with a live countdown on each one.\n- Keep the configuration in GitHub with history and rollback; governed changes go through pull requests.\n\n### Run by a Platform Team\n\n- Fleet policy sets and locks Admin settings across teams, shown as \"Locked by Platform Team\".\n- Admins see IBM's transaction and request IDs when a cloud call fails, ready for a support case.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app manages only its own team groups, App ID, config bucket and Team Catalog, creates projects in its resource group and uses watsonx.ai.\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.\n- The **Demo** flavor is ready for demos and trials: sample content, two One click starter templates, a 24-hour self-destruct timer and its own resource group.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
+      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles, shortcuts, every project with its outputs and architecture diagram, Team Notes and a Status Pulse.\n- Broadcast banners from Admins, shown first on Home and to AI.\n\n### AI that knows your team\n\n- Ask runs Team skills and Starter skills such as **Catch me up** and **Format a team note**, from a button or with `/skill-name`.\n- Work with AI gives any coding agent one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Governed self-service\n\n- Admins pick approved templates for the Team Catalog. **One click deploy** templates need no inputs: Workplane validates, approves and deploys them through IBM Cloud Projects and shows each stage on the project.\n- An opt-in self-destruct timer tears down short-lived projects, with a live countdown on each one.\n- Keep the configuration in GitHub with history and rollback; governed changes go through pull requests.\n\n### Run by a Platform Team\n\n- Fleet policy sets and locks Admin settings across teams, shown as \"Locked by Platform Team\".\n- Admins see IBM's transaction and request IDs when a cloud call fails, ready for a support case.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app runs as its own trusted profile. It manages its two team groups, App ID, config bucket, Team Catalog and its own Code Engine project's secrets; creates, tags and undeploys projects and reads Schematics state in its resource group; invites people into the account (unless `enable_invites = false`); and uses watsonx.ai. Optional extras: one Secrets Manager secret (an AI provider key) and Event Notifications.\n- Members can view and deploy projects in that resource group (IBM Cloud Projects Editor, which also allows creating projects there in IBM Cloud Projects). Neither Users nor Admins can read the config bucket directly.\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.\n- The **Demo** flavor is ready for demos and trials: sample content, two One click starter templates, a 24-hour self-destruct timer and its own resource group.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
@@ -3623,39 +3623,54 @@
               "notes": "Viewer on the target resource group (or Editor on Resource group account management to create a new resource group)."
             },
             {
-              "service_name": "globalcatalog-collection",
+              "service_name": "iam-identity",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Private Team Catalog and grant the Users/Admins Access Groups and Trusted Profile catalog permissions."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins IAM Access Groups, their additive policies, and seed initial Admins."
-            },
-            {
-              "service_name": "iam-identity",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Administrator"
-              ],
-              "notes": "Create the Workplane Trusted Profile and link it to the Code Engine app."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only."
             },
             {
               "service_name": "user-management",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Workplane trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+              "notes": "Give the trusted profile user-management Editor to invite people into the account (Viewer when enable_invites = false)."
             },
             {
               "service_name": "project",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Workplane resource group."
+              "notes": "In the Workplane resource group: Users get Viewer and Editor (to deploy the projects they start), Admins Administrator, the trusted profile Viewer and Editor (creates, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+            },
+            {
+              "service_name": "globalcatalog-collection",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
+            },
+            {
+              "service_name": "schematics",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Give the trusted profile Schematics Reader in the Workplane resource group (live architecture diagrams, self-destruct cleanup check)."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project, app, secrets and (when the self-destruct timer is on) the teardown job and its cron subscription. Users get Viewer, Admins Editor and Administrator, the trusted profile Writer on its own project (notification webhook secret)."
             },
             {
               "service_name": "cloud-object-storage",
@@ -3663,21 +3678,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create or reuse the COS Lite instance and bucket for Workplane config, notes, and skills."
-            },
-            {
-              "service_name": "pm-20",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Administrator"
-              ],
-              "notes": "Provision or reuse watsonx.ai Runtime Lite and grant the Trusted Profile access."
-            },
-            {
-              "service_name": "data-science-experience",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor"
-              ],
-              "notes": "Provision or reuse watsonx.ai Studio (free-v1) and project."
+              "notes": "Create or reuse the Object Storage Lite instance and the config bucket, and give the trusted profile Writer on that bucket only. The access groups get no bucket access."
             },
             {
               "service_name": "appid",
@@ -3685,22 +3686,50 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Graduated Tier App ID instance, configure Cloud Directory, Google, and optional SAML Company SSO."
+              "notes": "Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
             },
             {
-              "service_name": "codeengine",
+              "service_name": "pm-20",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "When enable_watsonx_ai is true (default): provision or reuse watsonx.ai Runtime Lite; Users get Viewer and Writer, Admins Editor and Administrator, the trusted profile Viewer and Writer."
+            },
+            {
+              "service_name": "data-science-experience",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor"
+              ],
+              "notes": "When enable_watsonx_ai is true (default): provision or reuse watsonx.ai Studio (free-v1) and its project, and add the trusted profile to the project."
+            },
+            {
+              "service_name": "event-notifications",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Code Engine project, secrets, and Workplane app."
+              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notifications Publisher (Manager when it may manage its own destinations and topics)."
+            },
+            {
+              "service_name": "secrets-manager",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Only when llm_api_key_secret_crn is set: give the trusted profile SecretsReader on that one secret."
             },
             {
               "service_name": "context-based-restrictions",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the CBR network zone and bucket rule when CBR is enabled or in report mode."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+            },
+            {
+              "service_name": "watsonx-orchestrate",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Only with orchestrate_instance_crn set and auto_register_orchestrate on: register Workplane's MCP server in that instance as the deployer."
             }
           ],
           "architecture": {
@@ -3723,7 +3752,7 @@
               },
               {
                 "title": "Network guardrails",
-                "description": "Report-only to start: context-based restrictions log access to storage, so you can switch them on later."
+                "description": "Off in Quickstart. Set cbr_enforcement_mode to report or enabled to log or limit access to the config bucket."
               }
             ],
             "diagrams": [
@@ -4453,34 +4482,6 @@
                 }
               ],
               "description": "IBM Cloud Terraform provider API visibility."
-            },
-            {
-              "key": "workplane_plan",
-              "display_name": "Workplane plan",
-              "type": "string",
-              "required": false,
-              "hidden": true,
-              "default_value": "lite",
-              "options": [
-                {
-                  "displayname": "Lite (free, one per account)",
-                  "value": "lite"
-                },
-                {
-                  "displayname": "Standard (US$49/month per Workplane)",
-                  "value": "standard"
-                }
-              ],
-              "description": "Workplane subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Workplane, billed by the hour. Used only when create_service_instance is true."
-            },
-            {
-              "key": "create_service_instance",
-              "display_name": "Create Workplane subscription",
-              "type": "boolean",
-              "required": false,
-              "hidden": true,
-              "default_value": false,
-              "description": "Create the Workplane subscription (IBM Cloud service instance of \"workplane\" on workplane_plan). Off until the Workplane service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Workplane."
             }
           ],
           "outputs": [
@@ -4621,39 +4622,54 @@
               "notes": "Viewer on the target resource group (or Editor on Resource group account management to create a new resource group)."
             },
             {
-              "service_name": "globalcatalog-collection",
+              "service_name": "iam-identity",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Private Team Catalog and grant the Users/Admins Access Groups and Trusted Profile catalog permissions."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins IAM Access Groups, their additive policies, and seed initial Admins."
-            },
-            {
-              "service_name": "iam-identity",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Administrator"
-              ],
-              "notes": "Create the Workplane Trusted Profile and link it to the Code Engine app."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only."
             },
             {
               "service_name": "user-management",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Workplane trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+              "notes": "Give the trusted profile user-management Editor to invite people into the account (Viewer when enable_invites = false)."
             },
             {
               "service_name": "project",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Workplane resource group."
+              "notes": "In the Workplane resource group: Users get Viewer and Editor (to deploy the projects they start), Admins Administrator, the trusted profile Viewer and Editor (creates, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+            },
+            {
+              "service_name": "globalcatalog-collection",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
+            },
+            {
+              "service_name": "schematics",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Give the trusted profile Schematics Reader in the Workplane resource group (live architecture diagrams, self-destruct cleanup check)."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project, app, secrets and (when the self-destruct timer is on) the teardown job and its cron subscription. Users get Viewer, Admins Editor and Administrator, the trusted profile Writer on its own project (notification webhook secret)."
             },
             {
               "service_name": "cloud-object-storage",
@@ -4661,21 +4677,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create or reuse the COS Lite instance and bucket for Workplane config, notes, and skills."
-            },
-            {
-              "service_name": "pm-20",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Administrator"
-              ],
-              "notes": "Provision or reuse watsonx.ai Runtime Lite and grant the Trusted Profile access."
-            },
-            {
-              "service_name": "data-science-experience",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor"
-              ],
-              "notes": "Provision or reuse watsonx.ai Studio (free-v1) and project."
+              "notes": "Create or reuse the Object Storage Lite instance and the config bucket, and give the trusted profile Writer on that bucket only. The access groups get no bucket access."
             },
             {
               "service_name": "appid",
@@ -4683,22 +4685,50 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Graduated Tier App ID instance, configure Cloud Directory, Google, and optional SAML Company SSO."
+              "notes": "Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
             },
             {
-              "service_name": "codeengine",
+              "service_name": "pm-20",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "When enable_watsonx_ai is true (default): provision or reuse watsonx.ai Runtime Lite; Users get Viewer and Writer, Admins Editor and Administrator, the trusted profile Viewer and Writer."
+            },
+            {
+              "service_name": "data-science-experience",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor"
+              ],
+              "notes": "When enable_watsonx_ai is true (default): provision or reuse watsonx.ai Studio (free-v1) and its project, and add the trusted profile to the project."
+            },
+            {
+              "service_name": "event-notifications",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Code Engine project, secrets, and Workplane app."
+              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notifications Publisher (Manager when it may manage its own destinations and topics)."
+            },
+            {
+              "service_name": "secrets-manager",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Only when llm_api_key_secret_crn is set: give the trusted profile SecretsReader on that one secret."
             },
             {
               "service_name": "context-based-restrictions",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the CBR network zone and bucket rule when CBR is enabled or in report mode."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+            },
+            {
+              "service_name": "watsonx-orchestrate",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Only with orchestrate_instance_crn set and auto_register_orchestrate on: register Workplane's MCP server in that instance as the deployer."
             }
           ],
           "architecture": {
@@ -5451,34 +5481,6 @@
                 }
               ],
               "description": "IBM Cloud Terraform provider API visibility."
-            },
-            {
-              "key": "workplane_plan",
-              "display_name": "Workplane plan",
-              "type": "string",
-              "required": false,
-              "hidden": true,
-              "default_value": "lite",
-              "options": [
-                {
-                  "displayname": "Lite (free, one per account)",
-                  "value": "lite"
-                },
-                {
-                  "displayname": "Standard (US$49/month per Workplane)",
-                  "value": "standard"
-                }
-              ],
-              "description": "Workplane subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Workplane, billed by the hour. Used only when create_service_instance is true."
-            },
-            {
-              "key": "create_service_instance",
-              "display_name": "Create Workplane subscription",
-              "type": "boolean",
-              "required": false,
-              "hidden": true,
-              "default_value": false,
-              "description": "Create the Workplane subscription (IBM Cloud service instance of \"workplane\" on workplane_plan). Off until the Workplane service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Workplane."
             }
           ],
           "outputs": [
@@ -5619,39 +5621,54 @@
               "notes": "Viewer on the target resource group (or Editor on Resource group account management to create a new resource group)."
             },
             {
-              "service_name": "globalcatalog-collection",
+              "service_name": "iam-identity",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Private Team Catalog and grant the Users/Admins Access Groups and Trusted Profile catalog permissions."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins IAM Access Groups, their additive policies, and seed initial Admins."
-            },
-            {
-              "service_name": "iam-identity",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Administrator"
-              ],
-              "notes": "Create the Workplane Trusted Profile and link it to the Code Engine app."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only."
             },
             {
               "service_name": "user-management",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Workplane trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+              "notes": "Give the trusted profile user-management Editor to invite people into the account (Viewer when enable_invites = false)."
             },
             {
               "service_name": "project",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Workplane resource group."
+              "notes": "In the Workplane resource group: Users get Viewer and Editor (to deploy the projects they start), Admins Administrator, the trusted profile Viewer and Editor (creates, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+            },
+            {
+              "service_name": "globalcatalog-collection",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
+            },
+            {
+              "service_name": "schematics",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Give the trusted profile Schematics Reader in the Workplane resource group (live architecture diagrams, self-destruct cleanup check)."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project, app, secrets and (when the self-destruct timer is on) the teardown job and its cron subscription. Users get Viewer, Admins Editor and Administrator, the trusted profile Writer on its own project (notification webhook secret)."
             },
             {
               "service_name": "cloud-object-storage",
@@ -5659,21 +5676,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create or reuse the COS Lite instance and bucket for Workplane config, notes, and skills."
-            },
-            {
-              "service_name": "pm-20",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Administrator"
-              ],
-              "notes": "Provision or reuse watsonx.ai Runtime Lite and grant the Trusted Profile access."
-            },
-            {
-              "service_name": "data-science-experience",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor"
-              ],
-              "notes": "Provision or reuse watsonx.ai Studio (free-v1) and project."
+              "notes": "Create or reuse the Object Storage Lite instance and the config bucket, and give the trusted profile Writer on that bucket only. The access groups get no bucket access."
             },
             {
               "service_name": "appid",
@@ -5681,22 +5684,50 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Graduated Tier App ID instance, configure Cloud Directory, Google, and optional SAML Company SSO."
+              "notes": "Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
             },
             {
-              "service_name": "codeengine",
+              "service_name": "pm-20",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "When enable_watsonx_ai is true (default): provision or reuse watsonx.ai Runtime Lite; Users get Viewer and Writer, Admins Editor and Administrator, the trusted profile Viewer and Writer."
+            },
+            {
+              "service_name": "data-science-experience",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor"
+              ],
+              "notes": "When enable_watsonx_ai is true (default): provision or reuse watsonx.ai Studio (free-v1) and its project, and add the trusted profile to the project."
+            },
+            {
+              "service_name": "event-notifications",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Code Engine project, secrets, and Workplane app."
+              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notifications Publisher (Manager when it may manage its own destinations and topics)."
+            },
+            {
+              "service_name": "secrets-manager",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Only when llm_api_key_secret_crn is set: give the trusted profile SecretsReader on that one secret."
             },
             {
               "service_name": "context-based-restrictions",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the CBR network zone and bucket rule when CBR is enabled or in report mode."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+            },
+            {
+              "service_name": "watsonx-orchestrate",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Only with orchestrate_instance_crn set and auto_register_orchestrate on: register Workplane's MCP server in that instance as the deployer."
             }
           ],
           "architecture": {
@@ -6449,34 +6480,6 @@
                 }
               ],
               "description": "IBM Cloud Terraform provider API visibility."
-            },
-            {
-              "key": "workplane_plan",
-              "display_name": "Workplane plan",
-              "type": "string",
-              "required": false,
-              "hidden": true,
-              "default_value": "lite",
-              "options": [
-                {
-                  "displayname": "Lite (free, one per account)",
-                  "value": "lite"
-                },
-                {
-                  "displayname": "Standard (US$49/month per Workplane)",
-                  "value": "standard"
-                }
-              ],
-              "description": "Workplane subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Workplane, billed by the hour. Used only when create_service_instance is true."
-            },
-            {
-              "key": "create_service_instance",
-              "display_name": "Create Workplane subscription",
-              "type": "boolean",
-              "required": false,
-              "hidden": true,
-              "default_value": false,
-              "description": "Create the Workplane subscription (IBM Cloud service instance of \"workplane\" on workplane_plan). Off until the Workplane service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Workplane."
             }
           ],
           "outputs": [

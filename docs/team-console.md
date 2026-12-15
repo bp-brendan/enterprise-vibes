@@ -233,7 +233,7 @@ Off by default. An Admin turns them on in **Customize → AI → Agent actions**
 
 **MCP resources:**
 - `team://docs/AGENTS.md`, `team://docs/DESIGN.md` and `team://docs/WORKSPACE.md`;
-- `team://config`, `team://projects` and `team://notes`;
+- `team://config`, `team://projects`, `team://status` (live status pulse) and `team://notes`;
 - `team://skills/<name>`, one skill's instructions.
 
 **MCP prompts:** every enabled team skill that members can see (Admin-only skills excepted) is also a prompt in `prompts/list` and `prompts/get`, named after the skill and described by its `description`, so clients such as watsonx Orchestrate can offer it directly. Arguments come from the skill's optional `inputs:` frontmatter (`name`, `description`, `required`), plus `step` (run one step of a step-by-step skill) and an optional free-text `request`. `prompts/get` returns the same text agents read from `get_team_skill`, with the inputs filled in and a note for any area an Admin turned off for MCP; with `mcp.scope.skills` off there are no prompts.
@@ -496,7 +496,7 @@ The timer lives only in IBM Cloud tags on the project, so there's no separate da
 - **Home** project tiles show a live countdown, such as "Self-destructs in 1d 4h 12m", computed in the browser from the expiry (no polling). It ticks once a minute, every second in the final hour, and pauses while the tab is hidden. Under 2 hours it turns amber with an "Under 2 hours" cue (announced once to screen readers), under 15 minutes red, and "Torn down" afterwards.
 - **Status pulse** warns 2 hours ahead: "Self-destructs in 1h 40m — Extend +24h". The project's owner or an Admin can extend; an extension never goes past the longest timer from now, so the button says how much it adds ("Extend +6h") or **At team maximum** when it can't add any. It also flags resources that may not delete cleanly (`ibm_kms_key`, `ibm_is_vpc`, `ibm_cr_namespace`, `ibm_cos_bucket` without `force_delete`, read from the Schematics workspace state), and shows **Teardown failed** with the project link and the IBM transaction ID when an undeploy fails.
 - **Teardown** (`on`): an hourly Code Engine job from the same image (`APP_ROLE=teardown`, same trusted profile) finds projects whose `workplane-expires-at` has passed, undeploys each configuration through IBM Cloud Projects (not a raw Schematics destroy), and tags the project `workplane-torn-down:<time>` once nothing is deployed. The project itself is kept. A failed undeploy is tagged `workplane-teardown-failed:<time>` and isn't retried until an Admin removes that tag. Projects without the expiry tag are never touched.
-- **What it adds to your account** (only when the mode isn't `off`): the job, its hourly cron subscription and Schematics Reader in the Workplane resource group. Undeploying and tagging use the Editor role Workplane already has on its projects. The provider has no cron subscription resource, so the deploy creates it with the IBM Cloud CLI when it can and otherwise prints the one command to run: `ibmcloud ce subscription cron create --name <prefix>-teardown-hourly --destination-type job --destination <prefix>-teardown --schedule '7 * * * *'`. Event Notifications aren't used.
+- **What it adds to your account** (only when the mode isn't `off`): the job and its hourly cron subscription (Schematics Reader in the Workplane resource group is always there, for live architecture). Undeploying and tagging use the Editor role Workplane already has on its projects. The provider has no cron subscription resource, so the deploy creates it with the IBM Cloud CLI when it can and otherwise prints the one command to run: `ibmcloud ce subscription cron create --name <prefix>-teardown-hourly --destination-type job --destination <prefix>-teardown --schedule '7 * * * *'`. Event Notifications aren't used.
 
 ## Live architecture
 
@@ -570,11 +570,11 @@ The console runs as its own identity (an IBM Cloud trusted profile), not as you.
 - **manage its two team access groups** (`Users` and `Admins`), adding and removing members;
 - **invite people into the account**, only when invites are on (the default);
 - **manage its own App ID instance**, for sign-in options and the sign-in page's look;
-- **see and create projects in its resource group**;
+- **see, create, tag and undeploy projects in its resource group** (and, with `enable_project_discovery = true`, see every project in the account read-only, as suggestions for Admins);
 - **read Schematics workspace state in its resource group**, for live architecture diagrams and the self-destruct timer (it keeps only resource types, names and dependencies, never values);
 - **read and write its own config bucket** (settings, notes and skills);
 - **use watsonx.ai** for Ask;
-- **manage the team catalog** it created.
+- **manage the team catalog** it created;
 - **read and write items in its own Code Engine project** (Writer; Code Engine IAM is per project), so notification webhook URLs saved in Customize land in its notify secret and apply at once.
 
 With `llm_api_key_secret_crn` set, it can also **read that one Secrets Manager secret** (the AI provider key for Ask).
@@ -584,6 +584,14 @@ With `event_notifications_mode` on, it can **publish notifications to that one E
 When you link a GitHub repo, the console also uses the `github_token` you give it. That token should reach only that one repo, and every GitHub call goes to `api.github.com`.
 
 It can't change other access groups, other buckets, other projects or anything else in the account.
+
+### What members and Admins get in IBM Cloud
+
+The two access groups give people only what they need outside Workplane:
+- **Users:** Viewer on the resource group; Viewer and Editor on projects in it; Viewer on the team catalog, their own access group and the Code Engine project; Viewer and Writer on watsonx.ai.
+- **Admins:** everything Users have, plus Administrator on projects in the resource group, the team catalog and both team groups; Editor and Administrator on the Code Engine project and watsonx.ai.
+
+Neither group can read the config bucket: settings, Activity, the audit log, MCP keys and OAuth grants are reached only through the app. Workplane creates each project as a draft; IBM Cloud Projects needs Editor to approve and deploy it, so that role also lets members create or delete projects in the resource group directly in IBM Cloud Projects, outside Workplane and its Activity log.
 
 ### Switch invites off
 
@@ -599,16 +607,19 @@ Set it back to `true` and deploy again to turn invites on.
 - **Sign-in sessions last 12 hours.** After that, people sign in again. **Log out** ends only your own session (it needs a signed-in, same-origin request, so another site can't sign anyone out). Admins also have **Sign everyone out** (profile menu), which ends every session and is recorded in Activity.
 - **Fail-closed sign-in:** every `/api/*` route needs a session whose email is in the team's `Users` or `Admins` access group. Anyone else gets `403`, and requests that aren't signed in get `401`. Without a users access group (`USERS_ACCESS_GROUP_ID` empty) sign-in is closed, except for Admins listed in `admin_emails`, instead of letting everyone in as a Member.
 - **Admins stay in charge:** the last Admin can't be demoted or removed, and Admins set by the deployment's `admin_emails` input can't be demoted in Workplane (change `admin_emails` instead).
-- **Projects start only from the team catalog**, for Admins too. On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.
+- **In Workplane, projects start only from the team catalog**, for Admins too (members' IBM Cloud Projects Editor role, needed to deploy, still lets them create projects directly in IBM Cloud Projects; see [What members and Admins get](#what-members-and-admins-get-in-ibm-cloud)). On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.
 - **Activity** keeps the latest 200 Admin entries and, separately, the latest 200 member entries, so member activity never pushes Admin actions out. It records Customize, notes, skills, catalog and sign-in page edits, team member invites, removals and role changes, team profile photos, project creation and rollbacks.
 - **No stored cloud keys:** the app swaps its Code Engine compute-resource token for short-lived IAM tokens through a trusted profile. The profile's access:
   - `iam-groups` Editor on the two team groups only;
-  - `project` Viewer and Editor on the resource group;
+  - `project` Viewer and Editor on the resource group (Viewer on every project with `enable_project_discovery`);
+  - `schematics` Reader on the resource group;
   - `globalcatalog-collection` Editor, for the team catalog;
   - `cloud-object-storage` Writer on the config bucket only;
+  - `codeengine` Writer on its own Code Engine project;
   - watsonx.ai (`pm-20`) Viewer and Writer;
   - App ID Manager;
-  - `user-management` Editor, to invite people into the account (Viewer when `enable_invites = false`).
+  - `user-management` Editor, to invite people into the account (Viewer when `enable_invites = false`);
+  - optional: `secrets-manager` SecretsReader on the one `llm_api_key_secret_crn` secret, and `event-notifications` Publisher (or Manager) on its Event Notifications instance.
 - **Read-only agent tokens**, as described above.
 - **Configuration as code:** the GitHub token and webhook secret live in the Code Engine secret and never reach the browser or the logs. The webhook is HMAC-checked. Export, sync, rollback and relinking are Admin-only. Nothing secret or personal is ever written to the repo.
 - **`https://` only** for every custom app and shortcut URL. The default apps and shortcuts are in `team-console-app/config/default-links.json`; set `DEFAULT_LINKS_URL` to load them from elsewhere at boot.
@@ -626,15 +637,16 @@ $0 on free plans for a typical team. The one allowance to watch is App ID sign-i
 
 Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalog/services/app-id>.
 
-### Workplane subscription (coming)
+### Workplane subscription (coming soon, not available yet)
 
 Workplane is also being registered as an IBM Cloud service (`workplane`) so a subscription shows on your IBM Cloud bill:
 **Lite** is free, one per account, and **Standard** is US$49 a month per Workplane, billed by the hour it exists.
 Workplane never reports usage itself: billing is based only on the service instance existing.
 
-Until the service is in the catalog nothing changes. Two hidden inputs are ready for it: `create_service_instance`
-(default `false`) creates the subscription, and `workplane_plan` (`lite` by default, or `standard`) picks the plan. With
-`lite`, a deploy stops early if the account already has a free Workplane: set `workplane_plan = standard`. The service
+Until the service is in the catalog nothing changes, and the catalog doesn't offer the two Terraform variables kept for
+it: `create_service_instance` (default `false`) will create the subscription, and `workplane_plan` (`lite` by default,
+or `standard`) will pick the plan. Leave them unset for now: turned on before the service is live, the deploy fails.
+With `lite`, a deploy will stop early if the account already has a free Workplane: set `workplane_plan = standard`. The service
 broker that bills Standard lives in [`teamspace-broker/`](../teamspace-broker/README.md). It follows IBM's service
 framework: Bearer CRN broker authentication, the enable/disable lifecycle (billing pauses while an account is
 suspended or an instance awaits reclamation), a configurable list of locations and optional IBM Cloud SSO on the

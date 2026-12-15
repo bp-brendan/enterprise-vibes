@@ -2,6 +2,7 @@
 skip-path:
   - tests/
   - ibm_catalog.json          # catalog manifest, not infrastructure (same skip as the TIM template)
+  - team-console-app/test/fixtures/architecture/  # synthetic Terraform states; fake sensitive values the sanitizer tests must drop
 skip-framework:
   - github_actions            # workflows are reviewed by hand and pinned by SHA (same skip as the TIM template)
   - github_configuration

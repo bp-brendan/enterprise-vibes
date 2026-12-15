@@ -95,6 +95,28 @@ const DEMO_PROJECTS = [
       { key: 'metrics_url', value: 'https://eu-gb.monitoring.cloud.ibm.com/hub', sensitive: false },
       { key: 'trusted_profile_id', value: 'Profile-7c12d9e0-44ab', sensitive: false }
     ]
+  },
+  {
+    id: 'proj-retail',
+    name: 'retail-platform-prod',
+    region: 'us-south',
+    configCount: 1,
+    status: 'needs_attention',
+    statusLabel: 'Needs attention',
+    statusTone: 'yellow',
+    needsAttentionState: [{ event_id: 'drift_detected', message: 'Drift detected: security group rule bastion_ssh_in was changed outside Terraform (port 22 opened to 0.0.0.0/0)' }],
+    consoleUrl: 'https://cloud.ibm.com/projects/proj-retail',
+    architectures: [{ configName: 'retail-platform', locatorId: 'ibm-cloud-curated.da-retail-platform' }],
+    outputs: [
+      { key: 'api_url', value: 'https://api.shop.teamspace.example', sensitive: false },
+      { key: 'storefront_url', value: 'https://www.shop.teamspace.example', sensitive: false },
+      { key: 'cluster_ingress', value: 'retail-ocp-prod.us-south.containers.appdomain.example', sensitive: false },
+      { key: 'event_streams_brokers', value: 'broker-0.retail-es.us-south.eventstreams.example:9093,broker-1.retail-es.us-south.eventstreams.example:9093', sensitive: false },
+      { key: 'postgres_host', value: 'retail-pg.private.us-south.databases.example:31432', sensitive: false },
+      { key: 'dr_region', value: 'us-east', sensitive: false },
+      { key: 'transit_gateway_id', value: 'tg-0000-retail-demo', sensitive: false },
+      { key: 'postgres_admin_password', value: '••••••••', sensitive: true }
+    ]
   }
 ];
 
@@ -104,7 +126,8 @@ const DEMO_CREATED_BY = {
   'proj-sandbox': 'IBMid-6620003PR',
   'proj-lake': 'IBMid-6620004MD',
   'proj-ai-gateway': 'iam-ServiceId-7f1c2b0e-demo',
-  'proj-observe-hub': 'IBMid-6620001BF'
+  'proj-observe-hub': 'IBMid-6620001BF',
+  'proj-retail': 'IBMid-6620005EV'
 };
 
 export const PROJECTS_UNAVAILABLE_MESSAGE = "Can't reach IBM Cloud Projects right now.";
@@ -232,6 +255,12 @@ function demoResources(p) {
     'dev-sandbox-vpc': [
       { type: 'ibm_is_vpc', name: 'sandbox', crn: crn('is', 'vpc-sandbox'), region: r, status: 'active' },
       { type: 'ibm_is_subnet', name: 'sandbox-subnet-1', crn: crn('is', 'subnet-1'), region: r, status: 'tainted' }
+    ],
+    'retail-platform-prod': [
+      { type: 'ibm_container_vpc_cluster', name: 'retail-ocp-prod', crn: crn('containers-kubernetes', 'retail-ocp'), region: r, status: 'active' },
+      { type: 'ibm_resource_instance', name: 'retail-event-streams', crn: crn('messagehub', 'retail-es'), region: r, status: 'active' },
+      { type: 'ibm_database', name: 'retail-postgres', crn: crn('databases-for-postgresql', 'retail-pg'), region: r, status: 'active' },
+      { type: 'ibm_is_vpc', name: 'retail-dr-vpc', crn: crn('is', 'retail-dr-vpc').replace(`:${r}:`, ':us-east:'), region: 'us-east', status: 'active' }
     ]
   };
   const list = byProject[String(p.name).replace(/^sample-/, '')] || [];
