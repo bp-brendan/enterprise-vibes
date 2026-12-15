@@ -24,7 +24,7 @@ import { createOAuthServer, oauthPolicyOf } from './oauth.js';
 import { mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { applyDirectAppLinks } from './appLinks.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
-import { createCatalogService, inputsToSend, sanitizeTeamSettings, teamDefaultsToSend, variationSlug, withTeamSettings } from './services/ibmCatalog.js';
+import { createCatalogService, inputsToSend, sanitizeTeamSettings, teamDefaultsToSend, variationSlug, withOwnImportFields, withTeamSettings } from './services/ibmCatalog.js';
 import { createCatalogImporter } from './catalogImport.js';
 import { createIamService } from './services/ibmIam.js';
 import { createProjectOwners } from './projectOwners.js';
@@ -2249,6 +2249,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           }
           // Name only what actually changes (Customize sends every field it shows), for Activity and repo commits.
           const beforeCfg = await store.getConfig();
+          if (Array.isArray(body.teamCatalogDAs)) body.teamCatalogDAs = withOwnImportFields(body.teamCatalogDAs, beforeCfg.teamCatalogDAs);
           if (typeof body.aiModelId === 'string' && body.aiModelId && body.aiModelId !== beforeCfg.aiModelId && watsonxService.allowedModels) {
             const allowed = watsonxService.allowedModels(beforeCfg).map((m) => m.id);
             if (!allowed.includes(body.aiModelId)) throw httpError(400, `Ask can use only these models here: ${allowed.join(', ')}.`);
@@ -2540,8 +2541,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/catalog/team-das' && method === 'POST') {
           auth.requireAdmin(session);
-          const body = await readJsonBody(req);
-          if (!body || (!body.id && !body.name)) throw httpError(400, 'Architecture id or name is required.');
+          const sent = await readJsonBody(req);
+          if (!sent || (!sent.id && !sent.name)) throw httpError(400, 'Architecture id or name is required.');
+          // Where it comes from is Workplane's to work out: a community registry item is known by its ID.
+          const { source: _source, ...body } = withOwnImportFields([sent])[0];
+          if (/^cr-/.test(String(body.id || ''))) body.source = 'community';
           const variationName = String((body.variation && typeof body.variation === 'object' ? body.variation.name || body.variation.label : body.variation) || '').trim().slice(0, 48);
           const variationLabel = String((body.variation && typeof body.variation === 'object' ? body.variation.label : '') || variationName).trim().slice(0, 48);
           const vSlug = variationSlug(variationName);

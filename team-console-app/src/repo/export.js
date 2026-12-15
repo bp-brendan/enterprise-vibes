@@ -25,6 +25,7 @@ import { ephemeralPolicy } from '../ephemeral.js';
 import { cleanGroupList } from '../resourceGroups.js';
 import { agentsJsonFromConfig, sanitizeAgentsPolicy } from '../agentActions.js';
 import { sanitizeNotifications } from '../../public/notificationEvents.js';
+import { isFoundByName } from '../services/ibmCatalog.js';
 
 export const REPO_FILES = ['console.json', 'notes.md', 'catalog.json', 'README.md'];
 
@@ -231,8 +232,8 @@ export function catalogJsonFromState(catalogSpec = {}, teamCatalogDAs = []) {
         entry.variation = d.variation.label || d.variation.name;
         if (d.templateLabel) entry.templateLabel = d.templateLabel;
       }
-      // Where it was imported from, the version the team is on and the team's settings for it.
-      if (d.upstream?.catalogId && d.upstream?.offeringId) {
+      // Where it was imported from (not for a template found by name: it's looked up again), the version the team is on and the team's settings for it.
+      if (d.upstream?.catalogId && d.upstream?.offeringId && d.upstream.source !== 'account' && !isFoundByName(d, d.upstream.catalogId)) {
         entry.catalogId = d.upstream.catalogId;
         entry.offeringId = d.upstream.offeringId;
       }

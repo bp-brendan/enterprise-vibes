@@ -138,14 +138,15 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       if (up.source === 'account') {
         if (!isCuratedArchitecture(entry)) throw httpError(422, NOT_ALLOWED);
       } else {
-        // Another public catalog is fine; one of this account's own private catalogs isn't (fails closed).
-        const own = cm.accountCatalogIds ? await cm.accountCatalogIds({ fresh: true }).catch(() => null) : [];
-        if (!own || own.some((c) => String(c).toLowerCase() === id)) throw httpError(422, NOT_ALLOWED);
+        // Another public catalog is fine; one of this account's own private catalogs isn't. A list that can't be read stops here, with its own reason.
+        const own = cm.accountCatalogIds ? await cm.accountCatalogIds({ fresh: true }) : [];
+        if (own.some((c) => String(c).toLowerCase() === id)) throw httpError(422, NOT_ALLOWED);
       }
     }
     const source = await cm.getOffering(up.catalogId, up.offeringId);
     if (!source) return null;
-    if (up.source === 'account' && String(source.name || '').trim().toLowerCase() !== String(entry.name || '').trim().toLowerCase()) throw httpError(422, NOT_ALLOWED);
+    // The offering itself must be the curated template, whatever the entry says.
+    if (up.source === 'account' && (!isCuratedArchitecture(source) || String(source.name).trim().toLowerCase() !== String(entry.name).trim().toLowerCase())) throw httpError(422, NOT_ALLOWED);
     return readyOnlySource(up) ? readyVersionsOnly(source) : source;
   }
 

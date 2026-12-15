@@ -503,11 +503,31 @@ export function readyVersionsOnly(offering) {
   return { ...offering, kinds: (Array.isArray(offering.kinds) ? offering.kinds : []).map((k) => ({ ...k, versions: (Array.isArray(k?.versions) ? k.versions : []).filter(isReadyVersion) })) };
 }
 
-/** True for one of our curated templates (by ID, with or without a variation suffix, or by name). */
+/** True for one of our curated templates, by its offering name only: an entry's ID is whatever its author typed. */
 export function isCuratedArchitecture(entry) {
-  const id = String(entry?.id || '').toLowerCase().replace(/--[a-z0-9._-]+$/, '');
   const name = String(entry?.name || '').trim().toLowerCase();
-  return CURATED_IBM_ARCHITECTURES.some((c) => (id && c.id.toLowerCase() === id) || (name && c.name.toLowerCase() === name));
+  return CURATED_IBM_ARCHITECTURES.some((c) => c.name.toLowerCase() === name);
+}
+
+/**
+ * True when an entry's offering is looked up by name on import, so catalog and offering IDs aren't kept in the repo: a
+ * curated template that came from the Community catalog or a private catalog (those IDs mean nothing elsewhere).
+ */
+export function isFoundByName(entry, catalogId) {
+  return isCuratedArchitecture(entry) && !/^(ibm|cr)-/.test(String(entry?.id || '')) && String(catalogId || '') !== PUBLIC_CATALOG_ID;
+}
+
+/**
+ * Team catalog entries as a client may save them: where an entry was imported from and its private versions are
+ * Workplane's own records, kept from the saved entry with that ID and never taken from a request.
+ */
+export function withOwnImportFields(list, saved = []) {
+  return list.map((d) => {
+    if (!d || typeof d !== 'object') return d;
+    const { upstream: _u, upstreamCatalogId: _c, privateVersions: _p, ...rest } = d;
+    const have = (Array.isArray(saved) ? saved : []).find((x) => String(x.id).toLowerCase() === String(d.id || '').toLowerCase());
+    return { ...rest, ...(have?.upstream ? { upstream: have.upstream } : {}), ...(have?.privateVersions ? { privateVersions: have.privateVersions } : {}) };
+  });
 }
 
 /** True when a Catalog Management version is the named flavor (by name or label, case ignored). */
@@ -1173,7 +1193,12 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     if (community) return communityArchitecture(community);
     const ibm = ibmItems.get(key);
     if (ibm) return communityArchitecture(ibm);
-    return getArchitecture(key).catch(() => null);
+    // Any other version ID is read without Workplane's token, which can see every private catalog in the account;
+    // only the team catalog's own versions use it.
+    if (config.demoMode) return null;
+    if (config.teamCatalogId && key.startsWith(`${config.teamCatalogId}.`)) return getArchitecture(key).catch(() => null);
+    const offering = key.includes('.') ? await publicVersion(key) : null;
+    return offering ? architectureFromOffering(offering) : null;
   }
 
   /** The curated set with badges (the picker's offline list and getTeamCatalog's curatedOfferings). */
@@ -1348,10 +1373,14 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     };
   }
 
-  async function addDaToTeamCatalog({ da, consoleConfig, actorEmail }) {
-    if (!da || (!da.id && !da.name)) {
+  async function addDaToTeamCatalog({ da: requested, consoleConfig, actorEmail }) {
+    if (!requested || (!requested.id && !requested.name)) {
       throw httpError(400, 'Architecture id or name is required.');
     }
+    // Where it comes from is worked out here, never taken from the caller. Files written before carry IDs that only
+    // mean something in another catalog: a template found by name is looked up again instead.
+    const [da] = withOwnImportFields([requested]);
+    if (isFoundByName(da, da.catalogId)) delete da.offeringId;
     const existing = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
     // One variation at a time: each added variation is its own entry ("<Template> — <Variation>", ID
     // "<template id>--<variation>"), and every variation of a template shares one private offering.
@@ -1378,6 +1407,9 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         c.name.toLowerCase() === String(da.name || '').toLowerCase()
     );
     const source = curated ? { ...curated, ...da } : da;
+    // The repo keeps a variation's label ("Internal tools"): a curated template's flavor name comes back from its list.
+    const flavorName = variation && curated?.variations?.find((v) => variationSlug(v) === variationSlug(variation.name));
+    if (flavorName) variation.name = flavorName;
 
     // No empty shell any more: the import job (src/catalogImport.js) copies the chosen version into the team catalog
     // in the background, and the entry shows "Importing…" until it's done.
@@ -1391,7 +1423,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           ...(typeof source.consoleUrl === 'string' && source.consoleUrl.startsWith('https://') ? { url: source.consoleUrl.slice(0, 500) } : {})
         }
       : null;
-    const pinned = typeof source.version === 'string' && /^v?\d+\.\d+\.\d+/.test(source.version) && !curated ? source.version.replace(/^v/i, '') : '';
+    const pinned = typeof source.version === 'string' && /^v?\d+\.\d+\.\d+/.test(source.version) ? source.version.replace(/^v/i, '') : '';
     const variables = Array.isArray(source.variables) && source.variables.length
       ? normalizeCatalogConfigVars(source.variables)
       : normalizeCatalogConfigVars([{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }]);

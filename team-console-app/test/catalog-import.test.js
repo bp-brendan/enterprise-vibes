@@ -6,6 +6,7 @@ import path from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { createCatalogImporter, inputsDiff } from '../src/catalogImport.js';
 import { catalogJsonFromState } from '../src/repo/export.js';
+import { reconcileTeamCatalogDAs } from '../src/repo/sync.js';
 import { CATALOG_SCHEMA, validate } from '../src/repo/schemas.js';
 import { bestForLine, COMMUNITY_CATALOG_ID, compareVersions, createCatalogService, inputsToSend, PUBLIC_CATALOG_ID, teamDefaultsToSend, withTeamSettings } from '../src/services/ibmCatalog.js';
 import { createStore } from '../src/store.js';
@@ -348,8 +349,8 @@ test('helpers: version order, inputs diff, repo export and schema', () => {
 
 /* ---------- Through the API: governance, Finish import ---------- */
 
-function liveServer(env = {}, extra = {}) {
-  const cm = fakeCatalogManagement();
+function liveServer(env = {}, extra = {}, routes = null) {
+  const cm = fakeCatalogManagement({ routes });
   const cfg = loadConfig({ ...PROD_ENV, TEAM_CATALOG_ID: TEAM, ...env });
   return startServer({ ...PROD_ENV, TEAM_CATALOG_ID: TEAM, ...env }, {
     iamService: fakeIamService(),
@@ -722,6 +723,123 @@ test("an entry pointing at one of the account's private catalogs is refused unle
   } finally {
     await t.cleanup();
   }
+  }
+});
+
+const SECRET = { id: 'secret-1', name: 'internal-thing', label: 'Internal thing', kinds: [{ versions: [evVersion('1.0.0', 'quickstart')] }] };
+const SPOOFED = { id: 'da-enterprise-vibes', name: 'internal-thing', label: 'Internal thing', variation: { name: 'quickstart' }, upstream: { catalogId: 'acct-b', offeringId: 'secret-1', source: 'account' } };
+
+test("a curated ID on another template's name doesn't open a private catalog, even with a stored account source", async () => {
+  for (const [name, offering] of [['internal-thing', SECRET], ['enterprise-vibes', SECRET]]) {
+    const fake = accountCatalogs({ catalogs: { 'acct-b': [offering] } });
+    const t = await setup({ routes: fake.routes });
+    try {
+      await t.store.updateConfig({ teamCatalogDAs: [{ ...SPOOFED, name, importState: 'importing' }] });
+      await t.run();
+      const e = await t.entry();
+      assert.equal(e.importState, 'failed', name);
+      assert.match(e.importError, /copies templates only from/);
+      assert.equal(t.cm.imports().length, 0);
+      if (name === 'internal-thing') assert.ok(!fake.seen.some((s) => s.startsWith('get:')), 'not even read');
+    } finally {
+      await t.cleanup();
+    }
+  }
+});
+
+test('API: a client-supplied source is dropped, on add and on a whole-config save', async () => {
+  const fake = accountCatalogs({ catalogs: { 'acct-b': [SECRET] } });
+  const { srv, cm } = await liveServer({}, {}, fake.routes);
+  try {
+    const add = await call(srv, '/api/catalog/team-das', { method: 'POST', body: { ...SPOOFED, source: 'account', upstreamCatalogId: 'acct-b' } });
+    assert.equal(add.status, 201);
+    assert.equal(add.data.item.upstream, undefined);
+    assert.equal(add.data.item.source, undefined);
+    await srv.catalogImporter.idle();
+    // Saving the config can't plant a source or a private version to read either.
+    const put = await call(srv, '/api/config', { method: 'PUT', body: { teamCatalogDAs: [{ ...SPOOFED, id: 'planted', importState: 'importing', privateVersions: [{ flavor: 'quickstart', label: 'q', locator: 'acct-b.v1' }] }] } });
+    assert.equal(put.status, 200);
+    const [e] = (await srv.store.getConfig()).teamCatalogDAs;
+    assert.deepEqual([e.id, e.upstream, e.privateVersions], ['planted', undefined, undefined]);
+    assert.equal(cm.imports().length, 0);
+    assert.ok(!fake.seen.some((s) => s.includes('acct-b')), `${fake.seen}`);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('API: a whole-config save keeps what Workplane recorded about an import', async () => {
+  const { srv } = await liveServer();
+  try {
+    await call(srv, '/api/catalog/team-das', { method: 'POST', body: { id: 'ibm-off-1', name: 'vpc-da', label: 'VPC DA' } });
+    await srv.catalogImporter.idle();
+    const before = (await srv.store.getConfig()).teamCatalogDAs[0];
+    await call(srv, '/api/config', { method: 'PUT', body: { teamCatalogDAs: [{ ...before, label: 'Renamed', upstream: { catalogId: 'acct-b', offeringId: 'x', source: 'account' }, privateVersions: [] }] } });
+    const after = (await srv.store.getConfig()).teamCatalogDAs[0];
+    assert.equal(after.label, 'Renamed');
+    assert.deepEqual([after.upstream, after.privateVersions], [before.upstream, before.privateVersions]);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("a preview never reads another private catalog's version with Workplane's token", async () => {
+  const t = await setup();
+  try {
+    await t.catalogService.previewArchitecture('acct-b.secret-version');
+    await t.catalogService.previewArchitecture(`${TEAM}.ver-1`);
+    const auth = Object.fromEntries(t.cm.calls.filter((c) => c.path.includes('/versions/')).map((c) => [c.path.split('/').pop(), c.auth]));
+    assert.deepEqual(auth, { 'acct-b.secret-version': undefined, [`${TEAM}.ver-1`]: 'Bearer tok' });
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('a template found by name round-trips through catalog.json: no IDs, looked up again, same version and flavor', async () => {
+  const label = 'Internal tools';
+  for (const where of ['account', 'community']) {
+    const off = evOffering('ev-1', ['2.4.3', '2.4.4'].map((v) => evVersion(v, 'internal-tools', { flavor: { name: 'internal-tools', label: 'Internal Tools Studio' } })));
+    const opts = where === 'account' ? { catalogs: { 'acct-b': [off] } } : { community: [off] };
+    const t = await setup({ routes: accountCatalogs(opts).routes });
+    try {
+      await t.add({ ...CLUBHOUSE, variation: { name: 'internal-tools', label }, version: '2.4.3' });
+      await t.run();
+      const first = await t.entry();
+      assert.deepEqual([first.importState, first.version, first.upstream.source], ['ready', '2.4.3', where], first.importError);
+      const json = catalogJsonFromState({}, [first]);
+      const [w] = json.ibmArchitectures;
+      assert.deepEqual([w.catalogId, w.offeringId, w.version], [undefined, undefined, '2.4.3']);
+      assert.equal(validate(CATALOG_SCHEMA, json).length ?? 0, 0);
+      // The new file, and one written before with the other catalog's IDs: both re-add from nothing.
+      for (const wanted of [w, { ...w, catalogId: first.upstream.catalogId, offeringId: 'ev-1' }]) {
+        await t.store.updateConfig({ teamCatalogDAs: await reconcileTeamCatalogDAs({ catalogService: t.catalogService, current: [], wanted: [wanted] }) });
+        await t.run();
+        const again = await t.entry();
+        assert.deepEqual([again.importState, again.version, again.upstream?.offeringId, again.upstream?.source], ['ready', '2.4.3', 'ev-1', where], again.importError);
+      }
+    } finally {
+      await t.cleanup();
+    }
+  }
+  // Public offerings keep their IDs.
+  const [pub] = catalogJsonFromState({}, [{ id: 'ibm-off-1', name: 'vpc-da', upstream: { catalogId: PUBLIC_CATALOG_ID, offeringId: 'off-1', source: 'ibm' } }]).ibmArchitectures;
+  assert.deepEqual([pub.catalogId, pub.offeringId], [PUBLIC_CATALOG_ID, 'off-1']);
+});
+
+test("when the account's catalogs can't be listed, the reason is that, not where templates may come from", async () => {
+  for (const [listStatus, want] of [[403, /^Workplane can't read this account's private catalogs: its trusted profile needs the Viewer role/], [503, /didn't answer in time.*retry in a minute/]]) {
+    const fake = accountCatalogs({ listStatus });
+    const t = await setup({ routes: fake.routes });
+    try {
+      await t.add({ id: 'ibm-x-1', name: 'other-da', consoleUrl: 'https://cloud.ibm.com/catalog/abcd0000-0000-4000-8000-000000000001/architecture/other-da-x-1' });
+      await t.run();
+      const e = await t.entry();
+      assert.equal(e.importState, 'failed');
+      assert.match(e.importError, want);
+      assert.ok(!fake.seen.some((s) => s.startsWith('get:')), 'still nothing read');
+    } finally {
+      await t.cleanup();
+    }
   }
 });
 
