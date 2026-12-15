@@ -567,6 +567,22 @@ resource "ibm_iam_trusted_profile_policy" "console_watsonx" {
   }
 }
 
+# External AI for Ask (llm_api_key_secret_crn): read that one Secrets Manager secret, nothing else in the instance.
+resource "ibm_iam_trusted_profile_policy" "console_llm_secret" {
+  count       = local.llm_secret_set ? 1 : 0
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Allow Teamspace to read the AI provider key secret for Ask."
+  roles       = ["SecretsReader"]
+
+  resources {
+    service              = "secrets-manager"
+    region               = local.llm_secret_parts[5]
+    resource_instance_id = local.llm_secret_parts[7]
+    resource_type        = "secret"
+    resource             = local.llm_secret_parts[9]
+  }
+}
+
 # Opt-in: read-only access to every project in the account, so Admins can see projects to add to Teamspace.
 # Teamspace still lists only its own resource group and projects an Admin adds; the rest are suggestions for Admins.
 resource "ibm_iam_trusted_profile_policy" "console_project_discovery" {
@@ -701,6 +717,7 @@ resource "ibm_code_engine_secret" "app_secrets" {
       REPO_WEBHOOK_SECRET = random_password.repo_webhook_secret.result
     },
     local.github_token_set ? { GITHUB_TOKEN = var.github_token } : {},
+    local.llm_api_key_set && !local.llm_secret_set ? { LLM_API_KEY = var.llm_api_key } : {},
     local.orchestrate_register ? { ORCHESTRATE_MCP_KEY = local.orchestrate_mcp_key } : {}
   )
 }
@@ -935,6 +952,31 @@ resource "ibm_code_engine_app" "console" {
   }
   run_env_variables {
     type  = "literal"
+    name  = "AI_PROVIDER"
+    value = local.ai_provider
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "AI_FALLBACK_TO_WATSONX"
+    value = tostring(local.ai_fallback_to_watsonx)
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "LLM_BASE_URL"
+    value = local.llm_external ? var.llm_base_url : ""
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "LLM_MODEL"
+    value = local.llm_external ? var.llm_model : ""
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "LLM_API_KEY_SECRET_CRN"
+    value = local.llm_secret_set ? var.llm_api_key_secret_crn : ""
+  }
+  run_env_variables {
+    type  = "literal"
     name  = "EPHEMERAL_TEARDOWN_MODE"
     value = var.ephemeral_teardown_mode
   }
@@ -946,6 +988,15 @@ resource "ibm_code_engine_app" "console" {
   }
   dynamic "run_env_variables" {
     for_each = local.orchestrate_register ? ["ORCHESTRATE_MCP_KEY"] : []
+    content {
+      type      = "secret_key_reference"
+      name      = run_env_variables.value
+      reference = ibm_code_engine_secret.app_secrets.name
+      key       = run_env_variables.value
+    }
+  }
+  dynamic "run_env_variables" {
+    for_each = local.llm_api_key_set && !local.llm_secret_set ? ["LLM_API_KEY"] : []
     content {
       type      = "secret_key_reference"
       name      = run_env_variables.value

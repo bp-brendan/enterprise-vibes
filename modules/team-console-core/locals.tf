@@ -27,6 +27,15 @@ locals {
   orchestrate_mcp_key       = local.orchestrate_register ? sensitive("tc_mcp_${random_password.orchestrate_mcp_key[0].result}") : ""
   orchestrate_guided_steps  = "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md#watsonx-orchestrate"
 
+  # External AI for Ask: fleet_policy "assistant.provider" / "assistant.fallbackToWatsonx" replace the inputs.
+  # Secret CRN: crn:v1:<cname>:<ctype>:secrets-manager:<region>:a/<account>:<instance guid>:secret:<secret id>
+  ai_provider            = tostring(lookup(local.fleet_policy_defaults, "assistant.provider", var.ai_provider))
+  ai_fallback_to_watsonx = tobool(lookup(local.fleet_policy_defaults, "assistant.fallbackToWatsonx", var.ai_fallback_to_watsonx))
+  llm_external           = local.ai_provider == "openai_compatible"
+  llm_api_key_set        = local.llm_external && nonsensitive(trimspace(var.llm_api_key) != "")
+  llm_secret_parts       = split(":", var.llm_api_key_secret_crn)
+  llm_secret_set         = local.llm_external && length(local.llm_secret_parts) == 10
+
   # Whether a GitHub token was given (the token itself stays sensitive; only this flag is not).
   github_token_set = nonsensitive(trimspace(var.github_token) != "")
   repo_webhook_url = "${ibm_code_engine_app.console.endpoint}/hooks/github"

@@ -110,7 +110,7 @@ export function rawCleanup(text, now = new Date()) {
 
 /** Errors from Ask that a fallback may stand in for. */
 export function isAskUnavailable(err) {
-  return ['ai_team_cap', 'ai_person_cap', 'watsonx_unavailable', 'ai_disabled'].includes(err?.code) || err?.statusCode === 502;
+  return ['ai_team_cap', 'ai_person_cap', 'watsonx_unavailable', 'ai_provider_unavailable', 'ai_disabled'].includes(err?.code) || err?.statusCode === 502;
 }
 
 /**

@@ -268,7 +268,7 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
   );
 }
 
-export function createWatsonxService(config, { iamClient, store, fetchImpl = globalThis.fetch } = {}) {
+export function createWatsonxService(config, { iamClient, store, fetchImpl = globalThis.fetch, aiProvider = null } = {}) {
   const budgetLock = createMutex();
   const replacedModels = new Map();
 
@@ -501,7 +501,9 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       return { ...mocked, actions, maxTokens: detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
     }
 
-    if (!iamClient?.isConfigured() || !config.watsonxProjectId) {
+    const watsonxReady = Boolean(iamClient?.isConfigured() && config.watsonxProjectId);
+    const external = Boolean(aiProvider?.external);
+    if (!external && !watsonxReady) {
       const err = httpError(503, "Ask Teamspace can't reach watsonx.ai right now: this deployment has no watsonx.ai project or IAM access configured.", { expose: true });
       err.code = 'watsonx_unavailable';
       throw err;
@@ -517,6 +519,41 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       { role: 'user', content: cleanPrompt }
     ];
 
+    // External AI (ai_provider = openai_compatible): on failure, fall back to watsonx.ai when allowed and configured.
+    let result = null;
+    let fellBack = false;
+    if (external) {
+      try {
+        result = await aiProvider.complete({ messages, maxTokens });
+      } catch (err) {
+        if (config.aiFallbackToWatsonx === false || !watsonxReady) throw err;
+        logError('External AI provider failed; Ask fell back to watsonx.ai', err);
+        fellBack = true;
+      }
+    }
+    if (!result) result = await viaWatsonx(messages, maxTokens, contextData);
+
+    const { reply, modelUsed } = result;
+    const inputTokens = result.inputTokens ?? messages.reduce((n, m) => n + estimateTokens(m.content), 16);
+    const outputTokens = result.outputTokens ?? estimateTokens(reply);
+    const usage = await store.addTokenUsage(inputTokens, outputTokens, { email });
+
+    return {
+      reply,
+      modelUsed,
+      provider: result.provider,
+      ...(fellBack ? { fellBack: true } : {}),
+      usage,
+      maxTokens,
+      allowance: await getAllowance(email, contextData?.consoleConfig),
+      actions: [
+        ...(detail ? [] : [MORE_DETAIL_ACTION]),
+        { type: 'external', label: 'Open IBM Cloud Projects', url: 'https://cloud.ibm.com/projects' }
+      ]
+    };
+  }
+
+  async function viaWatsonx(messages, maxTokens, contextData) {
     const token = await iamClient.getAccessToken();
     const endpoint = `${config.watsonxUrl}/ml/v1/text/chat?version=2025-02-11`;
     const post = (modelId) =>
@@ -555,21 +592,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
 
     const data = await res.json();
     const reply = data?.choices?.[0]?.message?.content || data?.results?.[0]?.generated_text || 'No response generated.';
-    const inputTokens = data?.usage?.prompt_tokens ?? messages.reduce((n, m) => n + estimateTokens(m.content), 16);
-    const outputTokens = data?.usage?.completion_tokens ?? estimateTokens(reply);
-    const usage = await store.addTokenUsage(inputTokens, outputTokens, { email });
-
-    return {
-      reply,
-      modelUsed,
-      usage,
-      maxTokens,
-      allowance: await getAllowance(email, contextData?.consoleConfig),
-      actions: [
-        ...(detail ? [] : [MORE_DETAIL_ACTION]),
-        { type: 'external', label: 'Open IBM Cloud Projects', url: 'https://cloud.ibm.com/projects' }
-      ]
-    };
+    return { reply, modelUsed, provider: 'watsonx', inputTokens: data?.usage?.prompt_tokens ?? null, outputTokens: data?.usage?.completion_tokens ?? null };
   }
 
   return {

@@ -6205,8 +6205,27 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false, disabled: policyLocked('aiAllowanceRequests') });
       const modelSel = el('select', { class: 'tc-select', id: 'tc-ai-model', disabled: true }, [el('option', { value: '', text: 'Loading models…' })]);
       let modelLoaded = false;
+      // Active provider (ai_provider deploy input): read-only here, changed in the Projects configuration.
+      const providerBox = uiBand([skeletonLines([70, 50])]);
+      providerBox.id = 'tc-ai-provider';
+      const showProvider = (p) => {
+        providerBox.textContent = '';
+        const lines = [];
+        if (!p || !p.external) {
+          lines.push(el('strong', { style: 'font-size:0.84rem;', text: 'Provider: watsonx.ai (default)' }));
+        } else {
+          lines.push(el('strong', { style: 'font-size:0.84rem;', text: `Provider: OpenAI-compatible endpoint${p.host ? ` (${p.host})` : ''}` }));
+          lines.push(el('span', { class: 'tc-muted-sm', text: `Model: ${p.model || 'not set'}` }));
+          if (!p.configured) lines.push(el('span', { class: 'tc-muted-sm', text: 'Not fully set up: llm_base_url, llm_model or the key is missing, so Ask uses watsonx.ai.' }));
+          lines.push(el('span', { class: 'tc-muted-sm', text: `Key: ${p.keySource === 'secrets-manager' ? 'Secrets Manager secret' : p.keySource === 'code-engine-secret' ? 'deployment secret (llm_api_key)' : 'none'}${p.keySetAt ? ` · set ${new Date(p.keySetAt).toLocaleString()}` : ''}` }));
+          lines.push(el('span', { class: 'tc-muted-sm', text: p.fallbackToWatsonx ? 'If the provider fails, Ask falls back to watsonx.ai.' : 'No fallback: if the provider fails, Ask shows its no-AI answers.' }));
+        }
+        lines.push(el('span', { class: 'tc-muted-sm', text: 'Change the provider, model or key in your Projects configuration (ai_provider, llm_base_url, llm_model), then Validate and Deploy.' }));
+        for (const l of lines) providerBox.appendChild(l);
+      };
       api('/api/ai/models')
         .then((m) => {
+          showProvider(m.provider);
           modelSel.textContent = '';
           for (const opt of m.models || []) modelSel.appendChild(el('option', { value: opt.id, text: opt.label || opt.id }));
           modelSel.value = m.current;
@@ -6216,6 +6235,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         .catch(() => {
           modelSel.textContent = '';
           modelSel.appendChild(el('option', { value: '', text: 'Couldn’t load the model list' }));
+          showProvider(null);
         });
 
       const styleRefCard = uiBand([el('div', { class: 'tc-band-row' }, [
@@ -6237,9 +6257,13 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         capPlanner,
         el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
         el('div', { class: 'tc-field' }, [
+          el('span', { class: 'tc-label', text: 'AI provider' }),
+          providerBox
+        ]),
+        el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', for: 'tc-ai-model' }, ['Model for Ask ', policyLockBadge('aiModelId')]),
           modelSel,
-          el('span', { class: 'tc-muted-sm', text: 'watsonx.ai models this deployment allows. Every model counts against the same token allowance.' })
+          el('span', { class: 'tc-muted-sm', text: 'watsonx.ai models this deployment allows (also the fallback when an external provider is set). Every model counts against the same token allowance.' })
         ]),
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'AI use this month, by person' }),

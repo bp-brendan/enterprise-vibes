@@ -15,6 +15,13 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Labels and help:** the notes formatting toolbar, the notes field, shortcut fields, filters and the key type have names; Invite suggests a fix for a bad address; links that open a new tab say so.
 - **CI:** axe at 360/768/1440 in light, dark and High contrast across every drawer and tab (empty baseline), 44 px targets, focus rings, keyboard flows, reflow at 320/640 px, text spacing, reduced motion and forced-colors screenshots; contrast unit tests per theme.
 
+**External AI for Ask** ([docs](../docs/team-console.md#external-ai-for-ask)).
+
+- New hidden inputs in every flavor: `ai_provider` (`watsonx` default, or `openai_compatible`), `ai_fallback_to_watsonx`, `llm_base_url`, `llm_model`, `llm_api_key_secret_crn` (Secrets Manager, read at runtime with the trusted profile; SecretsReader on that one secret) and sensitive `llm_api_key` (Code Engine secret, a documented exception like `github_token`).
+- Allowances, the meter (provider token counts), estimates and no-AI fallbacks work as before; a failing provider falls back to watsonx.ai unless turned off. The key never reaches logs, the browser, MCP or AI context.
+- Fleet keys `assistant.provider` and `assistant.fallbackToWatsonx` (lockable). Customize → AI shows the provider, model, key source and when the key was last set, read-only.
+- watsonx Orchestrate's AI gateway is not a provider: its documented auth is a user's IAM API key, not a trusted profile.
+
 **Also in this release**
 
 - **User view** (was Regular view). The one-time Home note is gone: the switcher's User view option describes it (`aria-describedby`). The switcher is the same width in both views (the icon keeps its slot), and the view menu is a labelled dialog.
