@@ -4492,7 +4492,7 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-diagram-btn:hover { background: var(--tc-surface-subtle); color: var(--tc-ink-primary); }
 .tc-diagram-btn:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 1px; }
 .tc-diagram-btn svg { width: 20px; height: 20px; }
-.tc-project-diagram { margin-right: -0.5rem; }
+.tc-project-diagram { margin-right: 0; }
 .tc-status-split .tc-status-arch { margin-left: auto; }
 .tc-arch-head-icon { display: inline-flex; color: var(--tc-ink-secondary); }
 @media (forced-colors: active) { .tc-diagram-btn { border-color: ButtonText; color: ButtonText; } }
@@ -4654,3 +4654,12 @@ html, body { overflow-x: clip; }
 .tc-drawer-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
 .tc-arch-preview .tc-drawer-actions { margin-bottom: 0; }
 .tc-drawer-actions > * { min-height: 32px; display: inline-flex; align-items: center; }
+
+/* Project tile: nothing exceeds the tile's content box. The subgrid's single column is minmax(0, 1fr) (an auto
+   column grows to a long output value's min-content), children may shrink, long values ellipsize. */
+.tc-project-card { box-sizing: border-box; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.tc-project-card > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.tc-project-card .tc-output-preview-row { width: 100%; min-width: 0; }
+.tc-project-card .tc-output-kv { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.tc-project-card .tc-output-value, .tc-project-card .tc-output-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-project-card .tc-output-actions { flex: none; }

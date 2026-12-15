@@ -237,6 +237,26 @@ async function viewerReturn(browser, base) {
   }
 }
 
+/** Every element in a project tile stays inside the tile's content box (±1px) at 360/768/1024/1440. */
+async function tileContainment(browser, base) {
+  for (const width of [360, 768, 1024, 1440]) {
+    const { context, page } = await home(browser, base, { width, height: 900 });
+    await page.locator('.tc-project-card').first().waitFor({ state: 'visible', timeout: 8000 });
+    const bad = await page.evaluate(() => [...document.querySelectorAll('.tc-project-card')].flatMap((card) => {
+      const r = card.getBoundingClientRect();
+      const cs = getComputedStyle(card);
+      const right = r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      const left = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      return [...card.querySelectorAll('*')].filter((n) => !n.closest('.tc-self-destruct, .tc-sr-only') && n.getClientRects().length)
+        .map((n) => [n, n.getBoundingClientRect()]).filter(([, b]) => b.width && (b.right > right + 1 || b.left < left - 1))
+        .map(([n, b]) => `${card.querySelector('.tc-project-name')?.textContent?.trim()}: ${n.className || n.tagName} ${Math.round(b.right - right)}px`);
+    }));
+    if (bad.length) fail(`project tile at ${width}px: ${bad.length} element(s) outside the content box (${bad.slice(0, 3).join('; ')})`);
+    else ok(`project tile at ${width}px: everything inside the content box`);
+    await context.close();
+  }
+}
+
 async function reflowAndSpacing(browser, base) {
   for (const vp of [{ width: 320, height: 256, name: '400%' }, { width: 640, height: 480, name: '200%' }]) {
     const { context, page } = await home(browser, base, vp);
@@ -352,7 +372,7 @@ const browser = await chromium.launch();
 const started = Date.now();
 try {
   await setTeamspaceTheme(srv.base, 'carbon-white');
-  for (const step of [keyboardFlows, headerAndAsk, reducedMotion, viewerReturn, reflowAndSpacing, forcedColors, cardScroll, dragReorder, tablessGap]) {
+  for (const step of [keyboardFlows, headerAndAsk, reducedMotion, viewerReturn, tileContainment, reflowAndSpacing, forcedColors, cardScroll, dragReorder, tablessGap]) {
     try { await step(browser, srv.base); } catch (e) { fail(`${step.name}: ${e.message.split('\n')[0]}`); }
   }
 } finally { await browser.close(); srv.stop(); }
