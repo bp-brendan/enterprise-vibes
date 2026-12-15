@@ -176,10 +176,14 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       if (!target && siblingId) target = await cm.getTeamOffering(siblingId);
       if (!target) target = await cm.findTeamOffering(entry.name);
       await step('copying');
+      // The publisher's record says something only about versions Workplane copied: one that was already there under the
+      // same name may be another build. Copies from an earlier import keep the record they came with.
+      const copied = new Map();
       for (const v of picks) {
         if (target && hasVersion(target, version, v.flavor?.name)) continue;
         const created = await cm.importVersion({ offeringId: target?.id || '', name: entry.name, label: entry.label, version: v });
         if (!target) target = created?.id ? created : null;
+        copied.set(String(v.flavor?.name || ''), publisherFacts(v));
       }
       await step('reading');
       const fresh = (target?.id && (await cm.getTeamOffering(target.id))) || target;
@@ -188,7 +192,9 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       for (const v of mine) await cm.makeUsable?.(fresh, v);
       const privateVersions = mine
         .filter((v) => typeof v.version_locator === 'string')
-        .map((v) => ({ flavor: String(v.flavor?.name || ''), label: String(v.flavor?.label || v.flavor?.name || ''), locator: v.version_locator, publisher: publisherFacts(picks.find((x) => String(x.flavor?.name || '') === String(v.flavor?.name || ''))) }));
+        .map((v) => ({ flavor: String(v.flavor?.name || ''), label: String(v.flavor?.label || v.flavor?.name || ''), locator: v.version_locator }))
+        .map((v) => ({ ...v, publisher: copied.get(v.flavor) || (entry.privateVersions || []).find((x) => x.locator === v.locator)?.publisher }))
+        .map(({ publisher, ...v }) => (publisher ? { ...v, publisher } : v));
       const variables = normalizeCatalogConfigVars((mine[0] || picks[0])?.configuration);
       await patchEntry(entry.id, (d) => {
         const { targetVersion: _t, updating: _u, importError: _e, updateAvailable, ...rest } = d;
@@ -303,12 +309,6 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
         // One that became another type (a stack) has no update Workplane could import.
         const latest = offeringType(source).type === DEPLOYABLE_TYPE ? latestVersionOf(source, scopeOf(d)) : '';
         checked += 1;
-        // Entries copied before Workplane kept the publisher's record of the version: fill it in from the same read.
-        if ((d.privateVersions || []).some((v) => !v.publisher)) {
-          const at = versionsAt(source, d.version, scopeOf(d));
-          const factsOf = (v) => at.find((x) => String(x.flavor?.name || '') === v.flavor);
-          await patchEntry(d.id, (e) => ({ ...e, privateVersions: (e.privateVersions || []).map((v) => (v.publisher || !factsOf(v) ? v : { ...v, publisher: publisherFacts(factsOf(v)) })) }));
-        }
         const newer = latest && compareVersions(latest, d.version) > 0 && latest !== d.updateDismissed;
         await patchEntry(d.id, (e) => {
           if (newer) return e.updateAvailable?.version === latest ? null : { ...e, updateAvailable: { version: latest, checkedAt: iso() } };

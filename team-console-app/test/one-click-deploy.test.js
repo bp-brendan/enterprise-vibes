@@ -327,7 +327,7 @@ test('app.js: Deploy sends deploy:true, says "Started validation", and drafts sa
   assert.doesNotMatch(oneClick, /`Deploying \$\{/, 'no "Deploying X" toast before IBM Cloud starts');
   assert.doesNotMatch(oneClick, /statusLabel: 'Deploying…'/);
   assert.match(js, /Created draft "\$\{resp\.project\.name\}"/);
-  assert.match(js, /function watchDeploys\(\)/);
+  assert.match(js, /function watchDeploys\(/);
 });
 
 test('createProject: returns the config ID, adds the deploy trusted profile when set; refusals carry IBM Cloud\'s words', async () => {

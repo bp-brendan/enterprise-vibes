@@ -283,6 +283,12 @@ async function deployProgress(page, { app, vp, theme, errors, close, base }) {
   await page.reload();
   await page.locator('.tc-project-card').first().waitFor();
   await open();
+  // The second create takes a while to answer, so the project list refreshes (every 2 seconds in the demo) in between.
+  let creates = 0;
+  await page.route('**/api/projects', async (route) => {
+    if (route.request().method() === 'POST' && (creates += 1) === 2) await new Promise((r) => setTimeout(r, 5000));
+    await route.continue();
+  });
   for (const id of ids) {
     const card = root.locator(`[data-da-id="${id}"]`);
     await card.locator('.tc-da-actions button:has-text("Deploy")').click();
@@ -291,6 +297,12 @@ async function deployProgress(page, { app, vp, theme, errors, close, base }) {
     await card.locator('.tc-deploy-steps').waitFor({ state: 'visible', timeout: 5000 });
     if (await card.locator('.tc-deploy-confirm').count()) fail(`${label}: the confirm is still there after Deploy`);
   }
+  const second = root.locator(`[data-da-id="${ids[1]}"] .tc-deploy-progress`);
+  await page.waitForTimeout(3500);
+  if (!/Creating the project/.test(await second.innerText().catch(() => ''))) fail(`${label}: a refresh dropped the project still being created`);
+  if (!/2 things in progress/.test(await page.locator('#tc-pulse-work').innerText())) fail(`${label}: Status pulse lost one of two overlapping deploys`);
+  await second.locator('text=/Validating/').first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => fail(`${label}: the second deploy's progress never came back`));
+  await page.unroute('**/api/projects');
   await axe(page, `${label} › running`, '#tc-drawer', theme);
   await shot(page, app, vp, `${theme.name}-deploy-running`);
   // Someone reloads (or another person looks) mid-deploy.
@@ -308,12 +320,20 @@ async function deployProgress(page, { app, vp, theme, errors, close, base }) {
   for (const t of await smallTargets(page, '.tc-panel-runs')) fail(`${label}: target under 44×44 px: ${t}`);
   if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail(`${label}: the page overflows sideways`);
   await shot(page, app, vp, `${theme.name}-deploy-ended`);
+  // Deploy again: the last failure leaves Status pulse at once, and the run ends by itself.
+  const failedItem = page.locator('#tc-status-stack .tc-status-block.tone-red', { hasText: `fail-${suffix}-dev` });
+  await failedItem.first().waitFor({ state: 'attached', timeout: 8000 }).catch(() => fail(`${label}: the failure isn't in Status pulse`));
+  await runs.locator('button:has-text("Deploy again")').first().click();
+  await runs.locator(`text=/fail-${suffix}-dev: Validating/`).waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail(`${label}: Deploy again shows no progress`));
+  await page.waitForTimeout(700);
+  if (await failedItem.count()) fail(`${label}: Status pulse still shows the last failure beside the new run`);
+  await runs.locator('button:has-text("Deploy again")').waitFor({ state: 'visible', timeout: 20_000 }).catch(() => fail(`${label}: the second run never ended`));
   checkErrors(errors, label);
   await close();
   await put(saved);
   await page.reload();
   await page.locator('.tc-project-card').first().waitFor();
-  summary.push(`${label}: confirm, running, reload, deployed, failed`);
+  summary.push(`${label}: two at once, reload, deployed, failed, deploy again`);
 }
 
 /** The "/" skill type-ahead: rows at full height (no clipped slivers of the description), no list markers. */

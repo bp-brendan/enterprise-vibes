@@ -257,7 +257,7 @@ test('project tile: the self-destruct timer is a footer bar pinned to the bottom
   const details = appJs.slice(appJs.indexOf('function openProjectOutputsDrawer('), appJs.indexOf('function createAssistantAvatar('));
   // Notices first (hidden when none), then the actions row, then the Architecture accordion (open by default,
   // remembered per session), then the others. Notices come from the architecture response (one model with the badges).
-  assert.match(details, /api\(`\/api\/projects\/\$\{encodeURIComponent\(proj\.id\)\}\/architecture`\)\.then\(\(d\) => renderNotices/);
+  assert.match(details, /api\(`\/api\/projects\/\$\{encodeURIComponent\(proj\.id\)\}\/architecture`\)\.then\(\(d\) => \{ served = .*renderNotices/);
   assert.match(details, /noticesBox\.hidden = !list\.length;/);
   assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[projectOwnerRow\(proj\)\]\.filter\(Boolean\)\),\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
   assert.match(details, /ui\.collapsibleSection\(\{[^}]*sessionStorage\.setItem/);

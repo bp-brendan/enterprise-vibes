@@ -632,10 +632,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     // A project named "slow" takes longer than its estimate, to show that state.
     const age = (Date.now() - (d.at || 0)) / (/slow/i.test(demoState.find((p) => p.id === projectId)?.name || '') ? 10 : 1);
     if (d.state === 'validating' && age > DEMO_STEP_MS) {
-      Object.assign(d, d.fail ? { state: 'validating_failed', last_validated: { result: 'failed', job: { id: 'demo-job-validate' } }, needs_attention_state: [{ event_id: 'validation_failed', message: 'Validation failed: the sample template asked for an input that has no value.' }] } : { state: 'validated', last_validated: { result: 'passed' } });
+      Object.assign(d, d.fail ? { state: 'validating_failed', last_validated: { result: 'failed', job: { id: `demo-job-validate-${d.runs}` } }, needs_attention_state: [{ event_id: 'validation_failed', message: 'Validation failed: the sample template asked for an input that has no value.' }] } : { state: 'validated', last_validated: { result: 'passed', job: { id: `demo-job-validate-${d.runs}` } } });
     }
     if (d.state === 'deploying' && age > DEMO_STEP_MS) {
-      Object.assign(d, { state: 'deployed', last_deployed: { result: 'passed' } });
+      Object.assign(d, { state: 'deployed', last_deployed: { result: 'passed', job: { id: `demo-job-deploy-${d.runs}` } } });
       const proj = demoState.find((p) => p.id === projectId);
       if (proj) Object.assign(proj, { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green' });
     }
@@ -644,7 +644,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
   function demoMove(projectId, state) {
     const d = demoConfigs.get(projectId) || { state: 'draft' };
-    demoConfigs.set(projectId, { ...d, state, at: Date.now() });
+    // Each run has its own jobs, as in IBM Cloud: Deploy again must not read the last run's result.
+    demoConfigs.set(projectId, { ...d, state, at: Date.now(), runs: (d.runs || 0) + (state === 'validating' ? 1 : 0) });
     return { state };
   }
   const configPath = (projectId, configId) => `/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(configId)}`;

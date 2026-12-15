@@ -44,11 +44,13 @@ export function validatedText(validated) {
  * A running deploy's clock: `{ spent, left, over, text }`. A publisher's figure covers the deploy step only, so before
  * that step there's no total to count down from. Past the estimate it says so, and never counts below zero.
  */
-export function deployTiming(deployment, sinceMs = 0) {
+export function deployTiming(deployment, sinceMs = 0, { offline = false } = {}) {
   const d = deployment;
   if (!d?.active || !Number.isFinite(d.elapsedMs)) return null;
   const spentMs = d.elapsedMs + Math.max(0, sinceMs);
   const spent = `${spentTime(spentMs)} so far`;
+  // The page lost its connection: nothing here moves until the server answers again, so no time is counted down.
+  if (offline) return { spent, left: '', over: false, offline: true, text: 'Waiting for updates' };
   if (d.stale) return { spent, left: '', over: false, text: sentence(`${spent} · waiting for IBM Cloud to answer`) };
   const est = d.estimate;
   let left = '';
@@ -97,14 +99,14 @@ export const DONE_SHOWN_MS = 5 * MIN;
  * and what this person's own deploys just finished. They sit below everything that needs attention and never count
  * toward it. `sinceOf(project)` is how long ago the page got a project's facts.
  */
-export function pulseWork(projects = [], { imports = [], admin = false, sinceOf = () => 0 } = {}) {
+export function pulseWork(projects = [], { imports = [], admin = false, sinceOf = () => 0, offline = false } = {}) {
   const running = [];
   const done = [];
   for (const p of projects || []) {
     const work = workState(p);
     if (work) {
-      const t = deployTiming(p.deployment, sinceOf(p));
-      running.push({ id: p.id, kind: work.kind, pending: Boolean(p.pending), stale: Boolean(p.deployment?.active && p.deployment.stale), text: `${p.name} ${work.verb}${t?.left && !t.over ? `, ${t.left}` : ''}${t?.over ? ', taking longer than usual' : ''}` });
+      const t = deployTiming(p.deployment, sinceOf(p), { offline });
+      running.push({ id: p.id, kind: work.kind, pending: Boolean(p.pending), stale: Boolean(p.deployment?.active && p.deployment.stale), text: `${p.name} ${work.verb}${t?.left && !t.over ? `, ${t.left}` : ''}${t?.over ? ', taking longer than usual' : ''}${offline ? ', waiting for updates' : ''}` });
     } else if (p.deployment?.stage === 'deployed' && p.deployment.mine && (p.deployment.finishedMs ?? Infinity) + sinceOf(p) < DONE_SHOWN_MS) {
       done.push({ id: p.id, text: `${p.name} is deployed`, leavesInMs: DONE_SHOWN_MS - p.deployment.finishedMs - sinceOf(p) });
     }
@@ -113,4 +115,29 @@ export function pulseWork(projects = [], { imports = [], admin = false, sinceOf 
   const kinds = new Set(running.map((r) => r.kind));
   const noun = kinds.size === 1 ? { create: 'projects being created', deploy: 'deploys in progress', undeploy: 'undeploys in progress', import: 'templates being added' }[[...kinds][0]] : 'things in progress';
   return { running, done, summary: running.length > 1 ? `${running.length} ${noun}` : running[0]?.text || '' };
+}
+
+/* ---------- The page's project list while projects are being created ---------- */
+
+/** How long a project this page just created is kept when the list doesn't have it yet (the list can lag a little). */
+export const NEW_PROJECT_SHOWN_MS = 2 * MIN;
+
+/**
+ * A fresh project list without losing what this page knows better: projects still being created ("Creating…") and ones
+ * created moments ago that the list doesn't have yet (`addedAt`, by this page's clock). A project the list already has
+ * while its placeholder is still here waits for the create to answer, so it never shows twice.
+ */
+export function mergeProjects(fresh, current, now) {
+  const ids = new Set(fresh.map((p) => p.id));
+  const known = new Set((current || []).map((p) => p.id));
+  const kept = (current || []).filter((p) => !ids.has(p.id) && (p.pending || (Number.isFinite(p.addedAt) && now - p.addedAt < NEW_PROJECT_SHOWN_MS)));
+  const creating = new Set(kept.filter((p) => p.pending).map((p) => p.name));
+  return [...kept, ...fresh.filter((p) => known.has(p.id) || !creating.has(p.name))];
+}
+
+/** The created project in its placeholder's place, or first when a refresh took the placeholder away; never twice. */
+export function settleProject(list, pendingId, project, now) {
+  const added = { ...project, addedAt: now, receivedAt: now };
+  const rest = (list || []).filter((p) => p.id !== project.id);
+  return rest.some((p) => p.id === pendingId) ? rest.map((p) => (p.id === pendingId ? added : p)) : [added, ...rest];
 }

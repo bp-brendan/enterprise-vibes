@@ -507,6 +507,16 @@ export function isValidatedVersion(v) {
 }
 
 /**
+ * True when the record shows the validation happened in this catalog: it finished after the version was put here. IBM
+ * doesn't say whether an import copies the source's validation record, so one without that proof claims nothing.
+ */
+export function validatedHere(v) {
+  const done = Date.parse(v?.validation?.validated || '');
+  const added = Date.parse(v?.created || '');
+  return isValidatedVersion(v) && done > added;
+}
+
+/**
  * A version's est_deploy_time in ms, or 0. It's in nanoseconds in the version's `metadata`: the API reference doesn't
  * list that object's fields, and IBM's Terraform provider (ibm_cm_version) calls it "the estimated time validation
  * takes". Values outside 10 seconds to a day are ignored.
@@ -894,8 +904,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
 
   /**
    * What's known about each version a team catalog item can deploy, by locator: `validated` ('account': the team
-   * catalog's record of that exact version; 'publisher': the record it was copied from; 'no'; or left out when there's
-   * no record to go by) and the publisher's `estimateMs`.
+   * catalog's record shows it was validated there; 'publisher': the record Workplane copied it from; 'no'; or left out
+   * when there's no record to go by, or it doesn't say where the validation happened) and the publisher's `estimateMs`.
    */
   function withVersionFacts(item) {
     // Demo entries have no catalog record; sample facts so the confirm reads as it would.
@@ -907,7 +917,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       privateVersions: item.privateVersions.map((pv) => {
         const { publisher, ...rest } = pv;
         const v = own.get(pv.locator);
-        const validated = v && isValidatedVersion(v) ? 'account' : publisher?.validated ? 'publisher' : publisher || (v && !upstreamOf(item)) ? 'no' : '';
+        const validated = v && validatedHere(v) ? 'account' : publisher?.validated ? 'publisher' : !(v && isValidatedVersion(v)) && (publisher || (v && !upstreamOf(item))) ? 'no' : '';
         const estimateMs = publisher?.estimateMs || estDeployMs(v);
         return { ...rest, ...(validated ? { validated } : {}), ...(estimateMs ? { estimateMs } : {}) };
       })

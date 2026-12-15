@@ -1,5 +1,5 @@
 // Project tile helpers, pure so they can be tested without a DOM.
-import { aboutTime } from './deployProgress.js';
+import { aboutTime, workState } from './deployProgress.js';
 import { projectNotices, tileStatus } from './projectNotices.js';
 
 /**
@@ -8,7 +8,9 @@ import { projectNotices, tileStatus } from './projectNotices.js';
  */
 export function noticesFor(proj, status = null) {
   const served = status?.projectNotices?.[proj?.id];
-  return Array.isArray(served) ? served : projectNotices(proj);
+  if (!Array.isArray(served)) return projectNotices(proj);
+  // Served before this run started: the last run's failure is history, as in projectNotices.
+  return workState(proj) ? served.filter((n) => n.kind !== 'failed') : served;
 }
 
 /**

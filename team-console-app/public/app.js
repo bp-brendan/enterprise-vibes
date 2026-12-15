@@ -14,7 +14,7 @@ import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
 import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, firstVisitNote, noticesFor, tilePill } from './projectTile.js';
 import { pulseOnlyNotices } from './projectNotices.js';
-import { deployTiming, estimateText, pulseWork, validatedText, workState } from './deployProgress.js';
+import { deployTiming, estimateText, mergeProjects, pulseWork, settleProject, validatedText, workState } from './deployProgress.js';
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -2506,7 +2506,7 @@ function renderPulseWork() {
   const host = $('tc-pulse-work');
   if (!host) return;
   const imports = (state.catalog?.privateOfferings || []).filter((d) => d.importState === 'importing').map((d) => ({ id: d.id, label: d.label }));
-  const { running, done, summary } = pulseWork(state.projects, { imports: document.documentElement.classList.contains('tc-work-stale') ? [] : imports, admin: isAdmin(), sinceOf });
+  const { running, done, summary } = pulseWork(state.projects, { imports: workStale() ? [] : imports, admin: isAdmin(), sinceOf, offline: workStale() });
   clearTimeout(pulseWorkTimer);
   if (done.length) pulseWorkTimer = setTimeout(renderPulseWork, Math.max(1000, Math.min(...done.map((d) => d.leavesInMs))));
   const sig = JSON.stringify([running, done.map((d) => d.id), summary]);
@@ -2571,8 +2571,9 @@ async function deployFromWorkplane(projectId, control, ownerEmail) {
     reconcile: (resp) => {
       closeProjectStatusPopover();
       state.projects = (state.projects || []).map((p) => (p.id === projectId ? { ...p, ...resp.project, owner: p.owner, receivedAt: performance.now() } : p));
+      projectsChanged += 1;
       renderProjects();
-      watchDeploys();
+      watchDeploys({ started: true });
       if (resp.warning) showError(resp.warning);
     },
     onFailure: (err) => {
@@ -2708,9 +2709,15 @@ function statusUrl() {
   return `/api/status${qs ? `?${qs}` : ''}`;
 }
 
+let statusAsked = 0;
 async function refreshStatus() {
-  state.status = await api(statusUrl());
+  const asked = (statusAsked += 1);
+  const status = await api(statusUrl());
+  // Two at once (one deploy starting as another ends): an older answer never replaces a newer one.
+  if (asked !== statusAsked) return;
+  state.status = status;
   renderStatusPulse();
+  syncPanelNotices?.();
   renderApps();
   // Tile pills read the same per-project notices the pulse was built from.
   renderProjects();
@@ -4454,9 +4461,20 @@ function openProjectOutputsDrawer(projectId) {
     // Notices first: the project's one notices model (public/projectNotices.js), served with its architecture so the
     // panel and the diagram's badges always show the same ones. Hidden when there are none.
     const noticesBox = el('div', { class: 'tc-status-stack tc-drawer-status tc-proj-notices', role: 'list', 'aria-label': `Notices for ${proj.name}`, hidden: true });
-    const renderNotices = (served) => {
-      const list = [...served, ...pulseOnlyNotices(proj.id, state.status?.blocks, served)];
+    let served = [];
+    let wasRunning = false;
+    let noticesSig = '';
+    const isRunning = () => Boolean(workState((state.projects || []).find((p) => p.id === proj.id) || proj));
+    const readNotices = () => api(`/api/projects/${encodeURIComponent(proj.id)}/architecture`).then((d) => { served = Array.isArray(d?.notices) ? d.notices : []; renderNotices(); }).catch(() => {});
+    const renderNotices = () => {
+      // A new run is under way: the last one's failure is history here too, as on the tile and in Status pulse.
+      const running = isRunning();
+      const list = [...served, ...pulseOnlyNotices(proj.id, state.status?.blocks, served)].filter((n) => !running || n.kind !== 'failed');
       const extend = (state.status?.blocks || []).find((b) => b.actionType === 'extend' && b.projectId === proj.id);
+      // Drawn again only when something changed, so focus stays on its buttons.
+      const sig = JSON.stringify([list, extend]);
+      if (sig === noticesSig) return;
+      noticesSig = sig;
       noticesBox.replaceChildren(...list.map((n) => {
         const actions = [];
         if (n.kind === 'incident' && n.url) actions.push(createExternalLink(n.url, 'Details ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
@@ -4473,10 +4491,17 @@ function openProjectOutputsDrawer(projectId) {
       noticesBox.hidden = !list.length;
     };
     const deployBox = deployProgressBox(proj);
-    renderNotices([]);
-    if (!proj.pending) {
-      api(`/api/projects/${encodeURIComponent(proj.id)}/architecture`).then((d) => renderNotices(Array.isArray(d?.notices) ? d.notices : [])).catch(() => {});
-    }
+    renderNotices();
+    syncPanelNotices = () => {
+      if (!noticesBox.isConnected) return;
+      const ended = wasRunning && !isRunning();
+      wasRunning = isRunning();
+      // How it ended is in the progress above; the last run's failure never comes back.
+      if (ended) served = served.filter((n) => n.kind !== 'failed');
+      renderNotices();
+      if (ended) readNotices();
+    };
+    if (!proj.pending) readNotices();
 
     function drawOutputs(filter = '') {
       listWrap.textContent = '';
@@ -5916,7 +5941,8 @@ function openNewProjectDrawer(initialTab = 'team') {
             failToast: `${payload.name} wasn’t created. The reason is under the form.`,
             request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
             reconcile: (resp) => {
-              state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
+              state.projects = settleProject(state.projects, pendingId, resp.project, performance.now());
+              projectsChanged += 1;
               renderProjects();
               if (resp.warning || resp.notice) showToast(resp.warning || resp.notice);
               if (state.activeDrawer !== 'new-project' || selectedOffering !== offering) return;
@@ -6163,8 +6189,9 @@ function openNewProjectDrawer(initialTab = 'team') {
         failToast: `${payload.name} wasn’t created. The reason is next to the Deploy button.`,
         request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
         reconcile: (resp) => {
-          const project = { ...resp.project, receivedAt: performance.now() };
-          state.projects = (state.projects || []).map((p) => (p.id === pendingId ? project : p));
+          state.projects = settleProject(state.projects, pendingId, resp.project, performance.now());
+          projectsChanged += 1;
+          const project = state.projects.find((p) => p.id === resp.project.id);
           renderProjects();
           deployConfirm.delete(item.id);
           const words = deployCopy(project);
@@ -10759,17 +10786,24 @@ function setupNotesEditor() {
   });
 }
 
+/** Counts what this page changed in `state.projects` itself (a deploy started, a project created). */
+let projectsChanged = 0;
 /** `keep`: a refresh that fails keeps the projects on the page (their marks stop moving) rather than emptying it. */
 async function loadProjects({ keep = false } = {}) {
   try {
-    const resp = await api('/api/projects');
-    state.projects = stamped(resp.projects || []);
+    // A list asked for before a deploy or a create answered doesn't know about it: ask again rather than go back.
+    let resp;
+    for (let tries = 0, seen = -1; tries < 3 && seen !== projectsChanged; tries += 1) {
+      seen = projectsChanged;
+      resp = await api('/api/projects');
+    }
+    state.projects = mergeProjects(stamped(resp.projects || []), state.projects, performance.now());
     state.projectsError = '';
     setWorkStale(false);
   } catch (err) {
     setWorkStale(true);
     if (!keep || !state.projects?.length) {
-      state.projects = [];
+      state.projects = (state.projects || []).filter((p) => p.pending);
       state.projectsError = err.message || 'Can’t reach IBM Cloud Projects right now.';
     }
   }
@@ -10782,14 +10816,18 @@ async function loadProjects({ keep = false } = {}) {
 const stamped = (projects) => projects.map((p) => ({ ...p, receivedAt: performance.now() }));
 const sinceOf = (p) => (Number.isFinite(p?.receivedAt) ? performance.now() - p.receivedAt : 0);
 /** A deploy's clock, and its words for the tile, panels and Status pulse. */
-const timingOf = (p) => deployTiming(p?.deployment, sinceOf(p));
+const timingOf = (p) => deployTiming(p?.deployment, sinceOf(p), { offline: workStale() });
+const workStale = () => document.documentElement.classList.contains('tc-work-stale');
 
 /** Nothing new for this long means the page no longer knows, so the marks stop turning. */
 const WORK_STALE_MS = 90_000;
 let workStaleTimer = null;
 function setWorkStale(stale) {
   clearTimeout(workStaleTimer);
+  const changed = workStale() !== stale;
   document.documentElement.classList.toggle('tc-work-stale', stale);
+  // The words change with the marks: "Waiting for updates" instead of a clock that nobody is checking.
+  if (changed) refreshWork();
   if (!stale) workStaleTimer = setTimeout(() => setWorkStale(true), WORK_STALE_MS);
 }
 window.addEventListener('offline', () => setWorkStale(true));
@@ -10802,7 +10840,8 @@ window.addEventListener('offline', () => setWorkStale(true));
 const DEPLOY_WATCH_MS = 15_000;
 let deployWatchTimer = null;
 const deployStagesSeen = new Map();
-function watchDeploys() {
+/** `started`: this page just started one (its own toast says so). */
+function watchDeploys({ started = false } = {}) {
   const said = [];
   let finished = false;
   for (const p of state.projects || []) {
@@ -10813,6 +10852,7 @@ function watchDeploys() {
     if (!before || before === stage) continue;
     const words = deployCopy(p);
     if (stage !== 'deployed' && stage !== 'failed') {
+      if (before === 'deployed' || before === 'failed') started = true;
       said.push(words.toast);
       continue;
     }
@@ -10828,8 +10868,8 @@ function watchDeploys() {
   }
   if (said.length) announce(said.join(' '));
   refreshWork();
-  // Once, when something finishes: a failure becomes Status pulse's usual red item.
-  if (finished) refreshStatus().catch(() => {});
+  // Once, when something starts or finishes: the last run's red item goes, or a failure becomes one.
+  if (started || finished) refreshStatus().catch(() => {});
   if (deployWatchTimer || !(state.projects || []).some(deployActive)) return;
   deployWatchTimer = setTimeout(async () => {
     deployWatchTimer = null;
@@ -10847,6 +10887,8 @@ async function refreshDeploys() {
 
 /** Start a project's own sync for its list of running deploys, while that panel is open. */
 let syncStartPanelRuns = null;
+/** The open details panel's notices, brought in step with its project and Status pulse. */
+let syncPanelNotices = null;
 /** Every place that shows work in progress, brought in step with `state.projects`, in place. */
 function refreshWork() {
   for (const p of state.projects || []) {
@@ -10854,6 +10896,7 @@ function refreshWork() {
     for (const slot of document.querySelectorAll(`[data-progress-slot="${CSS.escape(p.id)}"]`)) if (p.deployment && !slot.querySelector('.tc-deploy-progress')) slot.replaceChildren(deployProgressBox(p, { inPanel: true }));
   }
   syncStartPanelRuns?.();
+  syncPanelNotices?.();
   renderPulseWork();
 }
 

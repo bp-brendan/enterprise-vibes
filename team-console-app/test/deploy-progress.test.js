@@ -2,12 +2,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { aboutTime, deployTiming, estimateText, pulseWork, spentTime, validatedText, workState } from '../public/deployProgress.js';
+import { aboutTime, deployTiming, estimateText, mergeProjects, NEW_PROJECT_SHOWN_MS, pulseWork, settleProject, spentTime, validatedText, workState } from '../public/deployProgress.js';
 import { projectNotices, tileStatus } from '../public/projectNotices.js';
-import { deployCopy, deploySteps, tilePill } from '../public/projectTile.js';
+import { deployCopy, deploySteps, noticesFor, tilePill } from '../public/projectTile.js';
 import { createDeployPipeline, publicDeployment, runMs, teamEstimate, withDeployment } from '../src/services/deployPipeline.js';
 import { estDeployMs, isValidatedVersion, publisherFacts } from '../src/services/ibmCatalog.js';
 import { installDom } from './dom-shim.js';
+import { createProjectsService } from '../src/services/ibmProjects.js';
 import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
 
 const doc = installDom();
@@ -44,6 +45,9 @@ test('the clock: counts from the server, runs over plainly, never below zero', (
   assert.equal(deployTiming(d({})).text, '2 min so far', 'no estimate: no guess');
   assert.match(deployTiming(d({ estimate: team, stale: true })).text, /waiting for IBM Cloud to answer/);
   assert.equal(deployTiming({ stage: 'deployed' }), null);
+  const lost = deployTiming(d({ estimate: team }), 9 * MIN, { offline: true });
+  assert.deepEqual([lost.text, lost.over], ['Waiting for updates', false], 'no connection: no countdown');
+  assert.equal(pulseWork([{ id: 'p', name: 'web', deployment: d({ estimate: team }) }], { offline: true }).summary, 'web is validating, waiting for updates');
 });
 
 /** A pipeline with a manual clock over a configuration whose state the test sets. */
@@ -210,4 +214,89 @@ test('css and page: transform-only motion that stops for reduced motion and stal
   assert.match(js, /state\.me\?\.demoMode \? 2000 : DEPLOY_WATCH_MS/);
   assert.match(js, /const DEPLOY_WATCH_MS = 15_000;/);
   assert.match(js, /addEventListener\('offline', \(\) => setWorkStale\(true\)\)/);
+});
+
+test('two deploys started together: a refresh in between keeps both, and each create lands once', () => {
+  const names = (list) => list.map((p) => `${p.name}${p.pending ? '…' : ''}`);
+  const old = { id: 'p0', name: 'old' };
+  const a = { id: 'pending-1', name: 'a', pending: true };
+  const b = { id: 'pending-2', name: 'b', pending: true };
+  const A = { id: 'pa', name: 'a', deployment: { stage: 'validating', active: true } };
+  const B = { id: 'pb', name: 'b', deployment: { stage: 'validating', active: true } };
+  let list = [b, a, old];
+  list = mergeProjects([old], list, 0);
+  assert.deepEqual(names(list), ['b…', 'a…', 'old'], 'the server knows neither yet');
+  list = settleProject(list, a.id, A, 1000);
+  assert.deepEqual(names(list), ['b…', 'a', 'old']);
+  // IBM Cloud has b already while its create is still answering; its list doesn't have a yet.
+  list = mergeProjects([B, old], list, 2000);
+  assert.deepEqual(names(list), ['b…', 'a', 'old'], 'never twice, never gone');
+  list = settleProject(list, b.id, B, 3000);
+  assert.deepEqual(names(list), ['b', 'a', 'old']);
+  assert.equal(pulseWork(list).running.length, 2, 'both keep their progress');
+  // The placeholder went some other way: the project is added all the same.
+  assert.deepEqual(names(settleProject([old], b.id, B, 0)), ['b', 'old']);
+  assert.deepEqual(names(settleProject([B, old], b.id, B, 0)), ['b', 'old']);
+  // Once the list has had time to catch up, it decides.
+  assert.deepEqual(names(mergeProjects([old], list, 3000 + NEW_PROJECT_SHOWN_MS)), ['old']);
+  // A project that was there before with the same name isn't hidden by a create IBM Cloud will refuse.
+  assert.deepEqual(names(mergeProjects([old], [{ id: 'pending-3', name: 'old', pending: true }, old], 0)), ['old…', 'old']);
+});
+
+test('Deploy again: the last failure is gone from the tile, the panel and the pulse while another deploy ends', async () => {
+  const stale = { projectNotices: { p1: [{ id: 'failed:x', kind: 'failed', severity: 'red', title: 'Deploy failed', text: 'Plan failed' }, { id: 'drift:1', kind: 'drift', severity: 'yellow', title: 'Drift', text: 'drift' }] } };
+  const again = { id: 'p1', name: 'web', status: 'validating', deployment: { stage: 'validating', active: true } };
+  assert.deepEqual(noticesFor(again, stale).map((n) => n.kind), ['drift'], 'served before the run started');
+  assert.equal(tilePill(again, stale).label, 'Validating…');
+  assert.equal(noticesFor({ ...again, status: 'deploy_failed', deployment: { stage: 'failed' } }, stale)[0].kind, 'failed');
+  // The server's own pulse, with p2 finishing and failing at the same time.
+  const project = (id) => ({ id, name: id, region: 'us-south', status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [], configs: [{ id: 'c' }], outputs: [] });
+  const srv = await startServer(PROD_ENV, { iamService: fakeIamService(), projectsService: { listProjects: async () => [project('p1'), project('p2')] } });
+  const rec = (id, stage) => ({ projectId: id, configId: 'c', projectName: id, stage, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), nextAt: new Date(Date.now() + 3600_000).toISOString(), ...(stage === 'failed' ? { reason: 'Plan failed' } : {}) });
+  const red = async (p1, p2) => {
+    await srv.store.updateDeployments(() => ({ p1: rec('p1', p1), p2: rec('p2', p2) }));
+    const s = await (await fetch(`${srv.baseUrl}/api/status`, { headers: { Cookie: srv.cookieFor('admin@corp.example', 'admin') } })).json();
+    return s.blocks.filter((b) => b.tone === 'red' && b.projectId).map((b) => b.projectId);
+  };
+  try {
+    assert.deepEqual(await red('failed', 'deploying'), ['p1']);
+    assert.deepEqual(await red('validating', 'failed'), ['p2']);
+  } finally {
+    await srv.close();
+  }
+  // The page asks for that pulse when a deploy starts, and an older answer never replaces a newer one.
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /watchDeploys\(\{ started: true \}\)/);
+  assert.match(js, /if \(started \|\| finished\) refreshStatus\(\)/);
+  assert.match(js, /if \(asked !== statusAsked\) return;/);
+});
+
+test('a real failure right after a deploy finished shows as a failure', () => {
+  const record = { projectId: 'p', stage: 'deployed', startedAt: iso(0), updatedAt: iso(5 * MIN) };
+  const shown = (status) => withDeployment({ id: 'p', name: 'p', status, statusLabel: status, statusTone: 'red' }, record, { now: T0 + 6 * MIN }).status;
+  for (const status of ['validating_failed', 'deploying_failed', 'deploy_failed', 'needs_attention']) assert.equal(shown(status), status);
+  for (const status of ['validating', 'deploying', 'approved']) assert.equal(shown(status), 'deployed', 'only the steps before it are smoothed over');
+});
+
+test('demo: Deploy again on the failing sample runs again instead of waiting on the last job', async () => {
+  const { loadConfig } = await import('../src/config.js');
+  const svc = createProjectsService(loadConfig({ DEMO_MODE: 'true', STORAGE_MODE: 'local' }));
+  const p = await svc.createProject({ name: 'fail-dev', region: 'us-south' });
+  const real = Date.now;
+  let clock = real();
+  Date.now = () => clock;
+  try {
+    const pipe = createDeployPipeline({ projects: svc, now: () => clock, setTimer: () => 0, clearTimer: () => {} });
+    const jobs = [];
+    for (let run = 0; run < 3; run += 1) {
+      await pipe.start({ projectId: p.id, configId: `${p.id}-cfg`, projectName: p.name, actor: {} });
+      for (let i = 0; i < 6; i += 1) { clock += 10_000; await pipe.tick(p.id); }
+      const r = await pipe.get(p.id);
+      assert.equal(r.stage, 'failed', `run ${run + 1}`);
+      jobs.push(r.jobId);
+    }
+    assert.equal(new Set(jobs).size, 3);
+  } finally {
+    Date.now = real;
+  }
 });

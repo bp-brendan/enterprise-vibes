@@ -251,8 +251,9 @@ export function withDeployment(project, record, opts = {}) {
   const deployment = publicDeployment(record, opts);
   // Once deployed, IBM Cloud's own state speaks for the project again.
   if (record.stage === 'deployed') {
-    // …except for a few minutes while the project list still carries the state from before it finished.
-    const behind = deployment.finishedMs < LIST_LAG_MS && ['draft', 'validating', 'validated', 'approved', 'deploying', 'validating_failed', 'deploying_failed'].includes(String(project?.status || '').toLowerCase());
+    // …except for a few minutes while the project list still carries a step from before it finished. A failure is never
+    // one of those: it may be a new run that failed since.
+    const behind = deployment.finishedMs < LIST_LAG_MS && ['draft', 'validating', 'validated', 'approved', 'deploying'].includes(String(project?.status || '').toLowerCase());
     return { ...project, deployment, ...(behind ? { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', needsAttentionState: [] } : {}) };
   }
   return { ...project, deployment, status: record.stage === 'failed' ? 'deploy_failed' : record.stage, statusLabel: deployment.label, statusTone: STAGE_TONES[record.stage] };
