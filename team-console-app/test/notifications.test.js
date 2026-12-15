@@ -122,7 +122,7 @@ test('delivery: routed and ready channels only, dedupe by event id, 202 counts a
     sent.push({ url, body: JSON.parse(body), headers });
     return { status: url.includes('logic.azure.com') ? 202 : 200, headers: {} };
   };
-  const secrets = fakeSecrets({ slack: { url: SLACK, source: 'customize' }, teams: { url: TEAMS, source: 'deploy' }, webhook: { url: 'https://hooks.example/in', secret: 'shared-secret-0123456789abcdef', source: 'customize' } });
+  const secrets = fakeSecrets({ slack: { url: SLACK, source: 'customize' }, teams: { url: TEAMS, source: 'deploy' }, webhook: { url: 'https://hooks.example/in', secret: 'shared-secret-0123456789abcdef', source: 'customize' } }); // pragma: allowlist secret
   const n = createNotifier({ config, store, secrets, transport, sleep: async () => {} });
   const r = await n.emit('team.redAlert', { key: 'b1', summary: 'Red Alert from Ana: DB down (ana@corp.example)', path: '/' });
   assert.equal(r.queued, 3, 'slack, teams and webhook (Event Notifications not set up)');
@@ -199,7 +199,7 @@ test('delivery: turned off sends nothing; derived notices (timers, teardowns, fa
 
 test('notify secrets on Code Engine: saved through the API with If-Match and read back at once (cache cleared)', async () => {
   const { store } = await memoryStore();
-  const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: '/tmp/unused', CE_PROJECT_ID: 'proj-1', NOTIFY_SECRET_NAME: 'ts-notify', IBM_REGION: 'eu-de', SLACK_WEBHOOK_URL: SLACK });
+  const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: '/tmp/unused', CE_PROJECT_ID: 'proj-1', NOTIFY_SECRET_NAME: 'ts-notify', IBM_REGION: 'eu-de', SLACK_WEBHOOK_URL: SLACK }); // pragma: allowlist secret
   let remote = { data: { TEAMSPACE_NOTIFY: 'v1' }, entity_tag: '1' };
   const calls = [];
   const fetchImpl = async (url, opts = {}) => {
@@ -229,7 +229,7 @@ test('notify secrets locally: encrypted at rest, never in plain text in the buck
   const { store, config, dir } = await memoryStore();
   const s = createNotifySecrets({ config, store, iamClient: iam });
   assert.equal(s.mode, 'encrypted');
-  await s.set('webhook', { url: 'https://hooks.example/in', secret: 'shared-secret-0123456789abcdef' });
+  await s.set('webhook', { url: 'https://hooks.example/in', secret: 'shared-secret-0123456789abcdef' }); // pragma: allowlist secret
   const raw = await fs.readFile(path.join(dir, '_meta/notification-secrets.json'), 'utf8');
   assert.ok(!raw.includes('hooks.example') && !raw.includes('shared-secret'));
   const again = createNotifySecrets({ config, store, iamClient: iam });
@@ -326,7 +326,7 @@ test('API: Admins only; URLs and the signing secret are never returned; Send tes
     assert.equal(saved.data.channels.find((c) => c.id === 'teams').configured, true);
     const noSecret = await call(ADMIN, '/api/notifications/channels/webhook', { method: 'PUT', body: { url: 'https://hooks.example/in' } });
     assert.equal(noSecret.status, 400);
-    const hook = await call(ADMIN, '/api/notifications/channels/webhook', { method: 'PUT', body: { url: 'https://hooks.example/in', secret: 'shared-secret-0123456789abcdef' } });
+    const hook = await call(ADMIN, '/api/notifications/channels/webhook', { method: 'PUT', body: { url: 'https://hooks.example/in', secret: 'shared-secret-0123456789abcdef' } }); // pragma: allowlist secret
     assert.ok(!hook.text.includes('shared-secret'));
     const ssrf = await call(ADMIN, '/api/notifications/channels/webhook', { method: 'PUT', body: { url: 'https://169.254.169.254/latest', secret: 'shared-secret-0123456789abcdef' } }); // pragma: allowlist secret
     assert.equal(ssrf.status, 400);
