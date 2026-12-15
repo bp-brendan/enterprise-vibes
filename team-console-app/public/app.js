@@ -2686,7 +2686,7 @@ function renderAiMeter() {
       meter.hidden = false;
       meter.append(
         el('span', { text: `Your team has used this month’s shared AI allowance (${formatTokens(teamLimit)} tokens). Ask will be back on ${resets}.` }),
-        admin ? createSettingsLink({ label: 'Customize AI', tab: 'ai' }) : null
+        admin ? createSettingsLink({ label: 'Customize AI', tab: 'ai' }) : ''
       );
     } else if (usage.blocked === 'person') {
       meter.hidden = false;
@@ -2696,7 +2696,7 @@ function renderAiMeter() {
             ? `You’ve used your AI allowance for this month (${formatTokens(myCap)} tokens). It resets on ${resets}.`
             : `You’ve used your AI allowance for this month (${formatTokens(myCap)} tokens). It resets on ${resets}. An Admin can raise it in Customize → AI.`
         }),
-        admin ? createSettingsLink({ label: 'Customize AI', tab: 'ai' }) : null
+        admin ? createSettingsLink({ label: 'Customize AI', tab: 'ai' }) : ''
       );
     } else {
       meter.hidden = true;
