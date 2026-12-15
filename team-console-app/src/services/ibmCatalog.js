@@ -492,6 +492,24 @@ export function latestVersionOf(offering, flavor = '') {
   return offeringVersions(offering).filter((v) => !flavor || flavorMatches(v, flavor)).map((v) => String(v.version)).sort(compareVersions).pop() || '';
 }
 
+/** A version that's ready to deploy: consumable or validated, and not deprecated. */
+export function isReadyVersion(v) {
+  return v?.deprecated !== true && ['consumable', 'validated'].includes(String(v?.state?.current || '').toLowerCase());
+}
+
+/** The offering with only its ready versions (for sources outside IBM's public catalog: no drafts). */
+export function readyVersionsOnly(offering) {
+  if (!offering) return offering;
+  return { ...offering, kinds: (Array.isArray(offering.kinds) ? offering.kinds : []).map((k) => ({ ...k, versions: (Array.isArray(k?.versions) ? k.versions : []).filter(isReadyVersion) })) };
+}
+
+/** True for one of our curated templates (by ID, with or without a variation suffix, or by name). */
+export function isCuratedArchitecture(entry) {
+  const id = String(entry?.id || '').toLowerCase().replace(/--[a-z0-9._-]+$/, '');
+  const name = String(entry?.name || '').trim().toLowerCase();
+  return CURATED_IBM_ARCHITECTURES.some((c) => (id && c.id.toLowerCase() === id) || (name && c.name.toLowerCase() === name));
+}
+
 /** True when a Catalog Management version is the named flavor (by name or label, case ignored). */
 export function flavorMatches(version, flavor) {
   const want = String(flavor || '').trim().toLowerCase();
@@ -1565,63 +1583,82 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return hit?.id ? cmGetOffering(config.teamCatalogId, hit.id) : null;
   }
 
-  /** Every offering in one catalog (list offerings, `digest=true`, paged), at most `max`. */
-  async function cmListOfferings(catalogId, max = 500) {
-    const list = [];
-    let total = Infinity;
-    while (list.length < Math.min(total, max)) {
-      const res = await fetchImpl(`${cmRoot()}/catalogs/${encodeURIComponent(catalogId)}/offerings?digest=true&limit=100&offset=${list.length}`, { headers: await cmHeaders() });
-      const data = await cmJson(res, 'List offerings');
-      const page = Array.isArray(data?.resources) ? data.resources : [];
-      list.push(...page);
-      total = Number.isFinite(data?.total_count) ? data.total_count : list.length;
-      if (!page.length) break;
+  /**
+   * The offerings in one catalog whose name is exactly `name` (case ignored), as full documents: list offerings
+   * narrowed on the server with its `name` filter, then Get offering for each match (at most 5). Never a full scan.
+   */
+  async function cmOfferingsNamed(catalogId, name) {
+    const qs = new URLSearchParams({ name: String(name), limit: '100' });
+    const res = await fetchImpl(`${cmRoot()}/catalogs/${encodeURIComponent(catalogId)}/offerings?${qs}`, { headers: await cmHeaders() });
+    const data = await cmJson(res, 'List offerings');
+    const want = String(name).trim().toLowerCase();
+    const ids = (Array.isArray(data?.resources) ? data.resources : [])
+      .filter((o) => o?.id && String(o.name || '').trim().toLowerCase() === want)
+      .map((o) => String(o.id))
+      .slice(0, 5);
+    const full = [];
+    for (const id of ids) {
+      const o = await cmGetOffering(catalogId, id);
+      if (o?.id) full.push({ ...o, _catalogId: String(catalogId) });
     }
-    return list;
+    return full;
   }
 
   /**
-   * The best offering named `name` (case ignored) in one catalog's list: it must have a live (non-deprecated) version
-   * of `flavor` when one is given. Ready versions (consumable or validated) and shared offerings win, then the newest.
+   * The best offering named `name` (case ignored) among full offering documents: it must have a ready version
+   * (consumable or validated, not deprecated) of `flavor`. Shared offerings win, then the newest ready version.
    */
   function pickOffering(list, name, flavor) {
     const want = String(name || '').trim().toLowerCase();
-    const ready = (v) => ['consumable', 'validated'].includes(String(v?.state?.current || '').toLowerCase());
     let best = null;
     for (const o of list) {
       if (!o?.id || String(o.name || '').trim().toLowerCase() !== want || o.hidden === true || lowerTags(o).includes('ibm_deprecated')) continue;
-      const versions = offeringVersions(o).filter((v) => flavorMatches(v, flavor));
-      if (!versions.length) continue;
-      const score = [versions.some(ready) ? 1 : 0, o.share_enabled === true || o.public_published === true ? 1 : 0, latestVersionOf({ kinds: [{ versions }] })];
-      const better = !best || score[0] - best.score[0] || score[1] - best.score[1] || compareVersions(score[2], best.score[2]);
-      if (!best || better > 0) best = { offering: o, score };
+      const latest = latestVersionOf(readyVersionsOnly(o), flavor);
+      if (!latest) continue;
+      const shared = o.share_enabled === true || o.public_published === true ? 1 : 0;
+      if (!best || shared - best.shared > 0 || (shared === best.shared && compareVersions(latest, best.latest) > 0)) best = { offering: o, shared, latest };
     }
     return best?.offering || null;
   }
 
-  /**
-   * Find an offering that isn't in IBM's public catalog: first in the Community catalog, then in this account's own
-   * private catalogs (list catalogs, then each one's offerings), never the team catalog itself. Returns
-   * `{ catalogId, offeringId, source }` or null. Listing the account's catalogs needs Catalog Management Viewer.
-   */
-  async function cmFindOffering({ name, flavor = '' } = {}) {
-    if (!String(name || '').trim()) return null;
-    const community = pickOffering(await cmListOfferings(COMMUNITY_CATALOG_ID).catch((err) => (logError('Community catalog lookup failed', err), [])), name, flavor);
-    if (community) return { catalogId: COMMUNITY_CATALOG_ID, offeringId: String(community.id), source: 'community' };
+  let accountCatalogsCache = null;
+  /** IDs of this account's own private catalogs (list catalogs; cached 15 minutes). Throws when it can't be read. */
+  async function cmAccountCatalogIds() {
+    if (accountCatalogsCache && Date.now() - accountCatalogsCache.at < 15 * 60 * 1000) return accountCatalogsCache.ids;
     const res = await fetchImpl(`${cmRoot()}/catalogs`, { headers: await cmHeaders() });
     if (res.status === 401 || res.status === 403) {
       logError('List catalogs refused', new Error(`List catalogs returned ${res.status}`));
-      throw httpError(422, "Not found in IBM's public catalog or the Community catalog, and Workplane can't read this account's private catalogs: its trusted profile needs the Viewer role on Catalog Management. Update Workplane, then retry.");
+      throw httpError(422, "Workplane can't read this account's private catalogs: its trusted profile needs the Viewer role on Catalog Management. Update Workplane, then retry.");
     }
     const data = await cmJson(res, 'List catalogs');
+    const ids = (Array.isArray(data?.resources) ? data.resources : []).filter((c) => c?.id && c.disabled !== true).map((c) => String(c.id));
+    accountCatalogsCache = { at: Date.now(), ids };
+    return ids;
+  }
+
+  /**
+   * Find one of our curated templates that isn't in IBM's public catalog: first in the Community catalog, then in
+   * this account's own private catalogs, never the team catalog itself. Only names in the curated list are looked up,
+   * so nobody can copy an arbitrary private offering in the account to the team. Returns `{ catalogId, offeringId,
+   * source }` or null. Listing the account's catalogs needs Catalog Management Viewer.
+   */
+  async function cmFindOffering({ name, flavor = '' } = {}) {
+    if (!String(name || '').trim() || !isCuratedArchitecture({ name })) return null;
+    const community = pickOffering(await cmOfferingsNamed(COMMUNITY_CATALOG_ID, name).catch((err) => (logError('Community catalog lookup failed', err), [])), name, flavor);
+    if (community) return { catalogId: COMMUNITY_CATALOG_ID, offeringId: String(community.id), source: 'community' };
+    let ids;
+    try {
+      ids = await cmAccountCatalogIds();
+    } catch (err) {
+      if (err.statusCode === 422) err.message = err.message.replace(/^Workplane/, "Not found in IBM's public catalog or the Community catalog, and Workplane");
+      throw err;
+    }
     const skip = new Set([String(config.teamCatalogId || ''), COMMUNITY_CATALOG_ID, PUBLIC_CATALOG_ID].map((id) => id.toLowerCase()));
-    const catalogs = (Array.isArray(data?.resources) ? data.resources : []).filter((c) => c?.id && !skip.has(String(c.id).toLowerCase()) && c.disabled !== true).slice(0, 50);
     // The best match across every catalog, not the first one listed.
     const found = [];
-    for (const c of catalogs) {
-      const list = await cmListOfferings(c.id).catch((err) => (logError(`Catalog ${c.id} lookup failed`, err), []));
-      const hit = pickOffering(list, name, flavor);
-      if (hit) found.push({ ...hit, _catalogId: String(c.id) });
+    for (const id of ids.filter((c) => !skip.has(c.toLowerCase())).slice(0, 50)) {
+      const hit = pickOffering(await cmOfferingsNamed(id, name).catch((err) => (logError(`Catalog ${id} lookup failed`, err), [])), name, flavor);
+      if (hit) found.push(hit);
     }
     const best = pickOffering(found, name, flavor);
     return best ? { catalogId: best._catalogId, offeringId: String(best.id), source: 'account' } : null;
@@ -1671,6 +1708,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     getTeamOffering: (id) => cmGetOffering(config.teamCatalogId, id),
     findTeamOffering: cmFindTeamOffering,
     findOffering: cmFindOffering,
+    accountCatalogIds: cmAccountCatalogIds,
     importVersion: cmImportVersion,
     replaceOffering: cmReplaceOffering
   };

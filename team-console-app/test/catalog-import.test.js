@@ -566,38 +566,43 @@ const evVersion = (v, flavor, extra = {}) => ({
 });
 const evOffering = (id, versions, extra = {}) => ({ id, name: 'Enterprise-Vibes', label: 'Enterprise Vibes Clubhouse', kinds: [{ versions }], ...extra });
 
-/** Routes for the Community catalog, the account's catalogs and their offerings (`catalogs`: id → offerings). */
+/**
+ * Routes for the Community catalog, the account's catalogs and their offerings (`catalogs`: id → full offerings).
+ * List offerings answers like Catalog Management without `digest`: IDs and names only, narrowed by `name`.
+ */
 function accountCatalogs({ community = [], catalogs = {}, listStatus = 200 } = {}) {
   const all = { [COMMUNITY_CATALOG_ID]: community, ...catalogs };
   const seen = [];
   const routes = async (method, p, url) => {
     if (method !== 'GET') return null;
     if (p === '/catalogs') {
-      seen.push('list');
+      seen.push('catalogs');
       if (listStatus !== 200) return { status: listStatus, body: { message: 'forbidden' } };
       return { body: { resources: [{ id: TEAM, label: 'Team' }, ...Object.keys(catalogs).map((id) => ({ id, label: id }))] } };
     }
     let m = p.match(/^\/catalogs\/([^/]+)\/offerings$/);
-    if (m && url.searchParams.get('digest') === 'true') {
-      seen.push(`digest:${m[1]}`);
-      if (m[1] === TEAM) return { body: { resources: [evOffering('team-copy', [evVersion('9.9.9', 'quickstart')])] } };
-      return all[m[1]] ? { body: { resources: all[m[1]], total_count: all[m[1]].length } } : null;
+    if (m && m[1] !== TEAM) {
+      const name = url.searchParams.get('name');
+      seen.push(`${name ? 'named' : 'scan'}:${m[1]}${url.searchParams.has('digest') ? ':digest' : ''}`);
+      const list = (all[m[1]] || []).filter((o) => !name || o.name.toLowerCase().includes(name.toLowerCase()));
+      return { body: { resources: list.map((o) => ({ id: o.id, name: o.name })), total_count: list.length } };
     }
     m = p.match(/^\/catalogs\/([^/]+)\/offerings\/([^/]+)$/);
     if (m && all[m[1]]) {
+      seen.push(`get:${m[1]}/${m[2]}`);
       const o = all[m[1]].find((x) => x.id === m[2]);
-      return o ? { body: o } : { status: 404, body: {} };
+      return o ? { body: structuredClone(o) } : { status: 404, body: {} };
     }
     return null;
   };
-  return { routes, seen };
+  return { routes, seen, all };
 }
 
 test("a curated template that isn't in IBM's public catalog is found in the account's private catalogs, by flavor", async () => {
   const fake = accountCatalogs({
     catalogs: {
-      'acct-a': [evOffering('ev-carbon-only', [evVersion('2.4.4', 'carbon')])],
-      'acct-b': [evOffering('ev-1', [evVersion('2.1.2', 'quickstart', { deprecated: true }), evVersion('2.4.3', 'quickstart'), evVersion('2.4.4', 'quickstart'), evVersion('2.4.4', 'carbon')])]
+      'acct-a': [evOffering('ev-carbon-only', [evVersion('2.4.4', 'carbon')]), { id: 'other', name: 'enterprise-vibes-extra', kinds: [{ versions: [evVersion('9.0.0', 'quickstart')] }] }],
+      'acct-b': [evOffering('ev-1', [evVersion('2.1.2', 'quickstart', { deprecated: true }), evVersion('2.4.3', 'quickstart'), evVersion('2.4.4', 'quickstart'), evVersion('2.4.5', 'quickstart', { state: { current: 'new' } }), evVersion('2.4.4', 'carbon')])]
     }
   });
   const t = await setup({ routes: fake.routes });
@@ -608,14 +613,16 @@ test("a curated template that isn't in IBM's public catalog is found in the acco
     const e = await t.entry();
     assert.equal(e.importError, undefined);
     assert.equal(e.importState, 'ready');
-    assert.equal(e.version, '2.4.4', 'the newest version of the chosen flavor, from the found offering');
+    assert.equal(e.version, '2.4.4', 'the newest ready version of the chosen flavor (the 2.4.5 draft is skipped)');
     assert.deepEqual([e.upstream.catalogId, e.upstream.offeringId, e.upstream.source], ['acct-b', 'ev-1', 'account']);
     const imports = t.cm.imports();
     assert.equal(imports.length, 1, 'only the chosen flavor');
     assert.equal(imports[0].url.searchParams.get('zipurl'), 'https://github.com/bp-brendan/enterprise-vibes/archive/refs/tags/v2.4.4.tar.gz');
     assert.equal(imports[0].body.flavor.name, 'quickstart');
-    assert.ok(!fake.seen.includes(`digest:${TEAM}`), 'the team catalog itself is never a source');
-    assert.ok(fake.seen.indexOf(`digest:${COMMUNITY_CATALOG_ID}`) < fake.seen.indexOf('list'), 'the Community catalog is checked before the account');
+    assert.ok(!fake.seen.some((s) => s.startsWith('scan:') || s.endsWith(':digest')), `narrowed by name on the server, never a full scan: ${fake.seen}`);
+    assert.ok(!fake.seen.includes('get:acct-a/other'), 'a name that only contains the template name is not read');
+    assert.ok(!fake.seen.some((s) => s.includes(TEAM)), 'the team catalog itself is never a source');
+    assert.ok(fake.seen.indexOf(`named:${COMMUNITY_CATALOG_ID}`) < fake.seen.indexOf('catalogs'), 'the Community catalog is checked before the account');
     assert.ok(t.cm.calls.filter((c) => c.path.endsWith('/catalogs')).every((c) => c.auth === 'Bearer tok'));
     const catalog = await t.catalogService.getTeamCatalog(await t.store.getConfig());
     assert.equal(catalog.privateOfferings.find((o) => o.id === e.id).sourceInfo.kind, 'account');
@@ -633,17 +640,18 @@ test('the Community catalog is used when it has the template', async () => {
     const e = await t.entry();
     assert.equal(e.importState, 'ready');
     assert.deepEqual([e.upstream.catalogId, e.upstream.offeringId, e.upstream.source], [COMMUNITY_CATALOG_ID, 'cr-ev', 'community']);
-    assert.ok(!fake.seen.includes('list'), "the account's catalogs aren't listed when the Community catalog has it");
+    assert.ok(!fake.seen.includes('catalogs'), "the account's catalogs aren't listed when the Community catalog has it");
   } finally {
     await t.cleanup();
   }
 });
 
-test('ready versions and shared offerings win over drafts in other private catalogs', async () => {
+test('only ready versions count: drafts never win, and shared offerings win over unshared ones', async () => {
   const fake = accountCatalogs({
     catalogs: {
       'acct-draft': [evOffering('ev-draft', [evVersion('3.0.0', 'quickstart', { state: { current: 'new' } })])],
-      'acct-ready': [evOffering('ev-ready', [evVersion('2.4.4', 'quickstart')], { share_enabled: true })]
+      'acct-unshared': [evOffering('ev-unshared', [evVersion('2.5.0', 'quickstart', { state: { current: 'validated' } })])],
+      'acct-shared': [evOffering('ev-shared', [evVersion('2.4.4', 'quickstart')], { share_enabled: true })]
     }
   });
   const t = await setup({ routes: fake.routes });
@@ -651,14 +659,71 @@ test('ready versions and shared offerings win over drafts in other private catal
     await t.add(CLUBHOUSE);
     await t.run();
     const e = await t.entry();
-    assert.deepEqual([e.upstream.catalogId, e.version], ['acct-ready', '2.4.4']);
+    assert.deepEqual([e.upstream.catalogId, e.version], ['acct-shared', '2.4.4']);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('Update available for an account or Community source offers only ready versions, never drafts', async () => {
+  const fake = accountCatalogs({ catalogs: { 'acct-b': [evOffering('ev-1', [evVersion('2.4.4', 'quickstart')])] } });
+  const t = await setup({ routes: fake.routes });
+  try {
+    await t.add(CLUBHOUSE);
+    await t.run();
+    const versions = fake.all['acct-b'][0].kinds[0].versions;
+    versions.push(evVersion('2.5.0', 'quickstart', { state: { current: 'new' } }), evVersion('2.6.0', 'quickstart', { deprecated: true }));
+    await t.importer.checkUpdates({ force: true });
+    assert.equal((await t.entry()).updateAvailable, undefined, 'a draft or deprecated version is not an update');
+    // Pulling in a draft by version is refused too.
+    await t.importer.startUpdate((await t.entry()).id, '2.5.0');
+    await t.run();
+    assert.match((await t.entry()).updating.error, /Version 2\.5\.0 of this variation isn't ready in its catalog/);
+    versions.push(evVersion('2.5.1', 'quickstart', { state: { current: 'validated' } }));
+    await t.importer.checkUpdates({ force: true });
+    assert.equal((await t.entry()).updateAvailable?.version, '2.5.1');
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('a name that is not a curated template never reads other catalogs', async () => {
+  const fake = accountCatalogs({ catalogs: { 'acct-b': [{ id: 'secret-1', name: 'internal-thing', kinds: [{ versions: [evVersion('1.0.0', 'quickstart')] }] }] } });
+  const t = await setup({ routes: fake.routes });
+  try {
+    await t.add({ id: 'internal-thing', name: 'internal-thing', label: 'Internal thing', catalogId: 'whatever', consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deployable-architectures', variation: { name: 'quickstart' } });
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.importState, 'failed');
+    assert.ok(!fake.seen.includes('catalogs'), 'List catalogs is never called');
+    assert.ok(!fake.seen.some((s) => s.includes('acct-b') || s.includes(COMMUNITY_CATALOG_ID)), `no cross-catalog reads: ${fake.seen}`);
+    assert.equal(await t.catalogService.catalogManagement.findOffering({ name: 'internal-thing' }), null, 'findOffering refuses it too');
+    assert.equal(t.cm.imports().length, 0);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("an entry pointing at one of the account's private catalogs is refused unless it's a curated template found there", async () => {
+  const fake = accountCatalogs({ catalogs: { 'abcd0000-0000-4000-8000-000000000001': [{ id: 'secret-1', name: 'internal-thing', kinds: [{ versions: [evVersion('1.0.0', 'quickstart')] }] }] } });
+  const t = await setup({ routes: fake.routes });
+  try {
+    // A repo or picker entry whose console link names a private catalog in this account.
+    await t.add({ id: 'ibm-secret-1', name: 'internal-thing', label: 'Internal thing', consoleUrl: 'https://cloud.ibm.com/catalog/abcd0000-0000-4000-8000-000000000001/architecture/internal-thing-secret-1' });
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.upstream.catalogId, 'abcd0000-0000-4000-8000-000000000001');
+    assert.equal(e.importState, 'failed');
+    assert.match(e.importError, /copies templates only from IBM's public catalogs, the Community catalog/);
+    assert.ok(!fake.seen.some((s) => s.startsWith('get:')), 'the private offering is never read');
+    assert.equal(t.cm.imports().length, 0);
   } finally {
     await t.cleanup();
   }
 });
 
 test('a template found nowhere says where Workplane looked', async () => {
-  const fake = accountCatalogs({ catalogs: { 'acct-a': [evOffering('ev-carbon-only', [evVersion('2.4.4', 'carbon')])] } });
+  const fake = accountCatalogs({ catalogs: { 'acct-a': [evOffering('ev-carbon-only', [evVersion('2.4.4', 'carbon')]), evOffering('ev-draft', [evVersion('2.4.4', 'quickstart', { state: { current: 'new' } })])] } });
   const t = await setup({ routes: fake.routes });
   try {
     await t.add(CLUBHOUSE);
@@ -680,12 +745,11 @@ test("without Catalog Management Viewer the import says the account's catalogs c
     await t.run();
     const e = await t.entry();
     assert.equal(e.importState, 'failed');
-    assert.match(e.importError, /can't read this account's private catalogs: its trusted profile needs the Viewer role on Catalog Management/);
+    assert.match(e.importError, /^Not found in IBM's public catalog or the Community catalog, and Workplane can't read this account's private catalogs: its trusted profile needs the Viewer role on Catalog Management/);
   } finally {
     await t.cleanup();
   }
 });
-
 test('Terraform gives the trusted profile read-only Catalog Management Viewer, and the docs and catalog say so', async () => {
   const root = new URL('../../', import.meta.url);
   const tf = await fs.readFile(new URL('modules/team-console-core/main.tf', root), 'utf8');
