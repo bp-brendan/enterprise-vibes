@@ -17,6 +17,8 @@ import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, firstVisitNote,
 import { pulseOnlyNotices } from './projectNotices.js';
 import { deployTiming, estimateText, mergeProjects, pulseWork, settleProject, validatedText, workState } from './deployProgress.js';
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
+import { ACTIVITY_TYPE_IDS, ACTIVITY_TYPES } from './activityTypes.js';
+import { createChoiceQueue } from './choiceQueue.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
@@ -985,8 +987,9 @@ function openActivityDrawer() {
     // Activity settings live in Customize → Content & layout → Activity; Admins get a pointer there.
     if (isAdmin()) {
       const everyone = state.config?.activityAdminsOnly !== true;
+      const nHidden = state.config?.activityHiddenTypes?.length || 0;
       body.append(el('p', { class: 'tc-muted-sm tc-activity-visibility' }, [
-        `${everyone ? 'Visible to everyone' : 'Visible to Admins only'} · `,
+        `${!everyone ? 'Visible to Admins only' : nHidden ? `Visible to everyone, with ${nHidden} ${nHidden === 1 ? 'type' : 'types'} hidden from members` : 'Visible to everyone'} · `,
         el('a', { href: '#', text: 'Change in Customize', onClick: (e) => { e.preventDefault(); openSettingsDrawer('layout', { section: 'activity' }); } })
       ]));
     }
@@ -996,9 +999,10 @@ function openActivityDrawer() {
       try {
         const res = await fetch('/api/activity', { credentials: 'same-origin' });
         if (!res.ok) throw new Error(String(res.status));
-        const { entries = [], mcpCalls = [], repoConnected = false, rollbackGoverned = false } = await res.json();
+        const { entries = [], mcpCalls = [], repoConnected = false, rollbackGoverned = false, typesHidden = false } = await res.json();
         list.textContent = '';
         list.removeAttribute('aria-busy');
+        if (typesHidden) list.append(el('p', { class: 'tc-muted-sm tc-activity-hidden-note', text: 'Your Admins hide some types of activity here. Your own actions always show.' }));
         if (!entries.length && !mcpCalls.length) {
           list.append(emptyView('activity'));
           return;
@@ -4042,7 +4046,7 @@ async function logoToPng(key, customUrl, size = 256) {
   }
 }
 
-function saveConfigPatch(patch, { redraw = null, control = null, key = 'config', saved = 'Saved', extra = null } = {}) {
+function saveConfigPatch(patch, { redraw = null, control = null, key = 'config', saved = 'Saved', extra = null, failToast = '' } = {}) {
   const draw = () => {
     renderAll();
     if (redraw) redraw();
@@ -4067,7 +4071,8 @@ function saveConfigPatch(patch, { redraw = null, control = null, key = 'config',
       state.config = { ...state.config, ...cfg };
       draw();
     },
-    saved
+    saved,
+    failToast
   });
 }
 
@@ -7181,16 +7186,60 @@ function renderNotesModeSection(redraw) {
   ]);
 }
 
+/** The types hidden from members, counting choices made here that are still waiting to be saved. */
+function hiddenActivityTypes(choices = activityTypeChoices) {
+  const stored = state.config?.activityHiddenTypes || [];
+  return ACTIVITY_TYPE_IDS.filter((id) => (choices.get(id) === undefined ? stored.includes(id) : !choices.get(id)));
+}
+/** Bring the ticks up to date in place: rebuilding the panel between quick clicks would lose one. */
+function syncActivityTypes() {
+  const hidden = hiddenActivityTypes();
+  for (const id of ACTIVITY_TYPE_IDS) {
+    const input = $(`tc-activity-type-${id}`);
+    if (input) input.checked = !hidden.includes(id);
+  }
+}
+const activityTypeChoices = createChoiceQueue((choices) => {
+  const one = choices.size === 1 ? [...choices][0] : null;
+  const label = one && ACTIVITY_TYPES.find((t) => t.id === one[0]).label;
+  // No Retry: it would send this list again over choices made since. The ticks go back, so people tick again.
+  return saveConfigPatch({ activityHiddenTypes: hiddenActivityTypes(choices) }, {
+    key: 'activity-types',
+    redraw: syncActivityTypes,
+    saved: one ? `${one[1] ? 'Members see' : 'Hidden from members:'} ${label}` : 'Saved what members see',
+    failToast: 'Couldn’t save what members see, so it’s back as it was. Try again in a minute.'
+  });
+});
+
 /** Customize → Content & layout → Activity: who can open Activity (fleet_policy can lock it; read-only repo locks it). */
 function renderActivitySettingsSection(redraw) {
-  return ui.switchField({
+  const everyone = state.config?.activityAdminsOnly !== true;
+  const visibility = ui.switchField({
     label: 'Show Activity to everyone',
     help: 'Members see the team’s changes and agent actions, without other people’s key prefixes, sign-in events, Admin internals or Undo.',
-    checked: state.config?.activityAdminsOnly !== true,
+    checked: everyone,
     disabled: policyLocked('activityAdminsOnly') || repoReadOnly(),
     badge: policyLockBadge('activityAdminsOnly'),
     onChange: (on) => saveConfigPatch({ activityAdminsOnly: !on }, { key: 'activity-visibility', redraw, saved: on ? 'Activity: everyone' : 'Activity: Admins only' })
   });
+  if (!everyone) return el('div', { class: 'tc-activity-settings' }, [visibility]);
+  // What members see: every type by default. Unticking only hides; Admin-only entries never show, whatever is ticked.
+  const hidden = hiddenActivityTypes();
+  const off = policyLocked('activityHiddenTypes') || repoReadOnly();
+  const typeRow = (t) => {
+    const helpId = `tc-activity-type-${t.id}-help`;
+    const input = el('input', { type: 'checkbox', id: `tc-activity-type-${t.id}`, checked: !hidden.includes(t.id), disabled: off, 'aria-describedby': helpId });
+    input.addEventListener('change', () => { activityTypeChoices.set(t.id, input.checked); });
+    return el('label', { class: 'tc-activity-type' }, [input, el('span', {}, [el('span', { text: t.label }), el('span', { class: 'tc-muted-sm', id: helpId, text: t.help })])]);
+  };
+  return el('div', { class: 'tc-activity-settings' }, [
+    visibility,
+    el('fieldset', { class: 'tc-activity-types' }, [
+      el('legend', {}, ['What members see ', policyLockBadge('activityHiddenTypes')]),
+      ...ACTIVITY_TYPES.map(typeRow),
+      el('p', { class: 'tc-muted-sm', text: 'Also applies to Catch me up, Ask and members’ own agents. A change that fits two types needs both, such as a project an agent started. Once you hide a type, changes Workplane can’t place are hidden too. People always see their own actions.' })
+    ])
+  ]);
 }
 
 /** Customize → Style: reorder the home page sections and hide any the team doesn't need. Saves at once. */
@@ -8161,22 +8210,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           showProvider(null);
         });
 
-      const styleRefCard = uiBand([el('div', { class: 'tc-band-row' }, [
-        el('span', { class: 'tc-muted-sm', text: `Assistant name ("${cfg.assistantName || 'Workplane'}") and icon are set in Style.` }),
-        el('button', {
-          type: 'button',
-          class: 'tc-btn-subtle tc-btn-xs',
-          text: 'Edit in Style →',
-          onClick: () => {
-            tab = 'look';
-            focusSection = 'assistant';
-            renderPanel();
-          }
-        })
-      ])]);
-
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
-        styleRefCard,
         capPlanner,
         el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
         el('label', { class: 'tc-layout-show' }, [attachChk, el('span', { text: 'Let people attach text files to a question (logs, plans, configs; secrets masked, never stored)' }), policyLockBadge('aiAttachments')]),
@@ -8282,7 +8316,23 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const connectAiRow = el('div', { class: 'tc-btn-group' }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Manage Skills and MCP tokens in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
-      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, agentActionsSettings(cfg, { settingsAccordion }), connectAiRow);
+      // The tab's one pointer to Style: what the assistant looks like is set there, with the rest of the look.
+      const styleNote = el('p', { class: 'tc-muted-sm tc-ai-style-note' }, [
+        'The assistant’s name, icon and the line under its title on Home are set in Style. ',
+        el('a', {
+          href: '#',
+          text: 'Open Style',
+          onClick: (e) => {
+            e.preventDefault();
+            tab = 'look';
+            focusSection = 'assistant';
+            renderPanel();
+            $('tc-settings-acc-assistant')?.scrollIntoView?.({ block: 'start' });
+            $('tc-settings-acc-assistant')?.querySelector('button')?.focus({ preventScroll: true });
+          }
+        })
+      ]);
+      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, agentActionsSettings(cfg, { settingsAccordion }), connectAiRow, styleNote);
     }
 
     function renderPanel() {
@@ -8297,7 +8347,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           ...repoSectionHead('config'),
           settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: focusSection !== 'activity' }),
           settingsAccordion('Team notes editing', 'Who can edit team notes', [...notesBlock.childNodes], { open: false }),
-          settingsAccordion('Activity', 'Who can see Activity', [renderActivitySettingsSection(renderPanel)], { open: focusSection === 'activity', id: 'tc-settings-acc-activity' }),
+          settingsAccordion('Activity', 'Who can see Activity, and what members see', [renderActivitySettingsSection(renderPanel)], { open: focusSection === 'activity', id: 'tc-settings-acc-activity' }),
           settingsAccordion('Demo mode', 'Fill Home with sample content for demos', [...sampleBlock.childNodes].slice(1), { open: false })
         );
       }
@@ -9587,24 +9637,24 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
       const x = expiryInfo(t.expiresAt, { oauth: oauthRow, warnDays: t.source === 'deploy' ? 30 : 7 });
       const metaText = [
         t.ownerName || t.ownerEmail || (t.source === 'deploy' ? 'Deployment' : ''),
-        t.access === 'write' ? 'Read and write' : 'Read-only',
-        x?.text || ''
+        t.access === 'write' ? 'Read and write' : 'Read-only'
       ].filter(Boolean).join(' · ');
-      const statusText = t.lastUsedAt ? `${t.lastClientName ? `${t.lastClientName} · ` : ''}Active ${formatRelativeTime(t.lastUsedAt)}` : 'Not used yet';
       const canAct = admin || String(t.ownerEmail || '').toLowerCase() === meEmail;
       const confirmNote = el('p', { class: 'tc-muted-sm', role: 'status', hidden: true, style: 'margin:0 0 0.25rem;', text: REGENERATE_CONFIRM });
       const c = agentClientFor(t.lastClientName, t.clientName, t.label);
+      // The client's own name only when it isn't one Workplane knows (those show as the tag next to the label).
+      const statusText = t.lastUsedAt ? `${c.id === 'other' && t.lastClientName ? `${t.lastClientName} · ` : ''}Last used ${formatRelativeTime(t.lastUsedAt)}` : 'Not used yet';
       const row = listEl.appendChild(ui.keyRow({
         label: t.label,
+        client: c.id === 'other' || c.name === t.label ? null : agentClientTag(c),
         tags: [
-          c.id === 'other' || c.name === t.label ? null : agentClientTag(c),
-          el('span', { class: `tc-tag${oauthRow ? '' : ' tc-tag-quiet'}`, title: oauthRow ? 'Signed in with OAuth: short-lived tokens that refresh until the sign-in ends' : 'A static key (tc_mcp_…) in an environment variable or connection', text: oauthRow ? 'Signed in' : 'Key' }),
-          t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null,
-          x?.warn ? el('span', { class: 'tc-tag tc-tag-yellow', text: x.text }) : null
+          el('span', { class: 'tc-tag tc-tag-quiet', title: oauthRow ? 'Signed in with OAuth: short-lived tokens that refresh until the sign-in ends' : 'A static key (tc_mcp_…) in an environment variable or connection', text: oauthRow ? 'Signed in' : 'Key' }),
+          t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null
         ],
         prefix: oauthRow ? '' : t.prefix,
         meta: metaText,
         status: { text: statusText, tone: t.lastUsedAt ? (recent ? 'recent' : 'used') : 'idle' },
+        expiry: x,
         actions: canAct ? [
           oauthRow || t.source === 'deploy' ? null : ui.confirmButton({
             text: 'Regenerate',

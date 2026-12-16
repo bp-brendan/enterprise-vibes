@@ -2,7 +2,7 @@ import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
-import { canViewActivity, memberActivity } from './activityView.js';
+import { activityReader, canViewActivity, hiddenActivityTypes, memberActivity, memberEntries, readerEntries } from './activityView.js';
 import { activeBroadcast, broadcastsEnabled, buildBroadcast, isExpired, SEVERITY_LABELS, viewForAgents, viewForMember } from './broadcast.js';
 import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
@@ -245,6 +245,7 @@ const CONFIG_FIELD_LABELS = {
   mcpEnabled: 'MCP server',
   mcpUserTokensEnabled: 'MCP member keys',
   activityAdminsOnly: 'Activity visibility',
+  activityHiddenTypes: 'Activity visibility',
   mcpOauthEnabled: 'MCP OAuth sign-in',
   mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
@@ -1243,9 +1244,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /**
    * Everything the AI context needs, gathered once; `prefs` (a signed-in person's app prefs) adds their pins, and
-   * `admin` lets Admins see every Activity entry (members and MCP tokens see only team-wide changes).
+   * `admin` lets Admins see every Activity entry; otherwise `reader` (activityReader) decides, and without one it's the
+   * team-wide changes.
    */
-  async function gatherAgentContext({ prefs = null, admin = false } = {}) {
+  async function gatherAgentContext({ prefs = null, admin = false, reader = null } = {}) {
     const consoleConfig = await store.getConfig();
     const [notes, skills, projectsResult, catalog, repo, teamResult, rawAudit] = await Promise.all([
       notesWithSamples(consoleConfig),
@@ -1285,7 +1287,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       broadcastsEnabled: consoleConfig.broadcastsEnabled !== false,
       aiModelId: consoleConfig.aiModelId || config.watsonxModelId || ''
     };
-    const recentActivity = rawAudit === null ? null : activityForAgents(admin ? rawAudit : eventsSince(rawAudit, '', { admin: false, limit: 60 }), { limit: 20 });
+    const seenAudit = reader && rawAudit ? readerEntries(rawAudit, consoleConfig, reader) : rawAudit;
+    const recentActivity = rawAudit === null ? null : activityForAgents(admin ? rawAudit : eventsSince(seenAudit, '', { admin: false, limit: 60 }), { limit: 20 });
     return {
       consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast, workspace, recentActivity,
       resources, ibmStatus, projectsUnavailable: projectsResult.error || ''
@@ -1313,6 +1316,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const consoleConfig = cfg || (await store.getConfig());
     return withSampleActivity(await store.getAuditLog(limit), { on: demoContentOn(consoleConfig), limit });
   }
+  /** The changes since `since` for a signed-in person (Catch me up and its count); members read only what Activity shows them. */
+  async function eventsFor(session, since, cfg = null) {
+    const consoleConfig = cfg || (await store.getConfig());
+    const admin = session.role === 'admin';
+    const entries = await auditLog(200, consoleConfig);
+    return eventsSince(admin ? entries : memberEntries(entries, consoleConfig, session.email), since, { admin });
+  }
   async function notesWithSamples(cfg) {
     const notes = await store.getNotes();
     return demoContentOn(cfg) && !String(notes?.markdown || '').trim() ? { ...notes, ...sampleNotes() } : notes;
@@ -1325,7 +1335,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   const docsBuilder = {
-    async renderDoc(rawName, requestBase = '', { prefs = null, scope = null, admin = null } = {}) {
+    async renderDoc(rawName, requestBase = '', { prefs = null, scope = null, admin = null, reader = null } = {}) {
       // Links point at this Workplane: the caller's request origin (auth.getBaseUrl), else PUBLIC_BASE_URL; localhost only
       // for a local demo, never in a deployed Workplane.
       const baseUrl = requestBase || config.publicBaseUrl || (config.demoMode ? `http://localhost:${config.port}` : '');
@@ -1335,7 +1345,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
       if (name !== 'AGENTS.md' && name !== 'WORKSPACE.md') return null;
       // Over MCP, the docs follow the Admin's MCP scope.
-      const full = await gatherAgentContext({ prefs });
+      // `reader`: the docs show the Activity their reader may see (activityReader).
+      const full = await gatherAgentContext({ prefs, reader });
       const scoped = scope ? scopeContext(full, scope) : full;
       // Over MCP a member's key reads the member view: no excluded apps or Admin-only shortcuts (admin === false).
       const ctx = admin === false
@@ -1559,6 +1570,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (!session || session.isBrowser || !String(session.scope || '').startsWith('mcp')) return null;
     return { scope: mcpScopeOf(await store.getConfig()), admin: (await mcpViewerRole(session)) === 'admin' };
   }
+  /** Who the workspace docs are for, so their Activity matches what that reader may see. */
+  const docsReader = async (session) => activityReader(session, (await mcpViewerRole(session)) === 'admin');
   /** Skill files for the Agent Kit and skills bundle: no Admin-only skills for member keys, none with skills out of scope. */
   async function skillFilesFor(view) {
     const files = await store.getAllSkillFiles();
@@ -1795,7 +1808,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (view && !view.scope.projects && docRouteMatch[1] === 'WORKSPACE.md') {
           return sendJson(res, 403, { error: 'An Admin turned off projects and outputs for MCP in this Workplane.' });
         }
-        const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session), ...(view || {}) });
+        const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session), ...(view || {}), reader: await docsReader(session) });
         return sendText(res, 200, md || '', 'text/markdown; charset=utf-8');
       }
 
@@ -1808,11 +1821,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const base = auth.getBaseUrl(req);
         const prefs = await personalPrefs(session);
         const view = await agentRouteView(session);
+        const reader = await docsReader(session);
         const [agentsMd, designMd, workspaceMd, skillFiles] = await Promise.all([
-          docsBuilder.renderDoc('AGENTS.md', base, { prefs, ...(view || {}) }),
+          docsBuilder.renderDoc('AGENTS.md', base, { prefs, ...(view || {}), reader }),
           docsBuilder.renderDoc('DESIGN.md', base),
           // WORKSPACE.md is all projects: a placeholder when projects are out of MCP scope.
-          view && !view.scope.projects ? 'An Admin turned off projects and outputs for MCP in this Workplane.\n' : docsBuilder.renderDoc('WORKSPACE.md', base, { prefs, ...(view || {}) }),
+          view && !view.scope.projects ? 'An Admin turned off projects and outputs for MCP in this Workplane.\n' : docsBuilder.renderDoc('WORKSPACE.md', base, { prefs, ...(view || {}), reader }),
           skillFilesFor(view)
         ]);
         const mcpJson = JSON.stringify(
@@ -2219,7 +2233,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const actCfg = await store.getConfig();
           if (!canViewActivity(actCfg, isAdmin)) throw httpError(403, 'Activity is for Admins in this Workplane.');
           if (!isAdmin) {
-            return sendJson(res, 200, { ...memberActivity({ entries: await auditLog(100), mcpCalls: await store.getMcpAuditLog(100) }, session.email), member: true, repoConnected: false, rollbackGoverned: false });
+            const hidden = hiddenActivityTypes(actCfg);
+            return sendJson(res, 200, { ...memberActivity({ entries: await auditLog(100), mcpCalls: await store.getMcpAuditLog(100) }, session.email, hidden), member: true, typesHidden: hidden.length > 0, repoConnected: false, rollbackGoverned: false });
           }
           return sendJson(res, 200, {
             entries: await auditLog(100),
@@ -3082,7 +3097,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         // catch-up, reading a brief, or several minutes of activity (the page posts reason "active").
         if (pathname === '/api/me/seen' && method === 'GET') {
           const lastSeenAt = await store.getLastSeen(session.email);
-          const events = lastSeenAt ? eventsSince(await auditLog(200), lastSeenAt, { admin: isAdmin }) : [];
+          const events = lastSeenAt ? await eventsFor(session, lastSeenAt) : [];
           return sendJson(res, 200, { lastSeenAt, newEvents: events.length });
         }
         if (pathname === '/api/me/seen' && method === 'POST') {
@@ -3167,7 +3182,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (askOff && !wantsSkill) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Workplane admin.' });
           }
-          const ctx = await gatherAgentContext({ prefs: await personalPrefs(session), admin: isAdmin });
+          const ctx = await gatherAgentContext({ prefs: await personalPrefs(session), admin: isAdmin, reader: isAdmin ? null : { role: 'person', email: session.email } });
           // "/skill-name" runs one of the team's enabled skills; turned-off, unknown or Admin-only (for members) skills are refused.
           let skill = null;
           if (wantsSkill) {
@@ -3216,7 +3231,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           let events = [];
           if (listMode === 'event_list') {
             since = await store.getLastSeen(session.email);
-            events = eventsSince(await auditLog(200, consoleConfig), since || new Date(Date.now() - 7 * 86400000).toISOString(), { admin: isAdmin });
+            events = await eventsFor(session, since || new Date(Date.now() - 7 * 86400000).toISOString(), consoleConfig);
           }
           /** The $0 reply: no model call, no tokens. */
           const fallback = async (reason) => {

@@ -1,4 +1,5 @@
 import { AGENT_ACTION_KEYS, AGENT_ACTIONS, AGENT_MODES } from '../agentActions.js';
+import { ACTIVITY_TYPE_IDS } from '../../public/activityTypes.js';
 import { ICON_PACK_IDS } from '../../public/iconPacks.js';
 import { FONT_ROLES, fontsForRole, THEME_IDS } from '../../public/themes.js';
 import { NOTIFICATION_CHANNEL_IDS, NOTIFICATION_EVENT_IDS } from '../../public/notificationEvents.js';
@@ -265,7 +266,8 @@ export const CONSOLE_SCHEMA = {
       type: 'object',
       additionalProperties: false,
       properties: {
-        adminsOnly: { type: 'boolean' }
+        adminsOnly: { type: 'boolean' },
+        hiddenTypes: { type: 'array', maxItems: ACTIVITY_TYPE_IDS.length, items: { enum: ACTIVITY_TYPE_IDS } }
       }
     },
     governance: {
@@ -314,6 +316,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status pulse repo alerts'],
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
     ['activity.adminsOnly', 'activityAdminsOnly', 'Activity: Admins only'],
+    ['activity.hiddenTypes', 'activityHiddenTypes', 'Activity: types hidden from members'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['assistant.attachments', 'aiAttachments', 'Ask attachments'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],

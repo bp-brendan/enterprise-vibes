@@ -160,7 +160,15 @@ A token (static key or OAuth access token) can only call `/mcp`, `/api/docs/*`, 
 
 ### Activity for everyone
 
-Activity is open to every member, not just Admins (`GET /api/activity`). Members see the team's work: projects and deploys, notes, skills, catalog, broadcasts, apps and shortcuts, and agent actions and connections with their label, owner, access, client, expiry and last use. Hidden from members: other people's key prefixes (`tc_mcp_…`; owners and Admins still see them), sign-in and session events, Admin internals (fleet policy, deployment inputs, AI allowance requests) and rollback (Undo stays with Admins). Admins can restrict Activity to Admins with **Show Activity to everyone** in the Activity panel, or the Platform Team with the fleet key `activity.adminsOnly` (default off). MCP and agent views don't change.
+Activity is open to every member, not just Admins (`GET /api/activity`). Members see the team's work: projects and deploys, notes, skills, catalog, broadcasts, apps and shortcuts, and agent actions and connections with their label, owner, access, client, expiry and last use. Hidden from members: other people's key prefixes (`tc_mcp_…`; owners and Admins still see them), sign-in and session events, Admin internals (fleet policy, deployment inputs, AI allowance requests) and rollback (Undo stays with Admins). Admins can restrict Activity to Admins with **Show Activity to everyone** in **Customize → Content & layout → Activity**, or the Platform Team with the fleet key `activity.adminsOnly` (default off).
+
+**Choose what members see.** Under that switch, **What members see** lists the types of activity, all ticked by default: Projects and deploys; Apps, shortcuts and look; Team notes and broadcasts; Skills and AI; Team catalog; People and access; Agent activity; and Repo and other settings. Untick one to hide it from members (`activity.hiddenTypes` in `console.json`, for example `["people", "agents"]`; the Platform Team can set and lock it with the fleet key of the same name).
+
+- It only hides. What members never see stays hidden whatever is ticked, and Admins still see everything.
+- People always see their own actions, including what their own agents did.
+- A change that fits two types shows only when both do: a project an agent started needs Projects and deploys, and Agent activity. Repo syncs, rollbacks and failed imports are Repo and other settings plus whatever they name, such as the skill whose file failed. Changes Workplane can't place, such as a commit someone wrote on GitHub, are hidden as soon as any type is.
+- It applies wherever members read Activity: the panel (which says that some types are hidden), **Catch me up** and its count of changes since the last visit, Ask, and `WORKSPACE.md`.
+- **Members' agents read what the member sees.** Over MCP, `get_recent_activity` and the docs follow the same types and the member's own actions, without emails or key prefixes and within the Admin's MCP scope; with Activity for Admins only, they answer that it's unavailable. Keys owned by an Admin read the team-wide changes as before. Keys with no owner (the one made for watsonx Orchestrate at deploy, and the shared `MCP_API_TOKEN`) also keep the team-wide changes they always read, minus the types hidden from members; the Admins only switch doesn't change them.
 
 ### watsonx Orchestrate
 
@@ -199,7 +207,7 @@ Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app ti
 | `get_project_outputs` | Read every output of one project, by ID or name |
 | `get_project_resources` | See what one project deployed: each configuration's state, last deploy result and time, needs-attention items and resources (type, name, CRN, region, status) |
 | `get_project_architecture` | Get a project's live architecture: resources in function lanes, what depends on what, drift and incident flags, a Mermaid flowchart, a text alternative and the team's diagram style. Never includes attribute values. Off when an Admin turns off architecture diagrams for MCP |
-| `get_recent_activity` | Read recent team changes, newest first (`limit`, `since`): deploys, config edits, repo syncs, broadcasts, skill and notes changes; no emails |
+| `get_recent_activity` | Read recent team changes, newest first (`limit`, `since`): deploys, config edits, repo syncs, broadcasts, skill and notes changes; no emails. A member's key reads what that member sees in [Activity](#activity-for-everyone) |
 | `get_ibm_cloud_status` | Read IBM Cloud incidents, degradations and maintenance, with the ones that may affect your projects first (cached; `ageSeconds` says how old) |
 | `list_team_catalog` | List the team catalog offerings and curated IBM deployable architectures, each with `source` (`ibm`, `community` or `custom`) and `oneClick` (deploys with zero inputs). With `includeCostEstimates`, up to 20 templates also get a short summary of the publisher's cost estimate |
 | `list_team_apps_and_shortcuts` | List the team's apps and shortcuts |
@@ -858,7 +866,8 @@ A Platform Team running many Workplanes can set Admin settings for all of them w
 | `statusPulse.ciAlerts` | Status pulse CI alerts | boolean | `true` | yes |
 | `statusPulse.repoAlerts` | Status pulse repo alerts | boolean | `true` | yes |
 | `broadcasts.enabled` | Broadcast banners | boolean | `true` | yes |
-| `activity.adminsOnly` | Activity: Admins only | boolean | `true` | yes |
+| `activity.adminsOnly` | Activity: Admins only | boolean | `false` | yes |
+| `activity.hiddenTypes` | Activity: types hidden from members | array | none | yes |
 | `assistant.model` | Ask model | string (model id) | deployment default | yes |
 | `assistant.attachments` | Ask attachments | boolean | `true` | yes |
 | `mcp.enabled` | MCP server | boolean | `true` | yes |

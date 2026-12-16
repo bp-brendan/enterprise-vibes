@@ -1,7 +1,7 @@
 import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, activityForAgents, describeApps } from './context.js';
 import { applyDirectAppLinks } from './appLinks.js';
-import { eventsSince } from './skillFallback.js';
+import { activityReader, canViewActivity, hiddenActivityTypes, readerEntries } from './activityView.js';
 import { notesForAgents } from '../public/starterNotes.js';
 import { httpError, isExposable, logError } from './errors.js';
 import { clientMessage } from './platformLimits.js';
@@ -313,6 +313,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     if (viewerRole) return (await Promise.resolve(viewerRole(session)).catch(() => 'user')) === 'admin';
     return session.isBrowser === true && session.role === 'admin';
   }
+  const readerFor = async (call = {}) => activityReader(call?.session, await callerIsAdmin(call));
   /** The status pulse for one caller: their apps and the MCP scope. */
   async function pulseFor(cfg, scope, admin) {
     const apps = appsForRole(cfg.apps, admin);
@@ -411,8 +412,16 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         if (since && !Number.isFinite(Date.parse(since))) throw Object.assign(new Error('since must be an ISO date-time'), { rpcCode: -32602 });
         const raw = await store.getAuditLog(200).catch(() => null);
         if (raw === null) return { available: false, entries: [] };
-        // Team-level, like the member view: only team-wide changes, filtered by the MCP scope.
-        return { available: true, entries: activityForAgents(eventsSince(raw, '', { admin: false, limit: 200 }), { scope, limit, since }) };
+        // Admin-owned keys read the team-wide changes; a member's agent what that person sees in Activity; a key nobody
+        // owns the team-wide changes minus the types hidden from members (activityReader). All follow the MCP scope.
+        const cfg = await store.getConfig();
+        const reader = await readerFor(call);
+        if (reader.role === 'person' && !canViewActivity(cfg, false)) return { available: false, reason: 'Activity is for Admins in this Workplane.', entries: [] };
+        return {
+          available: true,
+          ...(reader.role !== 'admin' && hiddenActivityTypes(cfg).length ? { note: 'Admins hide some types of activity from members here.' } : {}),
+          entries: activityForAgents(readerEntries(raw, cfg, reader), { scope, limit, since })
+        };
       }
       case 'get_ibm_cloud_status':
         return ibmCloudStatus(scope);
@@ -520,7 +529,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     if (target.startsWith('team://docs/') && docsBuilder) {
       const docName = target.slice('team://docs/'.length);
       // Links use this request's own origin (server.js: PUBLIC_BASE_URL, else the Code Engine proxy's host).
-      const md = await docsBuilder.renderDoc(docName, call.baseUrl, { scope, admin: await callerIsAdmin(call) });
+      const md = await docsBuilder.renderDoc(docName, call.baseUrl, { scope, admin: await callerIsAdmin(call), reader: await readerFor(call) });
       if (md !== null) {
         return { contents: [{ uri: target, mimeType: 'text/markdown', text: md }] };
       }

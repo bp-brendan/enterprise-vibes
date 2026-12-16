@@ -1005,23 +1005,26 @@ export function agentClientTag({ name, icon = null, tone = 'neutral', title = ''
 }
 
 /**
- * KeyRow: a stacked list row for a key or signed-in agent. Line 1: label (one line, ellipsis) with tags; line 2:
- * meta in body-small text (`prefix`, a key prefix, is the only monospace part and truncates); then status; then the
- * actions, right-aligned on their own row so they never squeeze the text into a column.
+ * KeyRow: a card for a key or signed-in agent, the same lines in the same order on every one: label (one line,
+ * ellipsis) with its `client`; tags; `meta` (owner and access); status (last use); then `expiry` ({ text, warn }) with
+ * the key prefix, which is monospace and never breaks. The actions share equal columns on their own row, so a lone
+ * action keeps the width it has next to another.
  */
-export function keyRow({ label, tags = [], prefix = '', meta = '', status = null, actions = [] } = {}) {
+export function keyRow({ label, client = null, tags = [], prefix = '', meta = '', status = null, expiry = null, actions = [] } = {}) {
   const acts = actions.filter(Boolean);
   const metaParts = (Array.isArray(meta) ? meta : [meta]).filter(Boolean);
   return el('div', { class: 'tc-token-row' }, [
     el('div', { class: 'tc-token-main' }, [
-      el('div', { class: 'tc-token-head' }, [el('strong', { class: 'tc-token-label', title: label, text: label }), ...tags.filter(Boolean)]),
-      prefix || metaParts.length ? el('div', { class: 'tc-token-meta' }, [
-        prefix ? el('code', { class: 'tc-token-prefix', text: prefix }) : null,
-        metaParts.length ? el('span', { text: `${prefix ? ' · ' : ''}${metaParts.join(' · ')}` }) : null
-      ]) : null,
+      el('div', { class: 'tc-token-head' }, [el('strong', { class: 'tc-token-label', title: label, text: label }), client]),
+      tags.some(Boolean) ? el('div', { class: 'tc-tag-group' }, tags) : null,
+      metaParts.length ? el('div', { class: 'tc-token-meta', text: metaParts.join(' · ') }) : null,
       status ? el('div', { class: 'tc-token-status' }, [
         el('span', { class: `tc-agent-dot is-${status.tone || 'idle'}`, 'aria-hidden': 'true' }),
         el('span', { class: 'tc-muted-sm', text: status.text })
+      ]) : null,
+      expiry?.text || prefix ? el('div', { class: 'tc-token-meta tc-token-expiry' }, [
+        expiry?.text ? el('span', { class: expiry.warn ? 'is-warning' : null, text: expiry.text }) : null,
+        prefix ? el('code', { class: 'tc-token-prefix', text: prefix }) : null
       ]) : null
     ]),
     acts.length ? el('div', { class: 'tc-token-actions' }, acts) : null
