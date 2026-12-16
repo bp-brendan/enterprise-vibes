@@ -2,7 +2,7 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## v2.8.4
 
 **Starting a project now matches IBM Cloud's APIs at every step.** In 2.8.3, **Deploy** failed on its first call (`401`, "User not authorized"). Update Workplane in IBM Cloud Projects to get the new access.
 

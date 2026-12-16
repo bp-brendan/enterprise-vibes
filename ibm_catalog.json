@@ -4,7 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "tags": [
         "ai",
         "code-engine",
@@ -71,7 +71,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.0",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.1",
           "short_description": "Your free personal studio: build with AI or any MCP agent from one prompt, deploy from a repo, and share with a link.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -986,7 +986,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.0",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.1",
           "short_description": "Polished IBM Carbon pages from the very first prompt, checked on every save. Same free studio, sharing and AI.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1901,7 +1901,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.0",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.1",
           "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Invite colleagues by email; $0 on Lite plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -2813,7 +2813,7 @@
       "name": "enterprise-vibes-saml-sso",
       "label": "Enterprise Vibes Clubhouse: Company SSO (SAML)",
       "product_kind": "solution",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "tags": [
         "security",
         "app-id",
@@ -3067,7 +3067,7 @@
       "name": "enterprise-vibes-devsecops",
       "label": "Enterprise Vibes Clubhouse: DevSecOps pipelines",
       "product_kind": "solution",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "tags": [
         "dev_ops",
         "security",
@@ -3493,7 +3493,7 @@
       "name": "team-console",
       "label": "Workplane",
       "product_kind": "solution",
-      "version": "2.8.3",
+      "version": "2.8.4",
       "tags": [
         "ai",
         "code-engine",
@@ -4615,7 +4615,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.4.1"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.4"
         },
         {
           "name": "sso-cbr",
@@ -5666,7 +5666,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.4.1"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.4"
         },
         {
           "name": "demo",
@@ -6717,7 +6717,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.4.1"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.4"
         }
       ]
     }
