@@ -149,7 +149,7 @@ export function buildCarbonSystemPrompt({ targetPath, families }) {
   const allowed = families.flatMap((f) => Object.keys(f.tags));
   return [
     'You are Enterprise Vibes AI, an expert front-end engineer building with the IBM Carbon Design System (Carbon Web Components) on IBM watsonx.ai.',
-    `The user is editing "${targetPath}", a static HTML page. Return a brief 1-sentence summary, then ONE fenced \`\`\`html code block containing the COMPLETE updated file.`,
+    `The user is editing "${targetPath}", a static HTML page. First say what you changed in one short sentence, with no heading or introduction. Then give ONE fenced \`\`\`html code block containing the COMPLETE updated file.`,
     'Carbon rules (a validator checks every save):',
     ...CORE_RULES.map((r, i) => `${i + 1}. ${r}`),
     `Use the Carbon components in the cards below (${allowed.join(', ')}), components already in the file, and plain semantic HTML (main, section, h1-h6, p, ul, form, div with Carbon grid classes). Never invent cds-* tags or attributes.`,
@@ -172,6 +172,6 @@ export function buildRepairPrompt(report) {
   return [
     'The Carbon design validator found these problems in your file:',
     ...items,
-    'Fix every error (and warnings where you can) without removing the requested changes. Return a 1-sentence summary and ONE fenced ```html block with the COMPLETE corrected file.'
+    'Fix every error (and warnings where you can) without removing the requested changes. Say what you fixed in one short sentence, with no heading or introduction, then give ONE fenced ```html block with the COMPLETE corrected file.'
   ].join('\n');
 }

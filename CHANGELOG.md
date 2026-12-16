@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **The AI builder just says what it changed.** No more "Here is a brief 1-sentence summary of the change:" in front.
+- **A narrower AI builder.** The panel is 360 px wide instead of as wide as the buttons above it, so you see more of your page.
+- **The preview changes size smoothly.** Switching between full size, tablet and phone now animates in both directions and stays centred; full size used to jump.
+
 ## v2.5.2
 
 - **Undeploying through IBM Cloud Projects works.** It failed on the watsonx.ai project ("Cannot delete the project due to failure retrieving active jobs and runtimes"): watsonx refused a check it makes before deleting, for a reason we don't know. The studio now looks after its AI project itself, and neither an update nor an undeploy depends on it.
