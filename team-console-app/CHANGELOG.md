@@ -11,6 +11,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
   - **Updating:** Ask goes on with the same project and the ID it had, and no update makes a second one. The update also makes Workplane an Admin of it when it's deployed with the same trusted profile, or by the same person, as the first deploy. Otherwise Workplane may use the project but not delete it; [an Admin of it can](../docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete).
   - **Earlier Terraform state holds storage keys.** Until now Terraform saved watsonx's full description of Workplane's AI project, with its storage keys. The update takes it out of the current state, but earlier versions of the state in IBM Cloud Schematics may still have it, and anyone who can read that state can read the keys. IBM doesn't document how far these keys reach, so treat them as keys to the whole Object Storage instance, which can also hold Workplane's own data and other deployments' data. [How to replace them](../docs/undeploy.md#replace-the-storage-keys).
 - **The Deploy button stays put.** In **Start a project → Team catalog**, the note behind a template's info icon (**Deploys to your group**) now opens over the card and no longer pushes **Deploy** down. It opens on click, tap or keyboard, and closes with Escape, a click elsewhere or when you tab away.
+- **Ask opens the chat even with nothing typed.** The **Ask** button did nothing until you typed something. It now opens the chat, with your earlier messages, ready to type.
 
 ## v2.8.5
 
