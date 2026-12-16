@@ -937,13 +937,13 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
-   * IBM Cloud checks the permission to create a project (`project.instance.create`) against the whole account, so access
+   * IBM Cloud checks the permission to create a project against the whole account, so access
    * to Workplane's resource group isn't enough. Says which permission is missing and the way on without it.
    */
   const createRefused = (name) =>
     `IBM Cloud didn't let Workplane create the project, so nothing was created. ${config.projectCreateRole
-      ? `Creating projects takes the project.instance.create permission for the whole account, and the role this Workplane was given for it (${config.projectCreateRole}) didn't work. An Admin checks that role in IBM Cloud IAM; a new one can take a few minutes.`
-      : 'Creating projects takes a permission for the whole account (project.instance.create), and this Workplane only has access to its own resource group.'} To go on now, an Admin creates an empty project named “${name}” in the ${config.resourceGroupName} resource group in IBM Cloud Projects. Then try again, and Workplane uses it.`;
+      ? `Creating projects takes permission for the whole account, and the custom role this Workplane has for it (${config.projectCreateRole}) didn't work. An Admin checks in IBM Cloud IAM that it still holds resource-controller.instance.create for IBM Cloud Projects; a new role can take a few minutes.`
+      : 'Creating projects takes permission for the whole account, and this Workplane only has access to its own resource group. An Admin turns it on with the commands in the project_creation_note output of Workplane\'s own IBM Cloud project.'} To go on now, an Admin creates an empty project named “${name}” in the ${config.resourceGroupName} resource group in IBM Cloud Projects. Then try again, and Workplane uses it.`;
 
   /**
    * The empty project an Admin made for this one: the same name, in Workplane's own resource group, with no configuration

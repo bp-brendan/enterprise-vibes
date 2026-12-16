@@ -337,16 +337,11 @@ variable "enable_project_discovery" {
   nullable    = false
 }
 
-variable "project_create_role" {
-  type        = string
-  description = "Account-wide role Workplane creates IBM Cloud projects with. IBM Cloud checks the permission to create a project against the whole account, so access to one resource group isn't enough. Empty (default): Workplane gets no account-wide role; an Admin creates each empty project in IBM Cloud Projects and Workplane takes it from there. The narrow choice is the display name of an IAM custom role for the Projects service that holds only project.instance.create (an account administrator makes it once; every Workplane in the account can use it). Editor also works, but it lets Workplane change, deploy, undeploy and delete every project in the account, even though it only ever lists its own resource group and projects an Admin added. See docs/team-console.md."
-  default     = ""
+variable "create_projects" {
+  type        = bool
+  description = "Let Workplane create IBM Cloud projects, so one click deploy works from start to finish. IBM Cloud checks the permission to create a project against the whole account, so this gives Workplane's trusted profile an IAM custom role, Workplane Project Creator, for the Projects service in the account. The role can create projects and read compliance zones, nothing else, and every Workplane in the account shares it. The deploying identity needs Administrator on Role management (only if the role doesn't exist yet) and on IBM Cloud Projects for the whole account. Without them the deployment still succeeds, and the project_creation_note output says how an administrator turns it on. Set false and Workplane gets no account-wide Projects role: an Admin creates each empty project and Workplane takes it from there. Free."
+  default     = true
   nullable    = false
-
-  validation {
-    condition     = var.project_create_role == "" || (can(regex("^[A-Za-z0-9][A-Za-z0-9 _.-]{0,49}$", var.project_create_role)) && !contains(["administrator", "operator", "viewer", "manager", "writer", "reader"], lower(var.project_create_role)))
-    error_message = "Leave it empty, or give the display name of an IAM custom role for the Projects service (up to 50 characters), or Editor. The other built-in roles can't create projects or hold more than Workplane needs."
-  }
 }
 
 variable "one_click_deploy_profile" {

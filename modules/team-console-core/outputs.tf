@@ -168,9 +168,19 @@ output "console_project_roles" {
   value       = ibm_iam_trusted_profile_policy.console_projects.roles
 }
 
-output "console_project_create_policies" {
-  description = "Account-wide IBM Cloud Projects policies of Workplane's own trusted profile for creating projects: none unless project_create_role is set (see ci/tftest/team-console/access.tftest.hcl)."
-  value       = [for p in ibm_iam_trusted_profile_policy.console_project_create : { roles = p.roles, service = one(p.resources).service, resource_group_id = one(p.resources).resource_group_id }]
+output "project_creation_note" {
+  description = "Empty when Workplane can create projects. Otherwise why not, and the commands an account administrator runs to turn it on."
+  value       = local.project_creation_note
+}
+
+output "project_creators" {
+  description = "The access group that lets Workplane create projects, its members, the custom role's actions and the account's existing role with them, if any (see ci/tftest/team-console/access.tftest.hcl). Null with create_projects = false."
+  value = var.create_projects ? {
+    group_name    = ibm_iam_access_group.project_creators[0].name
+    actions       = local.project_creator_actions
+    existing_role = try(local.project_creator_role.display_name, "")
+    commands      = local.project_creation_commands
+  } : null
 }
 
 output "console_resource_group_policy" {

@@ -171,6 +171,27 @@ locals {
     "Once, as the account owner or an administrator, create any project at https://cloud.ibm.com/projects (IBM Cloud adds the authorizations; you can delete the project again).",
   ])
 
+  # Creating projects (main.tf, "Creating projects"): the custom role, found by what it can do and not by its name, and
+  # whether the deployment's group has it.
+  project_creator_id      = "WorkplaneProjectCreator"
+  project_creator_name    = "Workplane Project Creator"
+  project_creator_actions = ["project.compliance.retrieve-zones", "resource-controller.instance.create"]
+  project_creator_role = try([
+    for r in jsondecode(data.http.project_roles[0].response_body).custom_roles : { crn = r.crn, display_name = r.display_name }
+    if r.service_name == "project" && toset(r.actions) == toset(local.project_creator_actions)
+  ][0], null)
+  project_creation_before = try(length(jsondecode(data.http.project_creators_before[0].response_body).policies) > 0, false)
+  project_creation_ready  = try(length(jsondecode(data.http.project_creators_after[0].response_body).policies) > 0, false)
+  project_creation_commands = !var.create_projects ? "" : join(" && ", concat(
+    local.project_creator_role != null ? [] : ["ibmcloud iam role-create ${local.project_creator_id} --display-name \"${local.project_creator_name}\" --service-name project --actions ${join(",", local.project_creator_actions)}"],
+    ["ibmcloud iam access-group-policy-create \"${ibm_iam_access_group.project_creators[0].name}\" --roles \"${try(local.project_creator_role.display_name, local.project_creator_name)}\" --service-name project"]
+  ))
+  project_creation_note = !var.create_projects ? "Off (create_projects = false): an Admin creates each empty project in IBM Cloud Projects, and Workplane takes it from there." : local.project_creation_ready ? "" : join(" ", [
+    "Workplane can't create projects yet: the deploying identity couldn't set up the access, which IBM Cloud checks against the whole account.",
+    "An account administrator (Administrator on Role management and on IBM Cloud Projects) runs this once, with nothing to redeploy: ${local.project_creation_commands}",
+    "Until then, an Admin creates each empty project in IBM Cloud Projects, and Workplane takes it from there.",
+  ])
+
   # Lite instances Workplane found in the account (one per service per account) outside the groups deploys reach. Templates
   # that reuse them, such as Enterprise Vibes Clubhouse, look with the deploy profile's access and wouldn't see them.
   deploy_group_ids = concat([local.resource_group_id], [for g in data.ibm_resource_group.deploy_allowed : g.id])

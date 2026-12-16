@@ -8,9 +8,9 @@ const LOCATIONS = ['us-south', 'us-east', 'eu-gb', 'eu-de', 'ca-tor'];
 
 /**
  * What Workplane's own profile needs: in its resource group, what IBM documents for creating a project (Projects Editor,
- * Schematics Editor and Manager, Viewer on the group), and for the create alone a role that holds project.instance.create
- * for the whole account (`project-account`). IBM's documentation doesn't say that last part; a live create without it
- * answered 401.
+ * Schematics Editor and Manager, Viewer on the group), and for the create alone the custom role
+ * with resource-controller.instance.create on Projects for the whole account (`project-account`). IBM's documentation
+ * doesn't say that last part; a live create without it answered 401, and with it 201.
  */
 export const CREATE_ROLE = 'Workplane Project Creator';
 export const CONSOLE_ACCESS = { 'project-account': [CREATE_ROLE], project: ['Viewer', 'Editor'], 'resource-group': ['Viewer'], schematics: ['Editor', 'Manager', 'Reader'], 'deploy-profile': ['Editor'], catalog: ['Editor'] };

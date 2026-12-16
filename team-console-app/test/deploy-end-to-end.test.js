@@ -90,7 +90,7 @@ test('the fake refuses what IBM Cloud refuses: the resource group by ID, and a c
     assert.equal(err.upstream.status, 401, gone);
     for (const admin of [true, false]) {
       const { body } = errorPayload(err, { admin });
-      assert.match(body.error, /^IBM Cloud didn't let Workplane create the project, so nothing was created\. .*project\.instance\.create.*an Admin creates an empty project named “starter-dev” in the team-rg resource group/);
+      assert.match(body.error, /^IBM Cloud didn't let Workplane create the project, so nothing was created\. .*permission for the whole account.*an Admin creates an empty project named “starter-dev” in the team-rg resource group/);
       assert.doesNotMatch(JSON.stringify(body), /[{]\\"|ISB022E/);
       assert.match(body.transactionId, /^txn-/);
     }
@@ -106,7 +106,7 @@ test('no create permission: the reason names it, and an empty project an Admin m
   const start = (name = 'starter-dev') => svc.createProject({ name, region: 'us-south', ...TEMPLATE, inputs: { prefix: 'dev' } });
   const err = await start().catch((e) => e);
   assert.equal(err.friendly.code, 'project_create_access');
-  assert.match(err.friendly.message, /only has access to its own resource group\. To go on now, an Admin creates an empty project/);
+  assert.match(err.friendly.message, /only has access to its own resource group\. .*project_creation_note.* To go on now, an Admin creates an empty project/);
   assert.doesNotMatch(err.friendly.message, /latest version|update Workplane/);
   assert.equal(cloud.projects.size, 0);
   const made = cloud.createInConsole('starter-dev');
@@ -146,7 +146,7 @@ test("an Admin's empty project stays when the template can't be added", async ()
 test('a role that was given but does not work is named', async () => {
   const { svc } = setup({ access: GROUP_ONLY }, { PROJECT_CREATE_ROLE: 'Workplane Project Creator' });
   const err = await svc.createProject({ name: 'starter-dev', ...TEMPLATE }).catch((e) => e);
-  assert.match(err.friendly.message, /the role this Workplane was given for it \(Workplane Project Creator\) didn't work/);
+  assert.match(err.friendly.message, /the custom role this Workplane has for it \(Workplane Project Creator\) didn't work/);
 });
 
 test('whatever its access allows, Workplane lists only its own group and added projects, and reads no others', async () => {
