@@ -7,7 +7,7 @@ import { activeBroadcast, broadcastsEnabled, buildBroadcast, isExpired, SEVERITY
 import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
-import { createAuthManager, createSamlStatus } from './auth.js';
+import { createAuthManager, createSamlStatus, timingSafeEqualStr } from './auth.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { readFileSync } from 'node:fs';
@@ -31,6 +31,7 @@ import { createIamService } from './services/ibmIam.js';
 import { createProjectOwners } from './projectOwners.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
+import { AWAKE_HEADER, AWAKE_PATH, createStayAwake, ownAddress } from './stayAwake.js';
 import { ACTIVE_STAGES as ACTIVE_DEPLOY_STAGES, createDeployPipeline, deployStageActivity, pollDelayMs, teamEstimate, withDeployment } from './services/deployPipeline.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createArchitectureService } from './architecture.js';
@@ -330,9 +331,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       ...(overrides.deployDelayMs ? { delayMs: overrides.deployDelayMs } : config.demoMode ? { delayMs: () => 2000 } : { delayMs: pollDelayMs }),
       onStage: (record) => recordEdit(record.actor, deployStageActivity(record), { action: 'project-deploy' })
     });
+  // Without this, a deploy would stop between its steps once everyone closed Workplane and the app scaled to zero.
+  const stayAwake = createStayAwake({
+    address: overrides.ownAddress ?? (config.demoMode ? '' : ownAddress(config)),
+    secret: config.sessionSecret,
+    isActive: async () => Object.values(await deployPipeline.records()).some((r) => ACTIVE_DEPLOY_STAGES.has(r?.stage)),
+    resume: () => deployPipeline.resumeDue(),
+    ...(overrides.awakeHoldMs ? { holdMs: overrides.awakeHoldMs } : {})
+  });
+  async function startDeployment(options) {
+    const record = await deployPipeline.start(options);
+    stayAwake.whileActive();
+    return record;
+  }
   /** The project list with one click deploys overlaid (and any due deploy carried on after a restart). */
   async function projectsWithDeployments(projects, viewer = '') {
-    deployPipeline.resumeDue().catch((err) => logError('One click deploy resume', err));
+    deployPipeline.resumeDue().then(() => stayAwake.whileActive()).catch((err) => logError('One click deploy resume', err));
     const records = await deployPipeline.records().catch(() => ({}));
     return projects.map((p) => withDeployment(p, records[p.id], { viewer }));
   }
@@ -826,7 +840,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
       // What the new configuration really authorizes deploys with: Workplane's deploy profile, when it set one.
       const authorized = config.demoMode || Boolean(auth.trustedProfileId);
-      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, isNew: true, locator: privateVersion?.locator || '', estimate: config.demoMode && /slow/i.test(created.name) ? { ms: 8000, source: 'team', runs: 3 } : publisherEstimate(privateVersion), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
+      const record = await startDeployment({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, isNew: true, locator: privateVersion?.locator || '', estimate: config.demoMode && /slow/i.test(created.name) ? { ms: 8000, source: 'team', runs: 3 } : publisherEstimate(privateVersion), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
       return { ...withDeployment(project, record, { viewer: session?.email }), canDeploy: true };
     };
     if (!timer) {
@@ -1035,7 +1049,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       await noteDeployTrust(proj.id, trustIssue);
     }
     const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
-    const record = await deployPipeline.start({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || usesProfile, locator: def.locator_id || '', estimate: publisherEstimate((item?.privateVersions || []).find((v) => v.locator === def.locator_id)), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
+    const record = await startDeployment({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || usesProfile, locator: def.locator_id || '', estimate: publisherEstimate((item?.privateVersions || []).find((v) => v.locator === def.locator_id)), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
     await recordEdit(session, `started deploying project ${proj.name} from Workplane${nextTimer?.expiry ? `, with a new ${nextTimer.hours}-hour self-destruct timer` : ''}`, { action: 'project-deploy' });
     return { project: withDeployment(timed, record, { viewer: session?.email }), ...(ownerWarning ? { warning: ownerWarning } : {}) };
   }
@@ -1774,6 +1788,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const isHttps = isHttpsRequest(req);
 
     try {
+      // The app's own request while a deploy runs (src/stayAwake.js). Nobody else can hold a connection open here.
+      if (pathname === AWAKE_PATH && method === 'POST') {
+        if (!timingSafeEqualStr(String(req.headers[AWAKE_HEADER] || ''), stayAwake.proof)) return sendText(res, 404, 'Not found');
+        await stayAwake.hold();
+        return sendText(res, 200, 'ok');
+      }
       if (pathname === '/healthz' && method === 'GET') {
         return sendJson(res, 200, {
           ok: true,
@@ -3395,6 +3415,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     repoSync.cancelBackgroundSync?.();
     catalogImporter.stop();
     clearInterval(notificationScanTimer);
+    stayAwake.stop();
     deployPipeline.stop?.();
   });
 

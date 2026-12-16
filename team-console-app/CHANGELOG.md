@@ -10,6 +10,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Refused by IBM Cloud?** The message names the access that's missing, and no longer tells you to update a Workplane that's up to date.
 - **Self-destruct timer:** a successful teardown was tagged **Teardown failed**, because IBM Cloud removes the record of the deploy once it's undeployed. It's now recognised, and a new deploy still is too. When IBM Cloud is busy with a project, the job waits instead of taking that for "already undeployed".
 - **An undeploy that fails says so:** what went wrong, what's left as far as IBM Cloud says, and what to do. It used to read **Deploy failed**. An undeployed project says **Undeployed**, without the outputs IBM Cloud still lists for it.
+- **Deploys finish with every page closed.** The app could scale to zero between two steps, and the deploy then waited for the next visit. It now stays awake while a deploy runs, within the free tier.
 - **Deleted projects** come off the deploy profile's trust, checked hourly where self-destruct timers are on.
 - **Status pulse with no projects** says **No projects yet**, with a **Start a project** button. Projects still being created or deployed no longer count in "healthy".
 - **Project tiles** show the most useful outputs: pinned ones, then the app's own address. A hidden value never takes a row.
