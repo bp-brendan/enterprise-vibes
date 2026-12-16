@@ -8210,6 +8210,31 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           showProvider(null);
         });
 
+      // The watsonx.ai project behind Ask. An undeploy leaves it, so Admins can open and delete it from here.
+      const aiProjectBox = el('div', { class: 'tc-field', hidden: true });
+      const showAiProject = async (said = '') => {
+        const { project: p } = await api('/api/ai/project').catch(() => ({ project: null }));
+        aiProjectBox.hidden = !p;
+        if (!p) return;
+        const delBtn = p.canDelete && ui.confirmButton({
+          text: 'Delete AI project',
+          confirmText: 'Click again to delete',
+          className: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+          onConfirm: async () => {
+            const done = await api('/api/ai/project', { method: 'DELETE' }).then(() => 'The AI project is deleted.', (err) => err.message);
+            await showAiProject(done);
+          }
+        });
+        aiProjectBox.replaceChildren(...[
+          el('span', { class: 'tc-label', text: 'AI project' }),
+          el('span', { class: 'tc-muted-sm', text: [p.name ? `${p.name}.` : '', p.message, p.deleteNote, p.canDelete && 'Deleting it turns Ask off until Workplane is deployed again, which makes a new one.'].filter(Boolean).join(' ') }),
+          p.joinSteps && el('span', { class: 'tc-muted-sm', text: p.joinSteps }),
+          el('span', { class: 'tc-muted-sm', role: 'status', text: said }),
+          el('div', { class: 'tc-btn-group' }, [p.url && el('a', { class: 'tc-btn-subtle tc-btn-sm', href: p.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open in watsonx' }), delBtn].filter(Boolean))
+        ].filter(Boolean));
+      };
+      showAiProject();
+
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
         capPlanner,
         el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
@@ -8226,7 +8251,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'AI use this month, by person' }),
           usageBox
-        ])
+        ]),
+        aiProjectBox
       ]);
 
       aiEnabledChk.addEventListener('change', () => {

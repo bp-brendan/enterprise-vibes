@@ -101,6 +101,10 @@ export function loadConfig(env = process.env) {
     watsonxMock: parseBool(env.WATSONX_MOCK, false),
     watsonxUrl: (env.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com').trim().replace(/\/+$/, ''),
     watsonxProjectId: (env.WATSONX_PROJECT_ID || '').trim(),
+    // The project this deployment made: found by name (src/watsonxProject.js), because only existing ones have a known ID.
+    watsonxProjectName: (env.WATSONX_PROJECT_NAME || '').trim(),
+    watsonxProjectsApi: (env.WATSONX_PROJECTS_API || '').trim().replace(/\/+$/, ''),
+    watsonxProjectsUi: (env.WATSONX_PROJECTS_UI || '').trim().replace(/\/+$/, ''),
     watsonxModelId: (env.WATSONX_MODEL_ID || 'ibm/granite-4-h-small').trim(),
     watsonxMonthlyTokenLimit: parseIntOr(env.WATSONX_MONTHLY_TOKEN_LIMIT, 300000),
     appIdOauthServerUrl: (env.APPID_OAUTH_SERVER_URL || '').trim().replace(/\/+$/, ''),

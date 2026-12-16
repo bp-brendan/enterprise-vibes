@@ -23,6 +23,7 @@ import { createSiteAuth, isValidNonceHash, sanitizeReturnPath } from './site-aut
 import { DATA_BACKUP_PREFIX, createStorage, isReservedSitePath } from './storage.js';
 import { USERS_CACHE_MS, createUserDirectory, createUserManager } from './users.js';
 import { createWatsonxClient } from './watsonx.js';
+import { createWatsonxProject } from './watsonxProject.js';
 import {
   ALLOWED_EXTENSIONS,
   MAX_UPLOAD_BODY_BYTES,
@@ -316,7 +317,8 @@ export function createApp(overrides = {}, deps = {}) {
     'the studio'
   );
   const storage = deps.storage || createStorage(config, { iamClient, fetchImpl: viaOutage('cos') });
-  const watsonx = deps.watsonx || createWatsonxClient(config, { iamClient, storage, fetchImpl });
+  const watsonxProject = deps.watsonxProject || createWatsonxProject(config, { iamClient, fetchImpl, load: () => storage.getWatsonxProject(), save: (v) => storage.saveWatsonxProject(v) });
+  const watsonx = deps.watsonx || createWatsonxClient(config, { iamClient, storage, fetchImpl, project: watsonxProject });
   const userDirectory = deps.userDirectory || createUserDirectory(config, { storage });
   // Company SSO (SAML) discovery: only the studio handles App ID callbacks, so only it reads App ID's SAML settings.
   const samlStatus = deps.samlStatus || (config.appRole === 'studio' ? createSamlStatus(config, { iamClient, fetchImpl, cacheMs: config.samlStatusCacheMs }) : null);
@@ -473,8 +475,9 @@ export function createApp(overrides = {}, deps = {}) {
       siteCspMode: config.siteCspMode === 'strict' ? 'strict' : 'relaxed',
       watsonx: {
         enabled: config.watsonxEnabled,
-        mockMode: config.watsonxMock || !config.watsonxProjectId,
+        mockMode: config.watsonxMock || !watsonxProject.configured,
         projectId: config.watsonxProjectId || null,
+        projectName: config.watsonxProjectName || null,
         defaultModelId: config.watsonxModelId,
         supportedModels: watsonx.supportedModels,
         monthlyTokenLimit: config.watsonxMonthlyTokenLimit,
@@ -1877,6 +1880,14 @@ export function createApp(overrides = {}, deps = {}) {
       const targetPath = url.searchParams.get('path') || '';
       const manifest = await storage.deleteSingleFile(targetPath, { actor });
       return sendJson(res, 200, { ok: true, manifest });
+    }
+
+    // The watsonx.ai project behind the AI assistant: how it is, and deleting it before an undeploy.
+    if (pathname === '/api/ai-project') {
+      if (!session.isOwnerBrowser) return ownerOnly('The AI project');
+      if (method === 'GET') return sendJson(res, 200, { project: await watsonxProject.status(session.email ? { email: session.email } : null) });
+      if (method === 'DELETE') return sendJson(res, 200, await watsonxProject.remove());
+      return sendJson(res, 405, { error: 'Method not allowed' });
     }
 
     if (pathname === '/api/site/reset' && method === 'POST') {

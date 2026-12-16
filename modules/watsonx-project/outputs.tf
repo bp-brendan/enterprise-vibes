@@ -1,14 +1,9 @@
-output "project_id" {
-  description = "ID of the watsonx.ai project."
-  value       = local.project_id
+output "name" {
+  description = "Name of the watsonx.ai project. The app finds it by this name; its ID isn't kept in Terraform."
+  value       = var.name
 }
 
-output "url" {
-  description = "The project's address in watsonx."
-  value       = "${var.dataplatform_ui}/projects/${local.project_id}?context=wx"
-}
-
-output "deleted_on_destroy" {
-  description = "Whether an undeploy deletes the project too. False when the last deploy was by a service ID, as with IBM Cloud Projects, or by someone who isn't a member: the undeploy then leaves it."
-  value       = local.deletable
+output "undeploy_note" {
+  description = "What an undeploy does with the project."
+  value       = "Your AI project (${var.name}) stays when you undeploy, unless you delete it in the app first. It costs nothing by itself; on a paid Object Storage plan, only the few small files watsonx keeps for it count."
 }

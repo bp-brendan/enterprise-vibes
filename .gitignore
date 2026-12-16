@@ -31,5 +31,6 @@ coverage/
 
 # CI-generated terraform test folders (ci/tftest/flavor_tests.py)
 tftest-ci/
+tftest-upgrade/
 # Local browser-test screenshots (CI uploads its own as an artifact)
 ci/e2e/screenshots/

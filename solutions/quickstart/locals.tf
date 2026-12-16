@@ -137,10 +137,12 @@ locals {
   explicit_wx_runtime_crn = var.existing_watsonx_ai_runtime_crn != null ? trimspace(var.existing_watsonx_ai_runtime_crn) : ""
   module_wx_runtime_crn   = local.explicit_wx_runtime_crn != "" ? local.explicit_wx_runtime_crn : local.auto_wx_runtime_crn
   module_wx_studio_crn    = local.auto_wx_studio_crn
-  watsonx_project_id      = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_project[0].project_id : var.existing_watsonx_ai_project_id) : ""
-  watsonx_runtime_guid    = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_runtime_guid : (local.explicit_wx_runtime_crn != "" ? split(":", local.explicit_wx_runtime_crn)[7] : "")) : ""
-  watsonx_runtime_bound   = var.enable_watsonx_ai && (local.create_watsonx_ai || local.explicit_wx_runtime_crn != "")
-  watsonx_url             = "https://${var.region}.ml.cloud.ibm.com"
+  # Only an existing project's ID is known here. The app finds one this deployment made by its name.
+  watsonx_project_id    = var.enable_watsonx_ai && !local.create_watsonx_ai ? var.existing_watsonx_ai_project_id : ""
+  watsonx_project_name  = "${local.name_prefix}-watsonx"
+  watsonx_runtime_guid  = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_runtime_guid : (local.explicit_wx_runtime_crn != "" ? split(":", local.explicit_wx_runtime_crn)[7] : "")) : ""
+  watsonx_runtime_bound = var.enable_watsonx_ai && (local.create_watsonx_ai || local.explicit_wx_runtime_crn != "")
+  watsonx_url           = "https://${var.region}.ml.cloud.ibm.com"
   # watsonx.ai (dataplatform) API used to add the studio trusted profile as a project collaborator
   dataplatform_api_map = {
     "us-south" = "https://api.dataplatform.cloud.ibm.com"

@@ -291,6 +291,7 @@ jobs:
         run: |
           python3 ci/tftest/flavor_tests.py "$DIR"
           cd "$DIR" && terraform test -test-directory=tftest-ci
+          if [ -d tftest-upgrade ]; then bash ../../ci/tftest/check_upgrade.sh; fi
       # solutions/devsecops-addon uses no providers, so it has no lock file; starter templates ship as tarballs without one.
       - name: Generate multi-platform provider lock file
         if: matrix.dir != 'solutions/devsecops-addon' && !startsWith(matrix.dir, 'starter-templates/')

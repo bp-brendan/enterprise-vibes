@@ -360,20 +360,6 @@ resource "ibm_cos_bucket" "config" {
 # =============================================================================
 # watsonx.ai (Runtime Lite + Studio Free-v1 = 300k tokens/month free)
 # =============================================================================
-# Destroy-order anchor. terraform_data.watsonx_project_member adds the console's trusted profile to the
-# watsonx.ai project as a collaborator, and with non-delegated storage watsonx.ai grants each collaborator
-# access to the project's COS bucket. When the project is deleted, watsonx.ai removes those grants through
-# IAM; if the trusted profile is already gone, IAM answers 400 and the delete fails with
-# "Error cleaning up project storage" (projects_api_delete_storage). Nothing ordered the project before the
-# profile, so on destroy the two were deleted in parallel. The module depends on this anchor, and the anchor
-# on the profile, so the project is deleted first and the profile only after it. The anchor's input is the
-# profile ID, which changes only if the profile is replaced, so the module's data sources are not deferred
-# on ordinary plans.
-resource "terraform_data" "watsonx_destroy_order" {
-  count = local.create_watsonx_ai ? 1 : 0
-  input = ibm_iam_trusted_profile.console.id
-}
-
 module "watsonx_ai" {
   count   = local.create_watsonx_ai ? 1 : 0
   source  = "terraform-ibm-modules/watsonx-ai/ibm"
@@ -390,17 +376,14 @@ module "watsonx_ai" {
   enable_cos_kms_encryption                = false
   create_watsonx_ai_project                = false # module.watsonx_project below
   cos_instance_crn                         = local.cos_crn
-
-  # Delete the project before the trusted profile it has as a collaborator (see the anchor above).
-  depends_on = [terraform_data.watsonx_destroy_order]
 }
 
-# The project apart from that module, which fails an undeploy it isn't allowed to delete the project for.
+# The project itself: made by the deploy when there is none, then looked after by the app (modules/watsonx-project).
 module "watsonx_project" {
   count  = local.create_watsonx_ai ? 1 : 0
   source = "../watsonx-project"
 
-  name             = "${local.name_prefix}-watsonx"
+  name             = local.watsonx_project_name
   dataplatform_api = local.dataplatform_api
   dataplatform_ui  = local.dataplatform_ui
   cos_crn          = local.cos_crn
@@ -409,59 +392,23 @@ module "watsonx_project" {
     guid = module.watsonx_ai[0].watsonx_ai_runtime_guid
     crn  = module.watsonx_ai[0].watsonx_ai_runtime_crn
   }
-  iam_token       = local.deployer_iam_token
-  deployer_iam_id = try(local.jwt_claims["iam_id"], "")
-  account_id      = local.deployer_account_id
-  owner_email     = try(local.seed_admin_emails[0], "")
-
-  # Deleted, when it is, before the trusted profile it has as a collaborator.
-  depends_on = [terraform_data.watsonx_destroy_order]
+  iam_token = local.deployer_iam_token
+  member    = ibm_iam_trusted_profile.console
 }
 
-# The same project as before, under its own address: nothing is created or deleted by the upgrade.
+# Releases before this one had the project in Terraform's state, under IBM's module. Forget it there and leave the project
+# as it is, without asking watsonx: a new deploying identity would be refused. Two steps, because Terraform forgets only
+# what no configuration declares, and IBM's module still declares it.
 moved {
   from = module.watsonx_ai[0].module.configure_project[0].restapi_object.configure_project
-  to   = module.watsonx_project[0].restapi_object.this
+  to   = restapi_object.watsonx_project_released
 }
 
-resource "terraform_data" "watsonx_project_member" {
-  count = local.create_watsonx_ai ? 1 : 0
+removed {
+  from = restapi_object.watsonx_project_released
 
-  triggers_replace = {
-    project_id = local.watsonx_project_id
-    iam_id     = ibm_iam_trusted_profile.console.iam_id
-  }
-
-  provisioner "local-exec" {
-    command = <<-EOT
-      set -u
-      body=$(mktemp)
-      for attempt in 1 2 3 4 5 6; do
-        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
-          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON") || code=000
-        case "$code" in
-          2*|409) echo "watsonx.ai project collaborator ready (HTTP $code)"; rm -f "$body"; exit 0 ;;
-        esac
-        sleep 15
-      done
-      rm -f "$body"
-      echo "WARNING: could not add Workplane trusted profile to watsonx.ai project $PROJECT_ID."
-      exit 0
-    EOT
-    environment = {
-      DATAPLATFORM_API = local.dataplatform_api
-      PROJECT_ID       = local.watsonx_project_id
-      IAM_TOKEN        = nonsensitive(local.deployer_iam_token)
-      MEMBERS_JSON = jsonencode({
-        members = [{
-          id        = ibm_iam_trusted_profile.console.id
-          user_name = ibm_iam_trusted_profile.console.id
-          role      = "editor"
-          state     = "ACTIVE"
-          type      = "profile"
-        }]
-      })
-    }
+  lifecycle {
+    destroy = false
   }
 }
 
@@ -1097,6 +1044,24 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "WATSONX_PROJECT_ID"
     value = local.watsonx_project_id
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECT_NAME"
+    value = local.create_watsonx_ai ? local.watsonx_project_name : ""
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECTS_API"
+    value = local.dataplatform_api
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECTS_UI"
+    value = local.dataplatform_ui
   }
   run_env_variables {
     type  = "literal"

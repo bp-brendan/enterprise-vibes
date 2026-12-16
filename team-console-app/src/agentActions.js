@@ -118,6 +118,7 @@ export const PEOPLE_ONLY = new Set([
   // Admin setup: Customize, sign-in page, repo, rollback, catalog and skill switches.
   'POST /api/url-preview',
   'PUT /api/config',
+  'DELETE /api/ai/project',
   'PUT /api/login-ui',
   'PUT /api/repo',
   'POST /api/repo/sync',

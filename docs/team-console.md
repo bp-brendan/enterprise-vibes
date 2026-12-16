@@ -70,6 +70,10 @@ watsonx.ai Lite is the default and stays the $0 choice. To send Ask to another m
 
 What stays the same: the allowance, the per-person caps, the meter (from the provider's `usage` token counts, or an estimate when it sends none), the estimates and the no-AI fallbacks. The provider bills you directly. The key is never logged, never sent to the browser, MCP or AI context, and only goes to `llm_base_url`. **Customize → AI** shows the active provider, model, key source and when the key was last set, read-only; the watsonx.ai model list there is also the fallback model.
 
+### The AI project behind Ask
+
+Every watsonx.ai call runs in a watsonx.ai project. The deploy makes one (`<prefix>-<id>-watsonx`) and Workplane looks after it. **Customize → AI → Team AI assistant → AI project** shows Admins whether it's there, opens it in watsonx, and deletes it. An undeploy leaves it, so delete it there first if you want nothing left behind; it costs nothing by itself. If it was deleted, Ask says so, and the next deploy makes a new one. [If Workplane can't delete it](undeploy.md#delete-an-ai-project-the-studio-cant-delete), an Admin of the project can.
+
 ### Ask about a file
 
 Paste a log, drop a file onto the Ask box, or use the paperclip: up to 3 text files a question (`.log .txt .tf .tfvars .json .yaml .yml .md .csv`, 200 KB each). A long paste becomes an attachment on its own ("Pasted text.txt"). Each file shows as a chip with its size and a remove button.

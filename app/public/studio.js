@@ -91,6 +91,13 @@
     postureBtn: $('postureBtn'),
     postureModal: $('postureModal'),
     postureGrid: $('postureGrid'),
+    aiProjectBox: $('aiProjectBox'),
+    aiProjectText: $('aiProjectText'),
+    aiProjectSteps: $('aiProjectSteps'),
+    aiProjectMsg: $('aiProjectMsg'),
+    aiProjectLink: $('aiProjectLink'),
+    aiProjectDeleteBtn: $('aiProjectDeleteBtn'),
+    wxProjectNotice: $('wxProjectNotice'),
     agentPanel: $('agentPanel'),
     agentClientPicker: $('agentClientPicker'),
     agentConnectWhere: $('agentConnectWhere'),
@@ -926,6 +933,36 @@
     }
     if (state.wxLimitReached) showTokenLimit(true);
     els.wxForm.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+  }
+
+  /** The watsonx.ai project behind the assistant: what's wrong with it, if anything, and deleting it before an undeploy. */
+  async function refreshAiProject() {
+    const { project: p } = await apiJson('/api/ai-project');
+    els.aiProjectBox.classList.toggle('hidden', !p);
+    const off = Boolean(p && ['missing', 'deleted'].includes(p.state));
+    els.wxProjectNotice.textContent = off ? `ⓘ ${p.message}` : '';
+    els.wxProjectNotice.classList.toggle('hidden', !off);
+    if (!p) return;
+    els.aiProjectText.textContent = [p.name ? `${p.name}.` : '', p.message, p.deleteNote].filter(Boolean).join(' ');
+    els.aiProjectSteps.textContent = p.joinSteps || '';
+    els.aiProjectSteps.classList.toggle('hidden', !p.joinSteps);
+    els.aiProjectLink.classList.toggle('hidden', !p.url);
+    if (p.url) els.aiProjectLink.href = p.url;
+    els.aiProjectDeleteBtn.classList.toggle('hidden', !p.canDelete);
+  }
+
+  async function deleteAiProject() {
+    if (!window.confirm('Delete the AI project?\n\nDo this before you undeploy, if you want nothing left behind. The AI assistant is off until you deploy again, which makes a new project. Your site is not affected.')) return;
+    els.aiProjectDeleteBtn.disabled = true;
+    els.aiProjectMsg.textContent = 'Deleting… this can take a minute.';
+    try {
+      await apiJson('/api/ai-project', { method: 'DELETE' });
+      els.aiProjectMsg.textContent = 'The AI project is deleted.';
+    } catch (err) {
+      els.aiProjectMsg.textContent = err.message;
+    }
+    els.aiProjectDeleteBtn.disabled = false;
+    await refreshAiProject().catch(() => {});
   }
 
   function shareModeLabel(mode) {
@@ -3990,6 +4027,8 @@
 
   // The preview waits for the posture: whether Vibes Data is on decides the iframe's sandbox flags.
   const posturePromise = refreshPosture();
+  els.aiProjectDeleteBtn.addEventListener('click', deleteAiProject);
+  refreshAiProject().catch(() => {}); // only a note: the studio works without it
   const previewPromise = posturePromise
     .catch(() => {})
     .then(() => refreshPreviewUrl())

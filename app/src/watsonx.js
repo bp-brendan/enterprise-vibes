@@ -151,7 +151,8 @@ export function estimateTokens(text) {
   return Math.ceil(String(text || '').length / 3);
 }
 
-export function createWatsonxClient(config, { iamClient, storage, fetchImpl = globalThis.fetch } = {}) {
+export function createWatsonxClient(config, { iamClient, storage, fetchImpl = globalThis.fetch, project = null } = {}) {
+  const connected = () => Boolean(config.watsonxProjectId || project?.configured);
   const budgetLock = createMutex();
   const designGate = createDesignGate(config);
   let reservedTokens = 0; // tokens reserved by in-flight requests in this process
@@ -205,6 +206,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
   }
 
   async function callModel(selectedModel, messages, maxTokens) {
+    let projectId = project ? await project.id() : config.watsonxProjectId;
     const token = await iamClient.getAccessToken();
     const endpoint = `${config.watsonxUrl}/ml/v1/text/chat?version=2025-02-11`;
     const post = async (modelId) => {
@@ -218,7 +220,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
           },
           body: JSON.stringify({
             model_id: modelId,
-            project_id: config.watsonxProjectId,
+            project_id: projectId,
             messages,
             parameters: {
               max_tokens: maxTokens,
@@ -246,13 +248,19 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       }
     }
 
-    if (!res.ok) {
-      let detail = '';
-      try {
-        detail = (await res.text()).slice(0, 4000);
-      } catch {
-        // ignore
+    const readDetail = () => res.text().then((t) => t.slice(0, 4000), () => '');
+    let detail = res.ok ? '' : await readDetail();
+    if (!res.ok && project && !isQuotaAnswer(res.status, detail)) {
+      // The project may have been deleted or made again since: this throws what to do, or gives the new one.
+      const moved = await project.afterRefusal(res.status);
+      if (moved) {
+        projectId = moved;
+        res = await post(modelUsed);
+        detail = res.ok ? '' : await readDetail();
       }
+    }
+
+    if (!res.ok) {
       logError(`watsonx.ai inference error (${res.status})`, new Error(detail.slice(0, 300)));
       if (isQuotaAnswer(res.status, detail)) {
         throw httpError(
@@ -380,7 +388,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     let firstReply;
     try {
       // Local demo / mock path when running without IBM Cloud watsonx.ai credentials
-      if (config.watsonxMock || !config.watsonxProjectId) {
+      if (config.watsonxMock || !connected()) {
         const mockBanner = `<!-- watsonx.ai mock edit: ${trimmedPrompt.replace(/-->/g, '')} -->`;
         let updated = content;
         if (targetPath.endsWith('.html') || targetPath.endsWith('.htm')) {

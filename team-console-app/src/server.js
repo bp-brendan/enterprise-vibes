@@ -35,6 +35,7 @@ import { ACTIVE_STAGES as ACTIVE_DEPLOY_STAGES, createDeployPipeline, deployStag
 import { createStatusService } from './services/ibmStatus.js';
 import { createArchitectureService } from './architecture.js';
 import { createWatsonxService } from './services/watsonx.js';
+import { createWatsonxProject } from './watsonxProject.js';
 import { createAiProvider } from './services/aiProvider.js';
 import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
 import { attachmentsView, prepareAttachments } from './attachments.js';
@@ -376,7 +377,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const previewLimiter = createRateLimiter({ perMinute: 10, perHour: 120 });
   // External AI for Ask (ai_provider): the key is read here only and never leaves src/services/aiProvider.js.
   const aiProvider = overrides.aiProvider || createAiProvider(config, { iamClient, store, fetchImpl: ibmClient.wrap(overrides.aiFetch || globalThis.fetch) });
-  const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store, aiProvider, fetchImpl: ibmClient.wrap(overrides.aiFetch || globalThis.fetch) });
+  const watsonxProject =
+    overrides.watsonxProject ||
+    createWatsonxProject(config, { iamClient, appName: 'Workplane', fetchImpl: ibmClient.wrap(overrides.aiFetch || globalThis.fetch), load: () => store.getWatsonxProject(), save: (v) => store.saveWatsonxProject(v) });
+  const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store, aiProvider, project: watsonxProject, fetchImpl: ibmClient.wrap(overrides.aiFetch || globalThis.fetch) });
   /** Allowance estimates priced from the current workspace context, cached for 5 minutes. */
   let aiEstimatesCache = null;
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
@@ -3302,6 +3306,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             // Read-only: the provider is a deploy input (ai_provider), changed in the Projects configuration.
             provider: await aiProvider.info()
           });
+        }
+
+        // The watsonx.ai project behind Ask: how it is, and deleting it before an undeploy. An Admin who looks is added to it.
+        if (pathname === '/api/ai/project' && method === 'GET') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, { project: await watsonxProject.status(session.email ? { email: session.email, iamId: iamService.iamIdFor?.(session.email) || '' } : null) });
+        }
+        if (pathname === '/api/ai/project' && method === 'DELETE') {
+          await requireFreshAdmin(session);
+          const result = await watsonxProject.remove();
+          await recordEdit(session, 'deleted the AI project behind Ask', { action: 'ai-project' });
+          return sendJson(res, 200, result);
         }
 
         // What a question or skill run costs, from the prompt Ask really sends; Admins plan the allowance with it.

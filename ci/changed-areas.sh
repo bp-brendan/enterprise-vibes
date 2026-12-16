@@ -26,8 +26,8 @@ if any '^(\.github/workflows/|ci/changed-areas\.sh|ci/node-coverage\.sh|\.pre-co
 fi
 
 flag() { if any "$2"; then echo "$1=true" >> "$out"; echo "  $1: yes"; else echo "$1=false" >> "$out"; echo "  $1: no"; fi; }
-flag clubhouse '^(app/|ci/check-da-kit\.mjs)'
-flag workplane '^(team-console-app/|ci/check-da-kit\.mjs|ibm_catalog\.json|solutions/team-console/|modules/team-console-core/)'
+flag clubhouse '^(app/|ci/check-da-kit\.mjs|modules/watsonx-project/|team-console-app/src/watsonxProject\.js)'
+flag workplane '^(team-console-app/|ci/check-da-kit\.mjs|ibm_catalog\.json|solutions/team-console/|modules/team-console-core/|modules/watsonx-project/|app/src/watsonxProject\.js)'
 flag broker '^teamspace-broker/'
 flag terraform '^(solutions/|modules/|starter-templates/|ci/tftest/|ibm_catalog\.json|\.tflint)'
 flag catalog '^(ibm_catalog\.json|solutions/|modules/|ci/validate_catalog\.py|reference-architectures/|assets/)'

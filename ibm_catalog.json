@@ -924,8 +924,12 @@
               "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
+              "key": "watsonx_ai_project_name",
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+            },
+            {
               "key": "watsonx_ai_project_id",
-              "description": "watsonx.ai project ID for Granite inference."
+              "description": "ID of the existing watsonx.ai project you gave. Empty for the project this deployment makes."
             },
             {
               "key": "project_console_url",
@@ -1839,8 +1843,12 @@
               "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
+              "key": "watsonx_ai_project_name",
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+            },
+            {
               "key": "watsonx_ai_project_id",
-              "description": "watsonx.ai project ID for Granite inference."
+              "description": "ID of the existing watsonx.ai project you gave. Empty for the project this deployment makes."
             },
             {
               "key": "project_console_url",
@@ -2754,8 +2762,12 @@
               "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
+              "key": "watsonx_ai_project_name",
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+            },
+            {
               "key": "watsonx_ai_project_id",
-              "description": "watsonx.ai project ID for Granite inference."
+              "description": "ID of the existing watsonx.ai project you gave. Empty for the project this deployment makes."
             },
             {
               "key": "project_console_url",

@@ -937,6 +937,13 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return `${y}-${m}`;
   }
 
+  // The watsonx.ai project this deployment made (src/watsonxProject.js): its ID, never anything secret.
+  const getWatsonxProject = () => readJson('_meta/watsonx-project.json', null);
+  const saveWatsonxProject = (value) => {
+    assertWritable();
+    return writeJson('_meta/watsonx-project.json', value);
+  };
+
   async function getTokenUsage(monthKey = currentMonthKey()) {
     const data = await readJson(`_meta/usage-${monthKey}.json`, null);
     return data || {
@@ -1199,6 +1206,8 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     consumeBootstrap,
     markBootstrapConsumed,
     getTokenUsage,
+    getWatsonxProject,
+    saveWatsonxProject,
     addTokenUsage,
     getAgentTokens,
     updateAgentTokens,

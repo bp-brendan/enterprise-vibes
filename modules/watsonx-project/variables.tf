@@ -29,18 +29,7 @@ variable "iam_token" {
   description = "The deploying identity's IAM token, \"Bearer ...\"."
 }
 
-variable "deployer_iam_id" {
-  type        = string
-  description = "The deploying identity's IAM ID: IBMid-... for a person, iam-ServiceId-... for a service ID."
-}
-
-variable "account_id" {
-  type        = string
-  description = "The IBM Cloud account."
-}
-
-variable "owner_email" {
-  type        = string
-  default     = ""
-  description = "Who should be the project's Admin besides its creator. Empty: nobody."
+variable "member" {
+  type        = object({ id = string, name = string })
+  description = "The app's trusted profile, which becomes the project's Admin: its profile ID (\"Profile-...\") and name."
 }

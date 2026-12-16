@@ -14,12 +14,58 @@ import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+# Where the watsonx.ai project was in Terraform's state before the app looked after it (modules/watsonx-project).
+PROJECT_PARENTS = {
+    "solutions/quickstart": ["watsonx_ai", "configure_project"],
+    "solutions/team-console": ["team_console_core", "watsonx_ai", "configure_project"],
+}
 SKIP = {"ibmcloud_api_key"}  # supplied by Projects at deploy time; mocks stand in here
 
 
 def hcl(value):
     # JSON is valid HCL for strings, numbers, bools, lists and objects (HCL accepts ':' in object constructors).
     return json.dumps(value)
+
+
+def write_upgrade_test(sol, mocks, providers_block):
+    """A state as an earlier release left it, then this release's plan on it. Only the plan's text says what happens to
+    the project, so ci/tftest/check_upgrade.sh reads it."""
+    parents = PROJECT_PARENTS[sol]
+    out_dir = os.path.join(ROOT, sol, "tftest-upgrade")  # apart: its module needs an init of its own
+    for depth in range(len(parents) + 1):
+        folder = os.path.join(out_dir, "earlier", *parents[:depth])
+        os.makedirs(folder, exist_ok=True)
+        body = 'terraform {\n  required_providers {\n    restapi = {\n      source = "Mastercard/restapi"\n    }\n  }\n}\n\n'
+        if depth < len(parents):
+            count = "" if parents[depth] == "team_console_core" else "\n  count  = 1"
+            body += f'module "{parents[depth]}" {{\n  source = "./{parents[depth]}"{count}\n}}\n'
+        else:
+            body += 'resource "restapi_object" "configure_project" {\n  path = "/v2/projects"\n  data = "{}"\n}\n'
+        with open(os.path.join(folder, "main.tf"), "w") as f:
+            f.write(body)
+    with open(os.path.join(out_dir, "upgrade.tftest.hcl"), "w") as f:
+        f.write(
+            open(mocks).read()
+            + f"""
+run "earlier_release" {{
+  command   = apply
+  state_key = "upgrade"
+
+  providers = {{
+    restapi = restapi
+  }}
+
+  module {{
+    source = "./tftest-upgrade/earlier"
+  }}
+}}
+
+run "upgrade_leaves_the_watsonx_project" {{
+  command   = plan
+  state_key = "upgrade"
+{providers_block}}}
+"""
+        )
 
 
 def main(solution):
@@ -58,6 +104,8 @@ def main(solution):
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "flavors.tftest.hcl"), "w") as f:
         f.write(open(mocks).read() + "\n" + "\n".join(runs))
+    if sol in PROJECT_PARENTS:
+        write_upgrade_test(sol, mocks, providers_block)
     # Hand-written tests beside mocks.hcl (ci/tftest/<solution>/*.tftest.hcl) run with the same mocks.
     for name in sorted(os.listdir(os.path.dirname(mocks))):
         if name.endswith(".tftest.hcl"):
