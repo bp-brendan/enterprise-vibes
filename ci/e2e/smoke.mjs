@@ -817,10 +817,28 @@ async function agentAndActivitySettings(browser, srv) {
         await page.locator('#tc-settings-acc-activity button').first().click();
         await page.locator('.tc-activity-types').waitFor({ state: 'visible', timeout: 5000 });
         await page.locator('#tc-settings-acc-activity').evaluate((n) => n.scrollIntoView({ block: 'start' }));
-        for (const id of ['notes', 'agents']) {
-          await page.locator(`#tc-activity-type-${id}`).uncheck();
-          await page.waitForTimeout(400);
+        // Slow saves and no pause between ticks: every choice is kept, the ticks never jump back, and one save runs at a time.
+        let saving = 0;
+        let overlapped = false;
+        await page.route('**/api/config', async (route) => {
+          if (route.request().method() !== 'PUT') return route.continue();
+          saving += 1;
+          if (saving > 1) overlapped = true;
+          await new Promise((done) => setTimeout(done, 600));
+          const response = await route.fetch();
+          saving -= 1;
+          return route.fulfill({ response });
+        });
+        const ticks = () => page.evaluate(() => [...document.querySelectorAll('.tc-activity-type input')].filter((n) => !n.checked).map((n) => n.id.replace('tc-activity-type-', '')).join());
+        await page.evaluate(() => { for (const id of ['notes', 'people', 'agents', 'people']) document.getElementById(`tc-activity-type-${id}`).click(); });
+        for (let i = 0; i < 16; i += 1) {
+          const now = await ticks();
+          if (now !== 'notes,agents') { fail(`${at}: ticks jumped to "${now}" while saving`); break; }
+          await page.waitForTimeout(100);
         }
+        await page.waitForFunction(() => document.getElementById('tc-save-state')?.dataset.state === 'saved', null, { timeout: 5000 }).catch(() => fail(`${at}: hidden types still saving`));
+        if (overlapped) fail(`${at}: two saves of the hidden types ran at once`);
+        await page.unroute('**/api/config');
         await look('activity-types');
         await inside('activity-types');
         const saved = await (await fetch(`${srv.base}/api/config`)).json();
@@ -851,6 +869,38 @@ async function agentAndActivitySettings(browser, srv) {
   await put({ activityHiddenTypes: [], agents: { writeEnabled: false } });
 }
 
+/** The Platform Team's lock on agent actions stays inside its column at every width. */
+async function lockedAgentActions(browser) {
+  const action = 'agents.actions.propose_skill';
+  const FLEET_POLICY = JSON.stringify({ defaults: { 'agents.writeEnabled': true, [action]: 'approval', 'agents.actions.post_broadcast': 'off' }, locked: [action, 'agents.actions.post_broadcast'] });
+  const srv = await startServer({ name: 'workplane-locked', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191) + 2, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true', FLEET_POLICY } });
+  try {
+    for (const theme of TS_THEMES) for (const vp of VIEWPORTS) {
+      await setWorkplaneTheme(srv.base, theme.theme);
+      const at = `workplane ${vp.name} ${theme.name} locked-agent-actions`;
+      const { context, page } = await openPage(browser, vp, srv.base, { colorScheme: theme.colorScheme });
+      try {
+        await page.goto(srv.base, { waitUntil: 'networkidle' });
+        await page.locator('#tc-role-chip').click();
+        await page.locator('#tc-view-menu button:has-text("Customize")').first().click();
+        await page.locator('#tc-drawer [role="tab"]:has-text("AI")').first().click();
+        await page.locator('#tc-drawer button[aria-expanded]:has-text("Agent actions")').first().click();
+        await page.locator('.tc-agent-mode-lock').first().waitFor({ state: 'visible', timeout: 5000 });
+        await page.locator('.tc-agent-modes').evaluate((n) => n.scrollIntoView({ block: 'start' }));
+        await page.waitForTimeout(250);
+        await shot(page, 'workplane', vp, `${theme.name}-locked-agent-actions`);
+        await axe(page, at, '#tc-drawer', theme);
+        const over = await page.locator('.tc-agent-mode-lock > *').evaluateAll((list) => list.map((n) => Math.round(Math.max(n.getBoundingClientRect().right - n.closest('.tc-agent-mode-text').getBoundingClientRect().right, n.scrollWidth - n.clientWidth))));
+        if (over.length !== 2 || over.some((x) => x > 0)) fail(`${at}: the lock badge leaves its column (${over.join(', ')}px)`);
+        summary.push(at);
+      } catch (e) {
+        fail(`${at}: ${e.message.split('\n')[0]}`);
+      }
+      await context.close();
+    }
+  } finally { srv.stop(); }
+}
+
 async function workplane(browser) {
   const srv = await startServer({ name: 'workplane', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
@@ -858,7 +908,7 @@ async function workplane(browser) {
       await templateStartForm(browser, srv);
       return await deployUnderViewer(browser, srv);
     }
-    if (process.env.ONLY === 'agent-settings') return await agentAndActivitySettings(browser, srv);
+    if (process.env.ONLY === 'agent-settings') { await agentAndActivitySettings(browser, srv); return await lockedAgentActions(browser); }
     for (const theme of TS_THEMES) {
       await setWorkplaneTheme(srv.base, theme.theme);
       for (const vp of VIEWPORTS) {
@@ -1030,6 +1080,7 @@ async function workplane(browser) {
       }
     }
     await agentAndActivitySettings(browser, srv);
+    await lockedAgentActions(browser);
     if (VIEWPORTS.some((v) => v.name === '1440')) {
       await templateStartForm(browser, srv);
       await diagramThemes(browser, srv);

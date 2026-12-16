@@ -2,7 +2,7 @@ import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
-import { canViewActivity, hiddenActivityTypes, memberActivity, memberEntries } from './activityView.js';
+import { activityReader, canViewActivity, hiddenActivityTypes, memberActivity, memberEntries, readerEntries } from './activityView.js';
 import { activeBroadcast, broadcastsEnabled, buildBroadcast, isExpired, SEVERITY_LABELS, viewForAgents, viewForMember } from './broadcast.js';
 import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
@@ -1244,10 +1244,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /**
    * Everything the AI context needs, gathered once; `prefs` (a signed-in person's app prefs) adds their pins, and
-   * `admin` lets Admins see every Activity entry. `member` ({ email }) limits Activity to what that person sees in the
-   * panel; with neither, it's the team-wide changes.
+   * `admin` lets Admins see every Activity entry; otherwise `reader` (activityReader) decides, and without one it's the
+   * team-wide changes.
    */
-  async function gatherAgentContext({ prefs = null, admin = false, member = null } = {}) {
+  async function gatherAgentContext({ prefs = null, admin = false, reader = null } = {}) {
     const consoleConfig = await store.getConfig();
     const [notes, skills, projectsResult, catalog, repo, teamResult, rawAudit] = await Promise.all([
       notesWithSamples(consoleConfig),
@@ -1287,7 +1287,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       broadcastsEnabled: consoleConfig.broadcastsEnabled !== false,
       aiModelId: consoleConfig.aiModelId || config.watsonxModelId || ''
     };
-    const seenAudit = member && rawAudit ? memberEntries(rawAudit, consoleConfig, member.email) : rawAudit;
+    const seenAudit = reader && rawAudit ? readerEntries(rawAudit, consoleConfig, reader) : rawAudit;
     const recentActivity = rawAudit === null ? null : activityForAgents(admin ? rawAudit : eventsSince(seenAudit, '', { admin: false, limit: 60 }), { limit: 20 });
     return {
       consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast, workspace, recentActivity,
@@ -1335,7 +1335,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   const docsBuilder = {
-    async renderDoc(rawName, requestBase = '', { prefs = null, scope = null, admin = null, viewerEmail = '', member = admin === false ? { email: viewerEmail } : null } = {}) {
+    async renderDoc(rawName, requestBase = '', { prefs = null, scope = null, admin = null, reader = null } = {}) {
       // Links point at this Workplane: the caller's request origin (auth.getBaseUrl), else PUBLIC_BASE_URL; localhost only
       // for a local demo, never in a deployed Workplane.
       const baseUrl = requestBase || config.publicBaseUrl || (config.demoMode ? `http://localhost:${config.port}` : '');
@@ -1345,8 +1345,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
       if (name !== 'AGENTS.md' && name !== 'WORKSPACE.md') return null;
       // Over MCP, the docs follow the Admin's MCP scope.
-      // `member`: someone who isn't an Admin, in the browser or through their agent, reads the Activity they see in the panel.
-      const full = await gatherAgentContext({ prefs, member });
+      // `reader`: the docs show the Activity their reader may see (activityReader).
+      const full = await gatherAgentContext({ prefs, reader });
       const scoped = scope ? scopeContext(full, scope) : full;
       // Over MCP a member's key reads the member view: no excluded apps or Admin-only shortcuts (admin === false).
       const ctx = admin === false
@@ -1570,10 +1570,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (!session || session.isBrowser || !String(session.scope || '').startsWith('mcp')) return null;
     return { scope: mcpScopeOf(await store.getConfig()), admin: (await mcpViewerRole(session)) === 'admin' };
   }
-  /** Who the workspace docs are for when it isn't an Admin ({ email }), so their Activity matches the panel. */
-  async function docsMember(session) {
-    return !session || (await mcpViewerRole(session)) === 'admin' ? null : { email: session.ownerEmail || session.email || '' };
-  }
+  /** Who the workspace docs are for, so their Activity matches what that reader may see. */
+  const docsReader = async (session) => activityReader(session, (await mcpViewerRole(session)) === 'admin');
   /** Skill files for the Agent Kit and skills bundle: no Admin-only skills for member keys, none with skills out of scope. */
   async function skillFilesFor(view) {
     const files = await store.getAllSkillFiles();
@@ -1810,7 +1808,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (view && !view.scope.projects && docRouteMatch[1] === 'WORKSPACE.md') {
           return sendJson(res, 403, { error: 'An Admin turned off projects and outputs for MCP in this Workplane.' });
         }
-        const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session), ...(view || {}), member: await docsMember(session) });
+        const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session), ...(view || {}), reader: await docsReader(session) });
         return sendText(res, 200, md || '', 'text/markdown; charset=utf-8');
       }
 
@@ -1823,12 +1821,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const base = auth.getBaseUrl(req);
         const prefs = await personalPrefs(session);
         const view = await agentRouteView(session);
-        const member = await docsMember(session);
+        const reader = await docsReader(session);
         const [agentsMd, designMd, workspaceMd, skillFiles] = await Promise.all([
-          docsBuilder.renderDoc('AGENTS.md', base, { prefs, ...(view || {}), member }),
+          docsBuilder.renderDoc('AGENTS.md', base, { prefs, ...(view || {}), reader }),
           docsBuilder.renderDoc('DESIGN.md', base),
           // WORKSPACE.md is all projects: a placeholder when projects are out of MCP scope.
-          view && !view.scope.projects ? 'An Admin turned off projects and outputs for MCP in this Workplane.\n' : docsBuilder.renderDoc('WORKSPACE.md', base, { prefs, ...(view || {}), member }),
+          view && !view.scope.projects ? 'An Admin turned off projects and outputs for MCP in this Workplane.\n' : docsBuilder.renderDoc('WORKSPACE.md', base, { prefs, ...(view || {}), reader }),
           skillFilesFor(view)
         ]);
         const mcpJson = JSON.stringify(
@@ -3184,7 +3182,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (askOff && !wantsSkill) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Workplane admin.' });
           }
-          const ctx = await gatherAgentContext({ prefs: await personalPrefs(session), admin: isAdmin, member: isAdmin ? null : { email: session.email } });
+          const ctx = await gatherAgentContext({ prefs: await personalPrefs(session), admin: isAdmin, reader: isAdmin ? null : { role: 'person', email: session.email } });
           // "/skill-name" runs one of the team's enabled skills; turned-off, unknown or Admin-only (for members) skills are refused.
           let skill = null;
           if (wantsSkill) {

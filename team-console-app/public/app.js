@@ -18,6 +18,7 @@ import { pulseOnlyNotices } from './projectNotices.js';
 import { deployTiming, estimateText, mergeProjects, pulseWork, settleProject, validatedText, workState } from './deployProgress.js';
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
 import { ACTIVITY_TYPE_IDS, ACTIVITY_TYPES } from './activityTypes.js';
+import { createChoiceQueue } from './choiceQueue.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
@@ -4045,7 +4046,7 @@ async function logoToPng(key, customUrl, size = 256) {
   }
 }
 
-function saveConfigPatch(patch, { redraw = null, control = null, key = 'config', saved = 'Saved', extra = null } = {}) {
+function saveConfigPatch(patch, { redraw = null, control = null, key = 'config', saved = 'Saved', extra = null, failToast = '' } = {}) {
   const draw = () => {
     renderAll();
     if (redraw) redraw();
@@ -4070,7 +4071,8 @@ function saveConfigPatch(patch, { redraw = null, control = null, key = 'config',
       state.config = { ...state.config, ...cfg };
       draw();
     },
-    saved
+    saved,
+    failToast
   });
 }
 
@@ -7184,6 +7186,31 @@ function renderNotesModeSection(redraw) {
   ]);
 }
 
+/** The types hidden from members, counting choices made here that are still waiting to be saved. */
+function hiddenActivityTypes(choices = activityTypeChoices) {
+  const stored = state.config?.activityHiddenTypes || [];
+  return ACTIVITY_TYPE_IDS.filter((id) => (choices.get(id) === undefined ? stored.includes(id) : !choices.get(id)));
+}
+/** Bring the ticks up to date in place: rebuilding the panel between quick clicks would lose one. */
+function syncActivityTypes() {
+  const hidden = hiddenActivityTypes();
+  for (const id of ACTIVITY_TYPE_IDS) {
+    const input = $(`tc-activity-type-${id}`);
+    if (input) input.checked = !hidden.includes(id);
+  }
+}
+const activityTypeChoices = createChoiceQueue((choices) => {
+  const one = choices.size === 1 ? [...choices][0] : null;
+  const label = one && ACTIVITY_TYPES.find((t) => t.id === one[0]).label;
+  // No Retry: it would send this list again over choices made since. The ticks go back, so people tick again.
+  return saveConfigPatch({ activityHiddenTypes: hiddenActivityTypes(choices) }, {
+    key: 'activity-types',
+    redraw: syncActivityTypes,
+    saved: one ? `${one[1] ? 'Members see' : 'Hidden from members:'} ${label}` : 'Saved what members see',
+    failToast: 'Couldn’t save what members see, so it’s back as it was. Try again in a minute.'
+  });
+});
+
 /** Customize → Content & layout → Activity: who can open Activity (fleet_policy can lock it; read-only repo locks it). */
 function renderActivitySettingsSection(redraw) {
   const everyone = state.config?.activityAdminsOnly !== true;
@@ -7197,19 +7224,12 @@ function renderActivitySettingsSection(redraw) {
   });
   if (!everyone) return el('div', { class: 'tc-activity-settings' }, [visibility]);
   // What members see: every type by default. Unticking only hides; Admin-only entries never show, whatever is ticked.
-  const hidden = new Set(state.config?.activityHiddenTypes || []);
+  const hidden = hiddenActivityTypes();
   const off = policyLocked('activityHiddenTypes') || repoReadOnly();
   const typeRow = (t) => {
     const helpId = `tc-activity-type-${t.id}-help`;
-    const input = el('input', { type: 'checkbox', id: `tc-activity-type-${t.id}`, checked: !hidden.has(t.id), disabled: off, 'aria-describedby': helpId });
-    input.addEventListener('change', () => {
-      const next = ACTIVITY_TYPE_IDS.filter((id) => (id === t.id ? !input.checked : hidden.has(id)));
-      saveConfigPatch({ activityHiddenTypes: next }, {
-        key: 'activity-types',
-        redraw: () => { redraw(); $(input.id)?.focus({ preventScroll: true }); },
-        saved: input.checked ? `Members see ${t.label}` : `Hidden from members: ${t.label}`
-      });
-    });
+    const input = el('input', { type: 'checkbox', id: `tc-activity-type-${t.id}`, checked: !hidden.includes(t.id), disabled: off, 'aria-describedby': helpId });
+    input.addEventListener('change', () => { activityTypeChoices.set(t.id, input.checked); });
     return el('label', { class: 'tc-activity-type' }, [input, el('span', {}, [el('span', { text: t.label }), el('span', { class: 'tc-muted-sm', id: helpId, text: t.help })])]);
   };
   return el('div', { class: 'tc-activity-settings' }, [
@@ -7217,7 +7237,7 @@ function renderActivitySettingsSection(redraw) {
     el('fieldset', { class: 'tc-activity-types' }, [
       el('legend', {}, ['What members see ', policyLockBadge('activityHiddenTypes')]),
       ...ACTIVITY_TYPES.map(typeRow),
-      el('p', { class: 'tc-muted-sm', text: 'Also applies to Catch me up, Ask and members’ own agents. A change that fits two types needs both, such as a project an agent started. People always see their own actions.' })
+      el('p', { class: 'tc-muted-sm', text: 'Also applies to Catch me up, Ask and members’ own agents. A change that fits two types needs both, such as a project an agent started. Once you hide a type, changes Workplane can’t place are hidden too. People always see their own actions.' })
     ])
   ]);
 }

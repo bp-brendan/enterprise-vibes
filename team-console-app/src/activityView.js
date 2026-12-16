@@ -1,4 +1,5 @@
-import { activityTypes, cleanActivityTypes } from '../public/activityTypes.js';
+import { cleanActivityTypes, typeShown } from '../public/activityTypes.js';
+import { eventsSince } from './skillFallback.js';
 
 /*
  * Activity for members (Admins keep the full view). Members see the team's work: projects, deploys, notes, skills,
@@ -28,7 +29,7 @@ export function hiddenActivityTypes(cfg) {
 export function memberEntry(entry, viewerEmail, hidden = []) {
   if (!entry || MEMBER_HIDDEN_ACTIONS.has(entry.action)) return null;
   const own = same(entry.actorEmail, viewerEmail);
-  if (!own && hidden.length && activityTypes(entry).some((t) => hidden.includes(t))) return null;
+  if (!own && !typeShown(entry, hidden)) return null;
   const out = { ...entry };
   // Undo and rollback stay with Admins: no snapshot to roll back to.
   delete out.snapshotId;
@@ -57,4 +58,24 @@ export function memberActivity({ entries = [], mcpCalls = [] } = {}, viewerEmail
 /** The audit entries a member may read anywhere, under this Workplane's settings: none while Activity is Admins only. */
 export function memberEntries(entries, cfg, viewerEmail = '') {
   return canViewActivity(cfg, false) ? memberActivity({ entries: entries || [] }, viewerEmail, hiddenActivityTypes(cfg)).entries : [];
+}
+
+/**
+ * Who an agent or document request reads Activity for:
+ * - 'admin': an Admin, or an Admin-owned key. The team-wide changes.
+ * - 'person' ({ email }): a member, or their key or agent sign-in. What they see in the panel.
+ * - 'team': a key nobody owns (the deploy-time Orchestrate key, MCP_API_TOKEN). The team-wide changes, minus hidden
+ *   types. Its session may carry an email (MCP_API_TOKEN carries the first Admin's): that isn't an owner.
+ */
+export function activityReader(session, isAdmin) {
+  if (isAdmin) return { role: 'admin', email: '' };
+  const email = String(session?.ownerEmail || (session?.isBrowser ? session.email : '') || '');
+  return email ? { role: 'person', email } : { role: 'team', email: '' };
+}
+
+/** The audit entries a reader may get. Admin and team readers always get team-wide changes only. */
+export function readerEntries(entries, cfg, reader) {
+  if (reader.role === 'person') return memberEntries(entries, cfg, reader.email);
+  const team = eventsSince(entries, '', { admin: false, limit: 200 });
+  return reader.role === 'team' ? team.filter((e) => typeShown(e, hiddenActivityTypes(cfg))) : team;
 }

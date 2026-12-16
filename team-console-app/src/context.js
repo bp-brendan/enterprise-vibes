@@ -8,6 +8,7 @@ import { applyDirectAppLinks } from './appLinks.js';
  * includes secrets, tokens or member emails.
  */
 import { activityHeadline, activitySource } from '../public/activityText.js';
+import { activityTypes } from '../public/activityTypes.js';
 import { isStarterOrEmptyNotes } from '../public/starterNotes.js';
 import { stateLabel } from './services/ibmProjects.js';
 
@@ -326,12 +327,18 @@ const ACTIVITY_AREAS = [
   { area: 'skills', re: /\bskills?\b/i }
 ];
 
-/** Which MCP scope area an Activity entry belongs to ('' for team-wide changes such as broadcasts or Customize). */
-export function activityArea(entry) {
-  for (const a of ACTIVITY_AREAS) {
-    if (a.actions?.includes(entry?.action) || a.re.test(String(entry?.detail || ''))) return a.area;
-  }
-  return '';
+/**
+ * The MCP scope areas an Activity entry belongs to (none for team-wide changes such as broadcasts or Customize): by its
+ * words, and by its Activity type, so "Changed the owner of web" is a project change without saying "project".
+ */
+export function activityAreas(entry) {
+  const named = ACTIVITY_AREAS.find((a) => a.actions?.includes(entry?.action) || a.re.test(String(entry?.detail || '')));
+  const types = activityTypes(entry);
+  return [...new Set([
+    ...(named ? [named.area] : []),
+    ...(types.includes('projects') ? ['projects'] : []),
+    ...(types.includes('notes') && !String(entry?.action).startsWith('broadcast-') ? ['notes'] : [])
+  ])];
 }
 
 /** Activity entries as agents see them: no emails, newest first, only what the scope allows. */
@@ -339,7 +346,7 @@ export function activityForAgents(entries = [], { scope = null, limit = 20, sinc
   const from = Date.parse(since || '') || 0;
   return (Array.isArray(entries) ? entries : [])
     .filter((e) => Date.parse(e?.at || '') > from)
-    .filter((e) => !scope || !activityArea(e) || scope[activityArea(e)] !== false)
+    .filter((e) => !scope || activityAreas(e).every((a) => scope[a] !== false))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)))
     .slice(0, limit)
     .map((e) => ({

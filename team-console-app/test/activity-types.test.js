@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { ACTIVITY_TYPE_IDS, activityTypes, cleanActivityTypes, SETTING_TYPES } from '../public/activityTypes.js';
+import { ACTIVITY_TYPE_IDS, activityTypes, cleanActivityTypes, SETTING_TYPES, typeShown } from '../public/activityTypes.js';
 import { MEMBER_HIDDEN_ACTIONS, memberActivity, memberEntries } from '../src/activityView.js';
+import { activityForAgents } from '../src/context.js';
 import { configPatchFromConsoleJson, consoleJsonFromConfig } from '../src/repo/export.js';
 import { CONSOLE_SCHEMA, validate } from '../src/repo/schemas.js';
 import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
@@ -34,7 +35,7 @@ test('activity types: the wording Workplane writes maps to one type, and names p
     [['notes'], 'edit', 'Update team notes'],
     [['notes'], 'broadcast-post', 'Info until Friday: the team catalog moves'],
     [['skills'], 'edit', 'Turn off the catch-me-up skill'],
-    [['skills'], 'export-pr', 'propose the release-notes skill'],
+    [['setup', 'skills'], 'export-pr', 'propose the release-notes skill'],
     [['catalog'], 'edit', 'Add Object Storage to the team catalog'],
     [['catalog'], 'edit', 'Stop the self-destruct timer on cos in the team catalog'],
     [['catalog'], 'edit', 'Update Web app in the team catalog to v1.4.0'],
@@ -48,14 +49,31 @@ test('activity types: the wording Workplane writes maps to one type, and names p
     [['agents', 'skills'], 'agent-request', 'Bot asks to propose the triage skill. Waiting for an Admin.', { agent: { label: 'Bot' } }],
     [['agents', 'notes'], 'agent-request', 'Denied Bot (Bo): clear the broadcast banner', { agent: { label: 'Bot' } }],
     [['agents', 'look'], 'agent-undo', 'Undid Bot: reorder their apps (2 moved)', { agent: { label: 'Bot' } }],
-    [['look'], 'export', 'direct commit: update apps'],
-    [['catalog', 'notes'], 'background-sync', 'synced notes.md and catalog.json'],
-    [['skills'], 'apply', 'Sample: applied workplane/skills from the team repo'],
-    [['catalog'], 'apply', 'webhook: "Workplane: add Object Storage to the team catalog (by Ana)" by Ana'],
-    [['setup'], 'apply', 'webhook: "Quarterly tidy-up" by Ana'],
-    [['setup'], 'rollback', 'restored before "update apps"'],
+    [['look', 'setup'], 'export', 'direct commit: update apps'],
+    [['catalog', 'notes', 'setup'], 'background-sync', 'synced notes.md and catalog.json'],
+    [['setup', 'skills'], 'apply', 'Sample: applied workplane/skills from the team repo'],
+    [['catalog', 'setup'], 'apply', 'webhook: "Workplane: add Object Storage to the team catalog (by Ana)" by Ana'],
+    [['setup', 'unknown'], 'apply', 'webhook: "Quarterly tidy-up" by Ana'],
+    [['look', 'setup'], 'rollback', 'restored before "update apps"'],
+    [['setup', 'skills'], 'rollback', 'restored before "turn off the triage skill" (12/14/2026, 9:30:00 AM)'],
+    [['setup', 'unknown'], 'rollback', 'restored workplane/ to 1a2b3c4'],
+    [['setup', 'unknown'], 'rollback-pr', 'restore workplane/ to 1a2b3c4'],
+    [['notes', 'setup'], 'export-pr', 'roll back to before "update team notes"'],
+    [['setup', 'unknown'], 'export-pr', 'roll back to before "add Object Storage for the platform team to the team cata'],
+    [['setup', 'unknown'], 'export-pr', 'export the current console'],
+    [['catalog', 'setup'], 'apply', 'webhook: "Workplane: remove cos from the team catalog (by Ana (Platform)) (#12)" by Ana (Platform)'],
+    [['look', 'notes', 'setup'], 'apply', 'sync: "Workplane: sync apps and team notes (by Ana)" by Ana'],
+    [['setup', 'skills'], 'apply-failed', 'webhook: skills/triage/SKILL.md /name is required'],
+    [['catalog', 'setup'], 'apply-failed', 'sync: catalog.json /offerings/0/version must match the pattern'],
+    [['setup', 'unknown'], 'apply-failed', 'webhook: console.json /apps/0/name is required'],
+    [['setup', 'unknown'], 'background-sync', 'synced console.json'],
+    [['projects'], 'edit', 'Started web with a 24-hour self-destruct timer'],
+    [['projects'], 'project-create', 'Started project web from Starter (Quickstart), no self-destruct timer'],
+    [['projects'], 'edit', "Add the live architecture link to web's IBM Cloud project description"],
+    [['catalog'], 'edit', 'Add Object Storage to the Team Catalog'],
+    [['look'], 'edit', 'Update brand colours'],
     [['setup'], 'notifications', 'Set the Slack notification channel'],
-    [['setup'], 'something-new', 'A change nobody has mapped yet']
+    [['unknown'], 'something-new', 'A change nobody has mapped yet']
   ];
   for (const [want, action, detail, extra] of cases) assert.deepEqual(activityTypes({ action, detail, ...extra }).sort(), [...want].sort(), `${action}: ${detail}`);
   for (const e of [null, {}, { action: 'edit' }]) assert.ok(activityTypes(e).length >= 1, 'every entry has a type');
@@ -74,7 +92,7 @@ test('activity types: every settings name Workplane writes has a type, and so do
   // recordEdit without an action of its own; ones that start with a variable are covered by the cases above.
   edits.push(...[...serverJs.matchAll(/recordEdit\(session, (?:'([^']+)'|`([^`]+)`)\)/g)].map((m) => fill(m[1] || m[2])).filter((t) => !t.startsWith('x1')));
   assert.ok(edits.length >= 15, `${edits.length} edits found`);
-  for (const what of edits) assert.ok(!activityTypes({ action: 'edit', detail: what }).includes('setup'), `"${what}" needs a type in public/activityTypes.js`);
+  for (const what of edits) assert.ok(!activityTypes({ action: 'edit', detail: what }).some((t) => t === 'setup' || t === 'unknown'), `"${what}" needs a type in public/activityTypes.js`);
 });
 
 test('members: nothing hidden by default; hiding narrows; own actions stay; Admin-only entries never show', () => {
@@ -219,6 +237,7 @@ test('fleet_policy locks activity.hiddenTypes', async () => {
 test('Customize → Activity: the types sit under the switch with their lock; the panel has one quiet line for members', () => {
   const sec = appJs.slice(appJs.indexOf('function renderActivitySettingsSection('), appJs.indexOf('/** Customize → Style: reorder'));
   assert.match(sec, /ACTIVITY_TYPES\.map\(typeRow\)/);
+  assert.match(sec, /activityTypeChoices\.set\(t\.id, input\.checked\)/, 'ticks go through the queue');
   assert.match(sec, /policyLocked\('activityHiddenTypes'\) \|\| repoReadOnly\(\)/);
   assert.match(sec, /policyLockBadge\('activityHiddenTypes'\)/);
   assert.equal(appJs.match(/tc-activity-hidden-note/g).length, 1);
@@ -254,4 +273,63 @@ test('Customize → AI names Style once, at the end', () => {
   assert.equal(code.match(/'Open Style'/g).length, 1);
   assert.doesNotMatch(code, /Edit in Style/);
   assert.match(code, /connectAiRow, styleNote\);/);
+});
+
+test('hiding a type also hides rollbacks, repo entries and failed imports that name it, and anything that can’t be placed', () => {
+  const hiddenBy = (type, action, detail) => {
+    const entry = others(action, detail);
+    assert.equal(memberActivity({ entries: [entry] }, ME, []).entries.length, 1, `shown by default: ${detail}`);
+    assert.equal(memberActivity({ entries: [entry] }, ME, [type]).entries.length, 0, `${type} hidden: ${detail}`);
+  };
+  hiddenBy('skills', 'rollback', 'restored before "update the triage skill" (12/14/2026, 9:30:00 AM)');
+  hiddenBy('skills', 'apply-failed', 'webhook: skills/triage/SKILL.md /name is required');
+  hiddenBy('catalog', 'apply', 'webhook: "Workplane: add cos to the team catalog (by Ana (Platform))" by Ana (Platform)');
+  hiddenBy('notes', 'export-pr', 'roll back to before "update team notes"');
+  hiddenBy('people', 'rollback-pr', 'restore workplane/ to 1a2b3c4');
+  hiddenBy('people', 'apply', 'webhook: "Quarterly tidy-up" by Ana');
+  hiddenBy('people', 'something-new', 'A change nobody has mapped yet');
+  assert.equal(typeShown(others('rollback', 'restored before "update apps" (12/14/2026)'), ['skills']), true, 'a placed one still shows');
+});
+
+test('MCP scope: with projects off, project changes stay out even when they never say "project"', () => {
+  const entries = [
+    others('project-owner', 'Changed the owner of web to Bo', { at: '2026-12-15T10:00:00Z' }),
+    others('project-deploy', 'One click: web is live', { at: '2026-12-15T09:00:00Z' }),
+    others('edit', 'Pin cos_bucket', { at: '2026-12-15T08:00:00Z' }),
+    others('broadcast-post', 'Info: release notes are out', { at: '2026-12-15T07:00:00Z' }),
+    others('edit', 'Update theme', { at: '2026-12-15T06:00:00Z' })
+  ];
+  const all = { projects: true, notes: true, skills: true, diagrams: true };
+  assert.equal(activityForAgents(entries, { scope: all }).length, 5);
+  assert.deepEqual(activityForAgents(entries, { scope: { ...all, projects: false } }).map((e) => e.action), ['broadcast-post', 'edit']);
+});
+
+test('keys nobody owns keep the team-wide changes, minus hidden types, and never count as the first Admin', async () => {
+  const MCP_API_TOKEN = 'shared-agent-token-0123456789abcdef'; // pragma: allowlist secret
+  const srv = await startServer({ ...PROD_ENV, MCP_API_TOKEN, ADMIN_EMAIL: ADMIN }, { iamService: fakeIamService() });
+  const headers = { Authorization: `Bearer ${MCP_API_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json' };
+  const activity = async () => {
+    const r = await fetch(`${srv.baseUrl}/mcp`, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_recent_activity', arguments: {} } }) });
+    return JSON.parse((await r.json()).result.content[0].text);
+  };
+  const doc = async () => (await fetch(`${srv.baseUrl}/api/docs/WORKSPACE.md`, { headers })).text();
+  try {
+    assert.equal(srv.config.adminEmail, ADMIN);
+    await srv.store.appendAudit({ action: 'edit', actor: 'Admin', actorEmail: ADMIN, detail: 'Add Object Storage to the team catalog' });
+    await srv.store.appendAudit(others('edit', 'Update theme'));
+    await srv.store.appendAudit(others('team-member', 'Invited Bo as a Member'));
+    await srv.store.appendAudit({ action: 'deploy-config', actor: 'Deployment', detail: 'Applied title, apps' });
+    const details = async () => (await activity()).entries.map((e) => e.detail);
+    assert.deepEqual(await details(), ['Applied title, apps', 'Update theme', 'Add Object Storage to the team catalog'], 'what these keys read before hidden types existed');
+    await srv.store.updateConfig({ activityHiddenTypes: ['catalog'] });
+    assert.deepEqual(await details(), ['Applied title, apps', 'Update theme'], 'the first Admin’s change isn’t its own');
+    const md = await doc();
+    assert.match(md, /Update theme/);
+    assert.doesNotMatch(md, /Object Storage to the team catalog/);
+    await srv.store.updateConfig({ activityAdminsOnly: true, activityHiddenTypes: [] });
+    assert.equal((await details()).length, 3, 'Admins only is about people');
+    assert.match(await doc(), /Object Storage to the team catalog/);
+  } finally {
+    await srv.close();
+  }
 });

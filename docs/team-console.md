@@ -166,9 +166,9 @@ Activity is open to every member, not just Admins (`GET /api/activity`). Members
 
 - It only hides. What members never see stays hidden whatever is ticked, and Admins still see everything.
 - People always see their own actions, including what their own agents did.
-- A change that fits two types shows only when both do: a project an agent started needs Projects and deploys, and Agent activity. Repo syncs and anything Workplane can't place count as Repo and other settings.
+- A change that fits two types shows only when both do: a project an agent started needs Projects and deploys, and Agent activity. Repo syncs, rollbacks and failed imports are Repo and other settings plus whatever they name, such as the skill whose file failed. Changes Workplane can't place, such as a commit someone wrote on GitHub, are hidden as soon as any type is.
 - It applies wherever members read Activity: the panel (which says that some types are hidden), **Catch me up** and its count of changes since the last visit, Ask, and `WORKSPACE.md`.
-- **Members' agents read what the member sees.** Over MCP, `get_recent_activity` and the docs follow the same types and the member's own actions, without emails or key prefixes and within the Admin's MCP scope; with Activity for Admins only, they answer that it's unavailable. Keys owned by an Admin read the team-wide changes as before. Keys with no owner, such as the one made for watsonx Orchestrate at deploy, follow the member view.
+- **Members' agents read what the member sees.** Over MCP, `get_recent_activity` and the docs follow the same types and the member's own actions, without emails or key prefixes and within the Admin's MCP scope; with Activity for Admins only, they answer that it's unavailable. Keys owned by an Admin read the team-wide changes as before. Keys with no owner (the one made for watsonx Orchestrate at deploy, and the shared `MCP_API_TOKEN`) also keep the team-wide changes they always read, minus the types hidden from members; the Admins only switch doesn't change them.
 
 ### watsonx Orchestrate
 

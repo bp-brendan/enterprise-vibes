@@ -4,8 +4,10 @@
  *
  * Every entry has at least one type, read from its action and the wording Workplane itself writes ("Started project …",
  * "Update apps and theme"). An entry with several types needs all of them shown, so hiding one never leaks it through
- * another. Anything not recognised is "setup", never guessed.
+ * another. Entries about the team repo and rollbacks are "setup" plus whatever they name. A change that can't be worked
+ * out is `UNKNOWN_TYPE`, never guessed: it shows only while nothing is hidden.
  */
+export const UNKNOWN_TYPE = 'unknown';
 export const ACTIVITY_TYPES = [
   { id: 'projects', label: 'Projects and deploys', help: 'Projects, deploys, timers, owners, pinned outputs' },
   { id: 'look', label: 'Apps, shortcuts and look', help: 'Home layout, theme, icons, sign-in page' },
@@ -14,7 +16,7 @@ export const ACTIVITY_TYPES = [
   { id: 'catalog', label: 'Team catalog', help: 'Templates added, updated or removed' },
   { id: 'people', label: 'People and access', help: 'Who joined or left, roles, photos' },
   { id: 'agents', label: 'Agent activity', help: 'What agents did and read, keys and sign-ins' },
-  { id: 'setup', label: 'Repo and other settings', help: 'Repo syncs, notification channels, anything else' }
+  { id: 'setup', label: 'Repo and other settings', help: 'Repo syncs, rollbacks, notification channels' }
 ];
 export const ACTIVITY_TYPE_IDS = ACTIVITY_TYPES.map((t) => t.id);
 
@@ -25,6 +27,7 @@ export function cleanActivityTypes(list) {
 }
 
 const ACTION_TYPES = {
+  'project-create': 'projects',
   'project-deploy': 'projects',
   'project-owner': 'projects',
   'team-avatar': 'people',
@@ -37,8 +40,9 @@ const ACTION_TYPES = {
   notifications: 'setup',
   connect: 'setup',
   disconnect: 'setup',
-  rollback: 'setup',
-  'rollback-pr': 'setup'
+  // Only keys with no owner ever read these (Admin internals): they name settings, not what changed in them.
+  'fleet-policy': 'setup',
+  'deploy-config': 'setup'
 };
 
 /** Settings names as Workplane writes them in "Update a, b and c" (CONFIG_FIELD_LABELS in src/server.js). */
@@ -74,8 +78,18 @@ export const SETTING_TYPES = {
   'Team catalog': 'catalog',
   'Status pulse preferences': 'setup',
   'Demo mode': 'setup',
-  'notification routing': 'setup'
+  'notification routing': 'setup',
+  // Names used by earlier versions, and by the repo sync's own commits.
+  'brand colours': 'look',
+  look: 'look',
+  'team notes': 'notes',
+  'AI settings': 'skills',
+  'skill switches': 'skills',
+  pins: 'projects',
+  'sample projects': 'setup',
+  'Live architecture description links': 'projects'
 };
+const SETTING_BY_NAME = new Map(Object.entries(SETTING_TYPES).map(([name, type]) => [name.toLowerCase(), type]));
 
 /** Files in the team repo folder, as a background sync or a sample names them. */
 const FILE_TYPES = [
@@ -86,6 +100,8 @@ const FILE_TYPES = [
 
 // Anchored on the words Workplane writes first, so a name typed by a person never decides the type.
 const WORDING = [
+  [/^started .+ with an? \d+-hour self-destruct timer$/i, 'projects'],
+  [/^add the live architecture link to .+'s IBM Cloud project description$/i, 'projects'],
   [/^(?:started (?:project|deploying|validating) |one click deploy|start project |added project |extend(?:ed)? the self-destruct timer on |undid the timer extension on |(?:un)?pin(?:ned)? )/i, 'projects'],
   [/^(?:add|remove|change the team settings for|allow the self-destruct timer on|stop the self-destruct timer on|update|retried the update of|retried importing|finished importing)\s.+\s(?:to|from|in|into) the team catalog(?: to v\S+)?$/i, 'catalog'],
   [/^kept .+ at v\S+ \(skipped v\S+\)$/i, 'catalog'],
@@ -98,11 +114,51 @@ const WORDING = [
 function typesOfText(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   for (const [re, type] of WORDING) if (re.test(t)) return [type];
-  const settings = t.match(/^update (.+)$/i);
-  if (settings) {
-    return settings[1].split(/, | and /).map((name) => SETTING_TYPES[name] || 'setup');
+  const settings = t.match(/^(?:update|sync) (.+)$/i);
+  if (settings) return settings[1].split(/, | and /).map((name) => SETTING_BY_NAME.get(name.toLowerCase()) || UNKNOWN_TYPE);
+  return [UNKNOWN_TYPE];
+}
+
+// Where Workplane cuts a change's wording (pull request titles, snapshot labels, Activity details). A list of settings cut
+// there may have lost some, so it counts as not worked out.
+const CUTS = new Set([80, 160, 300]);
+const cutShort = (text) => CUTS.has(text.length) && /^(?:update|sync) /i.test(text);
+
+/** The types of a change as the repo and rollbacks name it: the change itself, or the one a rollback quotes. */
+function typesOfChange(text) {
+  const t = String(text || '');
+  const back = t.match(/^(?:restored|roll back to) before "(.*)"(?: \([^"]*\))?$/);
+  const change = back ? back[1] : t;
+  return cutShort(change) ? [UNKNOWN_TYPE] : typesOfText(change);
+}
+
+/** The types of files in the team repo folder ("notes.md", "skills/triage/SKILL.md"). console.json holds every setting. */
+const typesOfFiles = (files) => files.map((f) => FILE_TYPES.find(([re]) => re.test(f))?.[1] || UNKNOWN_TYPE);
+
+/** What an entry about the team repo, or a rollback, names; null for any other entry. */
+function repoTypes(action, detail) {
+  switch (action) {
+    case 'export':
+      return typesOfChange(detail.replace(/^direct commit: /, ''));
+    case 'export-pr':
+    case 'rollback':
+    case 'rollback-pr':
+      return typesOfChange(detail);
+    case 'background-sync':
+      return detail.length >= 300 ? [UNKNOWN_TYPE] : typesOfFiles(detail.replace(/^synced /, '').split(' and '));
+    case 'apply-failed':
+      // "webhook: skills/triage/SKILL.md /name is required": only the first problem's file is named.
+      return typesOfFiles([detail.match(/^[^:]*: (\S+)/)?.[1] || '']);
+    case 'apply': {
+      const sample = detail.match(/^applied (\S+) from the team repo$/i);
+      if (sample) return typesOfFiles([sample[1]]);
+      // webhook: "Workplane: update apps (by Ana)" by Ana. Workplane's own commits name the change; others can't be placed.
+      const own = detail.replace(/\s+/g, ' ').match(/"Workplane: (.+?) \(by .+\)(?: \(#\d+\))?" by /);
+      return own ? typesOfChange(own[1]) : [UNKNOWN_TYPE];
+    }
+    default:
+      return null;
   }
-  return ['setup'];
 }
 
 /** What an agent entry says the agent did, without the agent's own (person-given) label. */
@@ -123,15 +179,15 @@ export function activityTypes(entry) {
   const detail = String(entry?.detail || '').replace(/^Sample:\s*/i, '');
   const agent = Boolean(entry?.agent) || action.startsWith('agent-') || action.startsWith('mcp-');
   const types = new Set(agent ? ['agents'] : []);
+  const repo = repoTypes(action, detail);
   if (ACTION_TYPES[action]) types.add(ACTION_TYPES[action]);
   else if (action.startsWith('agent-')) for (const t of typesOfText(agentText({ ...entry, detail }))) types.add(t);
-  else if (action === 'export') for (const t of typesOfText(detail.replace(/^direct commit: /, ''))) types.add(t);
-  else if (action === 'background-sync' || /^applied \S+\/\S+ from the team repo$/i.test(detail)) {
-    for (const word of detail.replace(/^(?:synced|applied) /i, '').replace(/ from the team repo$/i, '').split(' and ')) types.add(FILE_TYPES.find(([re]) => re.test(word))?.[1] || 'setup');
-  } else if (action === 'apply') {
-    // "reason: "Workplane: update apps (by Ana)" by Ana": Workplane's own commits name the change; others are setup.
-    const m = detail.match(/"Workplane: (.+) \(by [^()]*\)(?: \(#\d+\))?"/);
-    for (const t of typesOfText(m ? m[1] : '')) types.add(t);
-  } else if (!action.startsWith('mcp-')) for (const t of typesOfText(detail)) types.add(t);
+  else if (repo) for (const t of ['setup', ...repo]) types.add(t);
+  else if (!action.startsWith('mcp-')) for (const t of cutShort(detail) ? [UNKNOWN_TYPE] : typesOfText(detail)) types.add(t);
   return [...types];
+}
+
+/** Whether an entry shows while these types are hidden. */
+export function typeShown(entry, hidden = []) {
+  return !hidden.length || !activityTypes(entry).some((t) => t === UNKNOWN_TYPE || hidden.includes(t));
 }
