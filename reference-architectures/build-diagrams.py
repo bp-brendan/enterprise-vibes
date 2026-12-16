@@ -392,6 +392,94 @@ def workplane_sso_cbr():
     d.write("team-console-sso-cbr.svg")
 
 
+# ---------------------------------------------------------------- Workplane: access from spin up to spin down
+# One column, 400 wide, so the text stays readable at phone width. Colours come in light and dark pairs and follow the
+# reader's setting; every identity is also named in text, so colour never carries the meaning alone.
+WHO = {  # name, Carbon 60 (light), Carbon 40 (dark)
+    "person": ("A person", "#8a3ffc", "#be95ff"),
+    "workplane": ("Workplane's profile", "#0f62fe", "#78a9ff"),
+    "deploy": ("Deploy profile", "#007d79", "#08bdba"),
+    "key": ("Service ID with a temporary key", "#198038", "#42be65"),
+    "app": ("The deployed app", "#6f6f6f", "#a8a8a8"),
+}
+
+
+def access_lifecycle():
+    phases = [
+        ("Spin up", [
+            ("person", "Signs in and picks a template|the Admins approved", ""),
+            ("workplane", "Checks the team's rules and|creates the project", "Whole account, create only"),
+            ("workplane", "Adds that one project to the|deploy profile's trust", ""),
+            ("workplane", "Adds the template, then asks to|validate, approve and deploy", ""),
+            ("deploy", "IBM Cloud Projects uses it to get|a service ID and a new key", ""),
+            ("key", "Creates the resources in the|allowed resource group", "Can manage identities, whole account"),
+        ]),
+        ("Running", [
+            ("app", "Runs with the identity its|template gives it, if any", ""),
+        ]),
+        ("Spin down", [
+            ("workplane", "Its timer asks for the undeploy,|or an Admin does in IBM Cloud", ""),
+            ("key", "Gets another new key and|removes the resources", ""),
+            ("workplane", "After a self-destruct, takes the|project off the trust", ""),
+        ]),
+    ]
+    ends = {"Spin up": "The key ends with the operation.", "Running": "The deploy profile still trusts the project.",
+            "Spin down": "The project record stays."}
+    title = "Who acts when, from spin up to spin down"
+    desc = []
+    n, y, p = 0, 88, []
+    for phase, steps in phases:
+        top = y
+        y += 48
+        body = []
+        for i, (who, what, wide) in enumerate(steps):
+            n += 1
+            lines = what.split("|")
+            h = 80 + (32 if wide else 0)
+            if i:
+                body.append(f'<path d="M40 {y - 16} V{y - 3}" class="ln" marker-end="url(#a)"/>')
+            body += [f'<rect x="24" y="{y}" width="352" height="{h}" class="card"/>',
+                     f'<rect x="24" y="{y}" width="4" height="{h}" class="f-{who}"/>',
+                     f'<circle cx="52" cy="{y + 24}" r="12" class="f-{who}"/>',
+                     f'<text x="52" y="{y + 29}" text-anchor="middle" class="num">{n}</text>',
+                     f'<text x="74" y="{y + 29}" class="who t-{who}">{e(WHO[who][0])}</text>']
+            body += [f'<text x="74" y="{y + 50 + j * 19}" class="b">{e(ln)}</text>' for j, ln in enumerate(lines)]
+            if wide:
+                body += [f'<rect x="74" y="{y + 78}" width="{20 + len(wide) * 7.1:.0f}" height="24" rx="12" class="wide"/>',
+                         f'<text x="84" y="{y + 94}" class="w">{e(wide)}</text>']
+            desc.append(f"{n}: {WHO[who][0]}. {' '.join(lines)}.{' ' + wide + '.' if wide else ''}")
+            y += h + 16
+        body.append(f'<text x="24" y="{y + 10}" class="end">{e(ends[phase])}</text>')
+        desc.append(ends[phase])
+        y += 24
+        p += [f'<rect x="8" y="{top}" width="384" height="{y - top}" class="zone"/>',
+              f'<text x="24" y="{top + 30}" class="ph">{phase}</text>'] + body
+        y += 16
+    light = "".join(f".f-{k}{{fill:{c}}}.t-{k}{{fill:{c}}}" for k, (_, c, _d) in WHO.items())
+    dark = "".join(f".f-{k}{{fill:{c}}}.t-{k}{{fill:{c}}}" for k, (_, _l, c) in WHO.items())
+    style = (
+        f"text{{font-family:{FONT}}}.bg{{fill:#fff}}.h{{font-size:18px;font-weight:700}}.h,.ph,.b,.end{{fill:#161616}}"
+        ".lead{font-size:14px;fill:#525252}.ph{font-size:16px;font-weight:700}.who{font-size:15px;font-weight:700}"
+        ".b{font-size:15px}.end{font-size:14px;font-weight:600}.num{font-size:13px;font-weight:700;fill:#fff}"
+        ".zone{fill:#f4f4f4;stroke:#8d8d8d}.card{fill:#fff;stroke:#c6c6c6}.ln{stroke:#161616;stroke-width:1.5;fill:none}"
+        ".arr{fill:#161616}.wide{fill:#fff;stroke:#161616;stroke-dasharray:4 3}.w{font-size:13px;font-weight:600;fill:#161616}"
+        f"{light}.t-app{{fill:#525252}}"
+        "@media (prefers-color-scheme:dark){.bg{fill:#161616}.h,.ph,.b,.end,.w{fill:#f4f4f4}.lead{fill:#c6c6c6}"
+        ".zone{fill:#262626;stroke:#6f6f6f}.card{fill:#393939;stroke:#6f6f6f}.ln{stroke:#f4f4f4}.arr{fill:#f4f4f4}"
+        f".wide{{fill:#393939;stroke:#f4f4f4}}{dark}.num{{fill:#161616}}.t-app{{fill:#c6c6c6}}}}")
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 {y}" width="400" height="{y}" role="img" aria-labelledby="t d">',
+           f'<title id="t">{e(title)}</title>', f'<desc id="d">{e(" ".join(desc))}</desc>', f'<defs><style>{style}</style>',
+           '<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" class="arr"/></marker></defs>',
+           f'<rect width="400" height="{y}" class="bg"/>',
+           f'<text x="8" y="32" class="h">{e(title)}</text>',
+           '<text x="8" y="56" class="lead">Each card names who acts. Dashed labels</text>',
+           '<text x="8" y="74" class="lead">mark access to the whole account.</text>']
+    path = os.path.join(OUT, "workplane-access-lifecycle.svg")
+    with open(path, "w") as f:
+        f.write("\n".join(out + p + ["</svg>"]) + "\n")
+    print("wrote", path, os.path.getsize(path), "bytes")
+
+
 if __name__ == "__main__":
     vibes_quickstart()
     vibes_flavor(True)
@@ -399,3 +487,4 @@ if __name__ == "__main__":
     vibes_architecture()
     workplane_quickstart()
     workplane_sso_cbr()
+    access_lifecycle()

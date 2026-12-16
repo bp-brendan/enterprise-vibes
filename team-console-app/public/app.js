@@ -19,6 +19,7 @@ import { deployTiming, estimateText, mergeProjects, pulseWork, settleProject, va
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
 import { ACTIVITY_TYPE_IDS, ACTIVITY_TYPES } from './activityTypes.js';
 import { createChoiceQueue } from './choiceQueue.js';
+import { ACCESS_GUIDE, docsUrl } from './docsLinks.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
@@ -227,6 +228,11 @@ function createExternalLink(url, content, { className = '', title = '' } = {}) {
   // Screen readers hear that it opens a new tab (no surprise context change, WCAG 3.2.5).
   a.appendChild(el('span', { class: 'tc-sr-only', text: ' (opens in a new tab)' }));
   return a;
+}
+
+/** "How access works": the guide to who can do what during a deploy, from this release's docs. */
+function accessGuideLink() {
+  return createExternalLink(docsUrl(ACCESS_GUIDE, state.version), 'How access works', { title: 'Who does what when a project is deployed and removed, what each can reach, and how to narrow it' });
 }
 
 /* Profile → Accessibility → Keep notifications until dismissed (WCAG 2.2.1), remembered on this device. */
@@ -7206,7 +7212,8 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
       agentsBox.replaceChildren(`${n} ${n === 1 ? 'agent' : 'agents'} connected · `, el('button', { type: 'button', class: 'tc-link-btn', text: 'Manage in Work with AI → Access', onClick: () => openConnectAiDrawer('access') }));
     }
 
-    peoplePanel.append(avatarEditorBox, listWrap, agentsBox);
+    const accessGuide = el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [accessGuideLink(), ': who does what during a deploy.']);
+    peoplePanel.append(avatarEditorBox, listWrap, agentsBox, accessGuide);
     // Reference links: IAM Users (Admins) and this Workplane's own link to share.
     body.appendChild(
       ui.actionRow({
@@ -9679,6 +9686,7 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
   } else {
     panel.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Your Admins decide what agents can do.' }));
   }
+  panel.append(el('p', { class: 'tc-muted-sm tc-access-guide', style: 'margin:0;' }, [accessGuideLink(), ': who does what during a deploy, what each can reach and how to narrow it.']));
   function draw() {
     const active = tokens.filter((t) => t.active);
     onKeysChanged?.(active.length);

@@ -31,6 +31,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Members' agents and Catch me up now match the member's Activity.** Over MCP, `get_recent_activity` gives a member's agent what that person sees in the panel, and nothing when Activity is for Admins only. Members' Catch me up, Ask and agents no longer mention fleet policy or deployment settings, which the panel already kept to Admins. Keys owned by an Admin are unchanged, and keys nobody owns, such as the deploy-time Orchestrate key, read what they did minus any hidden types.
 - **Agent actions line up.** In **Customize → AI**, each action has its name on the left and the same-width choice on the right, in three short groups, on phones too. A lock sits under the name instead of pushing the choice aside.
 - **Tidier agent cards** in **Work with AI → Access**: every card has the same lines in the same order, the expiry shows once, and Regenerate and Revoke are the same width.
+- **How access works:** a new [guide](../docs/access-lifecycle.md) to who can do what when a project is deployed and removed, with the exact roles and the switches that narrow them. **Work with AI → Access** and the Team panel link to the page of the version you run.
 - **Customize → AI** points to **Style** once, at the end, for the assistant's name, icon and subtitle.
 
 ## v2.8.4

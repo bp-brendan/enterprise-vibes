@@ -166,7 +166,9 @@ function agentText(entry) {
   const label = String(entry.agent?.label || '');
   const detail = String(entry.detail || '');
   if (entry.action === 'agent-undo') return detail.replace(`Undid ${label}: `, '');
-  if (entry.action === 'agent-request' && detail.startsWith('Denied ')) return detail.slice(detail.indexOf('): ') + 3);
+  // "Denied <label> (<owner>): <what>": the label goes first, because it may hold "): " itself.
+  const denied = `Denied ${label || 'an agent'} (`;
+  if (entry.action === 'agent-request' && detail.startsWith(denied)) return detail.slice(detail.indexOf('): ', denied.length) + 3);
   for (const [lead, tail] of [[`${label}: `, / \(pull request opened\)$/], [`${label} could not `, /: [^:]*$/], [`${label} asks to `, /\. Waiting for an Admin\.$/]]) {
     if (detail.startsWith(lead)) return detail.slice(lead.length).replace(tail, '');
   }
