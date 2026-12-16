@@ -4,7 +4,11 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
-- **Creating projects works again:** IBM Cloud checks the permission to create a project against the whole account, so **Deploy** was refused. Workplane now gets a custom role that can create projects and nothing on existing ones, set up when you update it. If whoever deploys Workplane may not set that up, the update still succeeds, and the `project_creation_note` output has the commands an administrator runs once. Until then an Admin can create an empty project with the name Workplane shows, and it takes it from there. Turn it off with `create_projects = false`. [More](../docs/team-console.md#creating-projects).
+- **New access when you update: Workplane can create projects in your account.** IBM Cloud checks that permission against the whole account, so **Deploy** was refused before.
+  - **What it gets:** a custom IAM role, **Workplane Project Creator**, for IBM Cloud Projects in the whole account. All Workplanes in the account share it.
+  - **What it can't do:** read, change, deploy, undeploy or delete any existing project. It also lets Workplane read compliance zones, because IAM wants one such action in the role. Everything after the create uses Workplane's access to its own resource group.
+  - **How to turn it off:** set `create_projects = false` and deploy. An Admin then creates each empty project with the name Workplane shows, and Workplane takes it from there.
+  - If whoever deploys Workplane may not set this up, the update still succeeds, and the `project_creation_note` output has the commands an administrator runs once. [More](../docs/team-console.md#creating-projects).
 - **Only your projects:** Workplane lists projects in its own resource group and the ones an Admin added, whatever else its access can see, and reads no others. Members can no longer add a project from another group. If a project from another group is missing after the update, an Admin adds it again under **Start a project → Import an existing project**.
 - **Signed out while a page was open?** The message now has a **Sign in** button. It opens in a second tab, so what you had open or typed is still there when you come back.
 - **Refused by IBM Cloud?** The message names the access that's missing, and no longer tells you to update a Workplane that's up to date.
