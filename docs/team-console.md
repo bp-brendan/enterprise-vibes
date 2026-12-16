@@ -882,7 +882,7 @@ A Platform Team running many Workplanes can set Admin settings for all of them w
 | `assistant.subtitle` | Ask subtitle | string | `"How can I help your team today?"` | yes |
 | `assistant.icon` | Assistant icon | `spark` / `bot` / `brain` / `orbit` / `compass` / `custom` | `"spark"` | yes |
 | `assistant.customIconUrl` | Custom assistant icon URL | https URL or empty | none | yes |
-| `homeLayout.order` | Home section order | array | `["ask","glance","apps","projects","shortcuts"]` | yes |
+| `homeLayout.order` | Home section order | array | `["ask","glance","cards","apps","projects","shortcuts"]` | yes |
 | `homeLayout.hidden` | Hidden Home sections | array | none | yes |
 | `apps` | Apps | array | bundled set | yes |
 | `shortcuts` | Shortcuts | array | bundled set | yes |
@@ -898,6 +898,8 @@ A Platform Team running many Workplanes can set Admin settings for all of them w
 | `broadcasts.enabled` | Broadcast banners | boolean | `true` | yes |
 | `activity.adminsOnly` | Activity: Admins only | boolean | `false` | yes |
 | `activity.hiddenTypes` | Activity: types hidden from members | array | none | yes |
+| `cards.enabled` | Cards | boolean | `true` | yes |
+| `cards.teamPins` | Cards on everyone’s Home | array | none | yes |
 | `assistant.model` | Ask model | string (model id) | deployment default | yes |
 | `assistant.attachments` | Ask attachments | boolean | `true` | yes |
 | `mcp.enabled` | MCP server | boolean | `true` | yes |

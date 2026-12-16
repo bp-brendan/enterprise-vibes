@@ -146,6 +146,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     aiAllowanceRequests: true,
     aiAttachments: true,
     notesMode: 'everyone',
+    cards: { enabled: true, teamPins: [] },
     // Who sees Activity (everyone) and which types members don't see (none).
     activityAdminsOnly: false,
     activityHiddenTypes: [],
@@ -172,7 +173,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     deploy: { allowedResourceGroups: [] },
     skillLabels: { ...DEFAULT_SKILL_LABELS },
     skillOrder: [],
-    homeLayout: { order: ['ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },
+    homeLayout: { order: ['ask', 'glance', 'cards', 'apps', 'projects', 'shortcuts'], hidden: [] },
     projectRepos: {},
     theme: DEFAULT_THEME,
     iconPack: DEFAULT_ICON_PACK,

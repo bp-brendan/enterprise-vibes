@@ -5,9 +5,9 @@
  *   validate every file, and apply it all or nothing. A console value changed since the last sync is kept
  *   (the console wins and the next background commit writes it); everything else follows the repo.
  * - Two tiers of console edits, decided per category by the team (console.json `governance.prRequiredFor`,
- *   or the mode's default: `pull-request` governs catalog, skills-content, rollback and project-config;
+ *   or the mode's default: `pull-request` governs catalog, skills-content, cards-content, rollback and project-config;
  *   `direct` governs nothing):
- *   - everyday edits (look, apps, shortcuts, ai, notes, pins, skills-toggle) save at once and a debounced
+ *   - everyday edits (look, apps, shortcuts, ai, notes, pins, skills-toggle, cards-toggle) save at once and a debounced
  *     background sync commits only the changed fields straight to the branch;
  *   - governed changes open a pull request and take effect when it merges. Ungoverned non-everyday changes
  *     (a catalog edit in `direct` mode) commit directly and apply at once.
@@ -35,8 +35,9 @@ import {
   scrubEmails,
   sectionsForChanges
 } from './export.js';
-import { DEFAULT_PR_REQUIRED_FOR, EVERYDAY_CATEGORIES, GOVERNANCE_CATEGORIES, parseFrontmatter, stripEnabledFlag, withEnabledFlag } from './schemas.js';
+import { cardFileText, DEFAULT_PR_REQUIRED_FOR, EVERYDAY_CATEGORIES, GOVERNANCE_CATEGORIES, parseFrontmatter, stripEnabledFlag, validateCardFile, withEnabledFlag } from './schemas.js';
 import { createFakeGithub } from './fakeGithub.js';
+import { STARTER_CARDS } from '../cards/starters.js';
 import { createGithubClient, isValidBranch, isValidFolder, isValidRepoName } from './github.js';
 import { architectureFromIbmCatalogJson, hasTeamSettings, sanitizeTeamSettings } from '../services/ibmCatalog.js';
 
@@ -46,7 +47,7 @@ const INSIGHTS_TTL_MS = 2 * 60 * 1000;
 const CAPABILITY_TTL_MS = 5 * 60 * 1000;
 const PENDING_REFRESH_MS = 2 * 60 * 1000;
 const BACKGROUND_SYNC_DELAY_MS = 15 * 1000;
-const SECTION_LABELS = { config: 'console settings', notes: 'team notes', skills: 'team skills', catalog: 'team catalog' };
+const SECTION_LABELS = { config: 'console settings', notes: 'team notes', skills: 'team skills', cards: 'cards', catalog: 'team catalog' };
 
 /** A display name that never carries an email address into GitHub. */
 export function displayName(actor) {
@@ -71,7 +72,7 @@ function shortId() {
 }
 
 function isWorkplaneFile(rel) {
-  return REPO_FILES.includes(rel) || /^skills\/[^/]+\/SKILL\.md$/.test(rel);
+  return REPO_FILES.includes(rel) || /^skills\/[^/]+\/SKILL\.md$/.test(rel) || /^cards\/[^/]+\.json$/.test(rel);
 }
 
 const CATEGORY_LABELS = {
@@ -81,7 +82,8 @@ const CATEGORY_LABELS = {
   ai: 'AI settings',
   notes: 'team notes',
   pins: 'pins',
-  'skills-toggle': 'skill switches'
+  'skills-toggle': 'skill switches',
+  'cards-toggle': 'card switches'
 };
 
 function listText(items) {
@@ -248,10 +250,11 @@ export function createRepoSync({
 
   /** The console's repo-managed state as a model. */
   async function currentModel() {
-    const [cfg, notes, skills, spec] = await Promise.all([
+    const [cfg, notes, skills, cards, spec] = await Promise.all([
       store.getConfig(),
       store.getNotes(),
       store.getAllSkillsForRepo(),
+      store.getAllCards(),
       store.getCatalogSpec()
     ]);
     const st = await store.getRepoState();
@@ -262,6 +265,7 @@ export function createRepoSync({
       console: consoleJson,
       notes: { title: notes.title, markdown: notes.markdown },
       skills,
+      cards: Object.fromEntries(Object.entries(cards).map(([name, c]) => [name, { card: c.card, enabled: c.enabled }])),
       catalog: catalogJsonFromState(spec, cfg.teamCatalogDAs)
     };
   }
@@ -278,8 +282,8 @@ export function createRepoSync({
     const synced = st.synced || {};
     const cfg = await store.getConfig();
     const local = await currentModel();
-    const model = { ...parsed, skills: structuredClone(parsed.skills || {}) };
-    const kept = { console: new Set(), notes: false, skills: new Set() };
+    const model = { ...parsed, skills: structuredClone(parsed.skills || {}), cards: parsed.cards ? structuredClone(parsed.cards) : null };
+    const kept = { console: new Set(), notes: false, skills: new Set(), cards: new Set() };
 
     const effective = { ...model.console };
     for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
@@ -310,6 +314,14 @@ export function createRepoSync({
         }
       }
     }
+    // Cards: the same rule for the switches. A card the repo has no file for (a starter, or no cards/ folder) keeps its own.
+    for (const [name, mine] of Object.entries(local.cards)) {
+      const theirs = model.cards?.[name];
+      const changed = changedSinceSync(synced.cards, name, mine.enabled, Boolean(STARTER_CARDS[name]) && !mine.enabled);
+      if (theirs && !governed.includes('cards-toggle') && changed) theirs.enabled = mine.enabled;
+      else if (theirs || !changed) continue;
+      kept.cards.add(name);
+    }
     if (!model.catalog) model.catalog = catalogJsonFromState(await store.getCatalogSpec(), cfg.teamCatalogDAs);
     const configPatch = configPatchFromConsoleJson(model.console, cfg);
 
@@ -326,6 +338,11 @@ export function createRepoSync({
       appliedAt: new Date(now()).toISOString()
     });
 
+    if (model.cards) {
+      const local2 = Object.fromEntries(Object.entries(local.cards).filter(([name, c]) => !model.cards[name] && kept.cards.has(name) && STARTER_CARDS[name] && !c.enabled));
+      await store.replaceCards({ ...local2, ...model.cards });
+    }
+
     let catalogSync;
     try {
       catalogSync = await catalogService.syncRepoOfferings({
@@ -340,7 +357,7 @@ export function createRepoSync({
     await store.saveCatalogSpec({ lastSync: { ...catalogSync, at: new Date(now()).toISOString(), commitSha: meta.sha } });
 
     const after = await currentModel();
-    const nextSynced = { console: { ...(synced.console || {}) }, notes: synced.notes, skills: {} };
+    const nextSynced = { console: { ...(synced.console || {}) }, notes: synced.notes, skills: {}, cards: {} };
     for (const field of Object.keys(CONSOLE_FIELD_CATEGORY)) {
       if (!kept.console.has(field)) nextSynced.console[field] = structuredClone(after.console[field]);
     }
@@ -348,6 +365,7 @@ export function createRepoSync({
     for (const [name, s] of Object.entries(after.skills)) {
       nextSynced.skills[name] = kept.skills.has(name) ? synced.skills[name] : Boolean(s.enabled);
     }
+    for (const [name, c] of Object.entries(after.cards)) nextSynced.cards[name] = kept.cards.has(name) ? synced.cards?.[name] : c.enabled;
     return { catalogSync, synced: nextSynced };
   }
 
@@ -355,7 +373,7 @@ export function createRepoSync({
   async function markSynced(categories, committed = null) {
     const model = committed || (await currentModel());
     await store.updateRepoState((s) => {
-      const synced = { console: { ...(s.synced?.console || {}) }, notes: s.synced?.notes, skills: { ...(s.synced?.skills || {}) } };
+      const synced = { console: { ...(s.synced?.console || {}) }, notes: s.synced?.notes, skills: { ...(s.synced?.skills || {}) }, cards: { ...(s.synced?.cards || {}) } };
       for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
         if (categories.includes(cat)) synced.console[field] = structuredClone(model.console[field]);
       }
@@ -365,6 +383,9 @@ export function createRepoSync({
         for (const [name, sk] of Object.entries(model.skills)) {
           synced.skills[name] = categories.includes('skills-toggle') || !(name in (s.synced?.skills || {})) ? Boolean(sk.enabled) : s.synced.skills[name];
         }
+      }
+      if (categories.includes('cards-toggle') || categories.includes('cards-content')) {
+        synced.cards = Object.fromEntries(Object.entries(model.cards).map(([name, c]) => [name, categories.includes('cards-toggle') || !(name in (s.synced?.cards || {})) ? c.enabled : s.synced.cards[name]]));
       }
       return { ...s, synced };
     });
@@ -670,6 +691,20 @@ export function createRepoSync({
             if ((parseFrontmatter(repoText)?.enabled !== false) !== Boolean(sk.enabled)) {
               changes.push({ path: `${conn.path}/${file}`, content: withEnabledFlag(stripEnabledFlag(repoText), name, sk.enabled) });
             }
+          }
+        }
+
+        if (!governed.includes('cards-toggle')) {
+          for (const [name, c] of Object.entries(model.cards)) {
+            // Starters are on unless someone switched them off, so one with no file and no record counts as on.
+            if (!changedSinceSync(synced.cards, name, c.enabled, Boolean(STARTER_CARDS[name]) && !c.enabled)) continue;
+            const file = `cards/${name}.json`;
+            // A switched starter gets its file here; a team card's file comes only with its own (governed) change.
+            if (!files.has(file) && !STARTER_CARDS[name]) continue;
+            touched.add('cards-toggle');
+            const theirs = files.has(file) ? validateCardFile(name, files.get(file)) : null;
+            if (theirs && !theirs.card) continue; // an invalid file is reported by the import; leave it alone here
+            if (!theirs || theirs.enabled !== c.enabled) changes.push({ path: `${conn.path}/${file}`, content: cardFileText(theirs?.card || c.card, c.enabled) });
           }
         }
 

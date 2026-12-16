@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { sanitizeNotifications } from '../public/notificationEvents.js';
 import { cleanActivityTypes } from '../public/activityTypes.js';
+import { CARD_LIMITS, cleanPins, isCardName } from '../public/cardTypes.js';
+import { STARTER_CARDS } from './cards/starters.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ICON_PACK_IDS, ICON_PACKS } from '../public/iconPacks.js';
@@ -366,7 +368,7 @@ export function withThemeTokens(patch, current) {
 }
 
 /** Home page sections an admin can reorder or hide. */
-export const HOME_SECTIONS = ['ask', 'glance', 'apps', 'projects', 'shortcuts'];
+export const HOME_SECTIONS = ['ask', 'glance', 'cards', 'apps', 'projects', 'shortcuts'];
 
 /** { order, hidden } with known section ids only; missing sections keep their default place at the end. */
 export function sanitizeHomeLayout(raw = {}) {
@@ -408,6 +410,13 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
   if (typeof incoming.activityAdminsOnly === 'boolean') next.activityAdminsOnly = incoming.activityAdminsOnly;
   if (Array.isArray(incoming.activityHiddenTypes)) next.activityHiddenTypes = cleanActivityTypes(incoming.activityHiddenTypes);
+  if (incoming.cards && typeof incoming.cards === 'object' && !Array.isArray(incoming.cards)) {
+    const c = incoming.cards;
+    next.cards = {
+      enabled: typeof c.enabled === 'boolean' ? c.enabled : next.cards?.enabled !== false,
+      teamPins: c.teamPins === undefined ? next.cards?.teamPins || [] : cleanPins(c.teamPins)
+    };
+  }
   if (incoming.notesMode === 'everyone' || incoming.notesMode === 'admins') next.notesMode = incoming.notesMode;
   if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
   if (typeof incoming.mcpUserTokensEnabled === 'boolean') next.mcpUserTokensEnabled = incoming.mcpUserTokensEnabled;
@@ -739,6 +748,9 @@ const BOOTSTRAP_KEY = '_meta/bootstrap.json';
 const MCP_TOKENS_KEY = '_meta/mcp-tokens.json';
 const OAUTH_KEY = '_meta/oauth.json';
 const USER_PREFS_KEY = '_meta/user-prefs.json';
+const CARDS_KEY = 'cards.json';
+/** A copy with object keys in order, so two cards compare equal whatever order their files use. */
+const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
 const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
 const REPO_STATE_KEY = '_meta/repo-state.json';
 const AUDIT_LOG_KEY = '_meta/audit-log.json';
@@ -1355,7 +1367,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       appOrder: Array.isArray(entry?.appOrder) ? entry.appOrder.filter((x) => typeof x === 'string' && x) : [],
       projectOrder: Array.isArray(entry?.projectOrder) ? entry.projectOrder.filter((x) => typeof x === 'string' && x) : [],
       avatarDataUrl: typeof entry?.avatarDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(entry.avatarDataUrl) ? entry.avatarDataUrl : '',
-      dismissedBroadcast: typeof entry?.dismissedBroadcast === 'string' ? entry.dismissedBroadcast : ''
+      dismissedBroadcast: typeof entry?.dismissedBroadcast === 'string' ? entry.dismissedBroadcast : '',
+      cardPins: cleanPins(entry?.cardPins)
     };
   }
 
@@ -1377,6 +1390,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         appOrder: patch.appOrder !== undefined ? cleanList(patch.appOrder) : cleanList(prev.appOrder),
         projectOrder: patch.projectOrder !== undefined ? cleanList(patch.projectOrder) : cleanList(prev.projectOrder),
         avatarDataUrl: nextAvatar,
+        cardPins: cleanPins(patch.cardPins !== undefined ? patch.cardPins : prev.cardPins),
         dismissedBroadcast: String(patch.dismissedBroadcast ?? prev.dismissedBroadcast ?? '').slice(0, 120),
         updatedAt: new Date().toISOString()
       };
@@ -1386,7 +1400,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         optionalAppIds: nextEntry.optionalAppIds,
         appOrder: nextEntry.appOrder,
         projectOrder: nextEntry.projectOrder,
-        avatarDataUrl: nextEntry.avatarDataUrl
+        avatarDataUrl: nextEntry.avatarDataUrl,
+        cardPins: nextEntry.cardPins
       };
     });
   }
@@ -1425,6 +1440,63 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       out[s.name] = { content: buf ? buf.toString('utf8') : '', enabled: Boolean(s.enabled) };
     }
     return out;
+  }
+
+  /* ---------- Cards: the starters in code, plus the team's own files and switches (src/cards/) ---------- */
+
+  /** What's stored: { [name]: { card?, enabled } }. A starter that was only switched keeps following the code. */
+  async function storedCards() {
+    const rec = await readJson(CARDS_KEY, null);
+    return Object.fromEntries(Object.entries(rec?.cards && typeof rec.cards === 'object' ? rec.cards : {}).filter(([name]) => isCardName(name)));
+  }
+
+  /** Every card by name: { card, enabled, starter }. `starter` means its content is the one Workplane ships. */
+  async function getAllCards() {
+    const stored = await storedCards();
+    const out = {};
+    for (const [name, card] of Object.entries(STARTER_CARDS)) {
+      const mine = stored[name];
+      out[name] = { card: structuredClone(mine?.card || card), enabled: mine ? mine.enabled !== false : true, starter: !mine?.card };
+    }
+    for (const [name, c] of Object.entries(stored)) if (!out[name] && c?.card) out[name] = { card: c.card, enabled: c.enabled !== false, starter: false };
+    return out;
+  }
+
+  async function changeCards(mutate) {
+    return writeLock.run(async () => {
+      const cards = await storedCards();
+      mutate(cards);
+      await writeJson(CARDS_KEY, { cards });
+    });
+  }
+  async function putCard(name, card) {
+    await changeCards((cards) => {
+      if (!cards[name] && !STARTER_CARDS[name] && Object.keys(cards).length >= CARD_LIMITS.cards) throw httpError(400, `A team can have up to ${CARD_LIMITS.cards} cards. Delete one you don't use first.`);
+      cards[name] = { card, enabled: cards[name]?.enabled !== false };
+    });
+    return { name, ...(await getAllCards())[name] };
+  }
+  async function setCardEnabled(name, enabled) {
+    if (!(await getAllCards())[name]) throw httpError(404, `Card not found: ${name}`);
+    await changeCards((cards) => { cards[name] = { ...(cards[name]?.card ? { card: cards[name].card } : {}), enabled: Boolean(enabled) }; });
+    return { name, enabled: Boolean(enabled) };
+  }
+  /** Delete a team card. For a starter's name that means going back to the one Workplane ships. */
+  async function deleteCard(name) {
+    await changeCards((cards) => { delete cards[name]; });
+    return { ok: true, name };
+  }
+  /** Take the repo's cards: team cards that aren't in it go; a starter with no file there keeps its default. */
+  async function replaceCards(model) {
+    const same = (name, card) => JSON.stringify(sortKeys(STARTER_CARDS[name])) === JSON.stringify(sortKeys(card));
+    await changeCards((cards) => {
+      for (const name of Object.keys(cards)) delete cards[name];
+      for (const [name, c] of Object.entries(model)) {
+        const shipped = STARTER_CARDS[name] && same(name, c.card);
+        if (shipped && c.enabled) continue;
+        cards[name] = { ...(shipped ? {} : { card: c.card }), enabled: Boolean(c.enabled) };
+      }
+    });
   }
 
   /** Team catalog offerings declared in the repo's catalog.json (tarball sources). */
@@ -1811,6 +1883,11 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     ensureInitialized,
     previewConfig,
     getAllSkillsForRepo,
+    getAllCards,
+    putCard,
+    setCardEnabled,
+    deleteCard,
+    replaceCards,
     getCatalogSpec,
     saveCatalogSpec,
     applyRepoModel,
