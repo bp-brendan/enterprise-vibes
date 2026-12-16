@@ -507,7 +507,7 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
   function draw() {
     const style = data.style;
     const canOverview = !estimate && ['service', 'module'].some((by) => overviewGraph(data, { by }).nodes.length < data.nodes.length);
-    const hasConnections = !estimate && Boolean(data.connections?.length);
+    const hasConnections = !estimate && connectionsGraph(data, { everything: true }).connections.length > 0;
     const connections = vs.mode === 'connections' && hasConnections;
     const overview = vs.mode === 'overview' && canOverview;
     // What the canvas shows: the full graph, or the overview with the opened groups in place.
@@ -585,8 +585,20 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
       onKey: resourceKey
     });
     const { canvas, world, miniWorld, fit } = stage;
-    const diagramView = el('div', { class: 'tc-arch-diagram' }, [stage.node, inspect]);
-    const help = el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: `Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a ${estimate ? 'service to see its cost parts' : 'resource to see its details'}; Escape clears.` });
+    // Apps and data can be empty while Everything isn't: say so instead of showing a blank canvas.
+    const showAll = () => {
+      vs.everything = true;
+      vs.focusCtl = 'perm:all';
+      redraw();
+      ui.announce('Showing every connection');
+    };
+    const empty = connections && !shown.nodes.length ? ui.emptyState({
+      title: 'No connections between apps and data',
+      text: 'Resources here connect only through logs, networks, permissions or shared keys. Choose Everything to see them.',
+      action: { label: 'Show Everything', onClick: showAll }
+    }) : null;
+    const diagramView = el('div', { class: 'tc-arch-diagram' }, [empty || stage.node, inspect]);
+    const help = empty ? null : el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: `Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a ${estimate ? 'service to see its cost parts' : 'resource to see its details'}; Escape clears.` });
 
     const iconBtn = (glyph, aria, onClick, extra = {}) => headButton(glyph, aria, onClick, extra);
     const fileBase = fileSafe(data.project?.name);

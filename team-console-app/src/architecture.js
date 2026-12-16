@@ -502,10 +502,14 @@ export function sanitizeState(state) {
     byAddress.set(address, entry);
     out.push(entry);
   }
-  for (const { from, ...c } of connectionsFrom(read)) {
-    const entry = byAddress.get(from);
-    (entry.connects ||= []).push(c);
+  // The diagram never depends on this: unexpected state gives no connections. The message says nothing about the values.
+  let found = [];
+  try {
+    found = connectionsFrom(read);
+  } catch {
+    logError('Connections', new Error('couldn’t be read from this Terraform state'));
   }
+  for (const { from, ...c } of found) (byAddress.get(from).connects ||= []).push(c);
   return out;
 }
 
@@ -948,10 +952,12 @@ export function createArchitectureService({ config, projectsService, store, stat
     const multi = usable.length > 1;
     if (usable.length) {
       const parts = usable.map((c) => buildGraph(c.resources, { style, projectId: proj.id, configName: multi ? c.name : '' }));
+      const nodes = disambiguate(parts.flatMap((p) => p.nodes)).slice(0, MAX_NODES);
+      const drawn = new Set(nodes.map((n) => n.id));
       graph = {
-        nodes: disambiguate(parts.flatMap((p) => p.nodes)).slice(0, MAX_NODES),
+        nodes,
         edges: parts.flatMap((p) => p.edges),
-        connections: parts.flatMap((p) => p.connections),
+        connections: parts.flatMap((p) => p.connections).filter((c) => drawn.has(c.from) && drawn.has(c.to)),
         plumbing: {
           count: parts.reduce((a, p) => a + p.plumbing.count, 0),
           groups: Object.entries(parts.flatMap((p) => p.plumbing.groups).reduce((m, g) => ({ ...m, [g.label]: (m[g.label] || 0) + g.count }), {})).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : 1)),

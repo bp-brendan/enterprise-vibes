@@ -42,7 +42,9 @@ const TALKER_LANES = ['Compute', 'AI', 'Integration', 'Storage'];
  * was found for, and `hidden` counts the pairs left out.
  */
 export function connectionsGraph(data, { everything = false } = {}) {
-  const all = (data?.connections || []).map((c) => ({ ...c, kind: connectionKind(c) }));
+  // A picture saved earlier may name resources it doesn't hold.
+  const held = new Set((data?.nodes || []).map((n) => n.id));
+  const all = (data?.connections || []).filter((c) => held.has(c.from) && held.has(c.to)).map((c) => ({ ...c, kind: connectionKind(c) }));
   const shown = all.filter((c) => everything || c.kind === 'uses').map((c) => (everything ? c : { ...c, why: c.why.filter((w) => w.kind === 'uses') }));
   const ids = new Set(shown.flatMap((c) => [c.from, c.to]));
   const found = new Set(all.flatMap((c) => [c.from, c.to]));
