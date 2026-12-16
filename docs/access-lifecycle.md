@@ -2,7 +2,7 @@
 
 When someone presses **Deploy** in Workplane, several identities take turns. This page says which one acts at each step, what it can reach, and what is left afterwards. The first half is in plain words. The exact roles are in the [appendix](#appendix-the-exact-roles).
 
-It describes Workplane 2.8.5. Earlier versions don't have the project-creating role, and from 2.8.5 on the deploy profile also stops trusting projects that were deleted.
+Workplane links here from **Work with AI → Access** and the Team panel (**How access works**), always to the page of the version you run. This one describes Workplane 2.8.5. Earlier versions don't have the project-creating role, and from 2.8.5 on the deploy profile also stops trusting projects that were deleted.
 
 **The short version**
 
