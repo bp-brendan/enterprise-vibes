@@ -13,7 +13,7 @@ import { httpError, logError } from './errors.js';
 import { DEPLOYABLE_TYPE, offeringType } from './offeringTypes.js';
 import { friendlyFromError } from './platformLimits.js';
 import { createMutex } from './mutex.js';
-import { COMMUNITY_CATALOG_ID, compareVersions, flavorMatches, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, readyVersionsOnly, upstreamOf } from './services/ibmCatalog.js';
+import { COMMUNITY_CATALOG_ID, compareVersions, flavorMatches, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, readyVersionsOnly, upstreamOf, publisherFacts } from './services/ibmCatalog.js';
 
 const SWEEP_MS = 30_000;
 const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
@@ -134,6 +134,8 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
   /** One import (or update) job, start to finish. Never throws: the outcome is saved on the entry. */
   async function runImport(entry) {
     const updating = Boolean(entry.updating && !entry.updating.error);
+    /** What the import is doing now, for its tile: only steps that really happen, as they start. */
+    const step = (importStep) => patchEntry(entry.id, (d) => ({ ...d, importStep }));
     if (config.demoMode || !cm?.isLive()) {
       if (!config.demoMode) {
         // No team catalog or credentials (a local run): the entry stays in Workplane and deploys as before.
@@ -143,7 +145,10 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
         });
         return;
       }
-      await sleep(DEMO_IMPORT_MS);
+      for (const s of ['finding', 'copying', 'reading']) {
+        await step(s);
+        await sleep(DEMO_IMPORT_MS / 3);
+      }
       await patchEntry(entry.id, (d) => {
         const version = updating ? d.updating.version : d.targetVersion || d.version || '1.0.0';
         const { targetVersion: _t, updating: _u, importError: _e, ...rest } = d;
@@ -152,6 +157,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       return;
     }
     try {
+      await step('finding');
       const up = await resolveUpstream(entry);
       if (!up) throw Object.assign(new Error('not found'), { statusCode: 404, notFoundAnywhere: true });
       const source = await readUpstream(up);
@@ -169,18 +175,26 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       let target = entry.privateOfferingId ? await cm.getTeamOffering(entry.privateOfferingId) : null;
       if (!target && siblingId) target = await cm.getTeamOffering(siblingId);
       if (!target) target = await cm.findTeamOffering(entry.name);
+      await step('copying');
+      // The publisher's record says something only about versions Workplane copied: one that was already there under the
+      // same name may be another build. Copies from an earlier import keep the record they came with.
+      const copied = new Map();
       for (const v of picks) {
         if (target && hasVersion(target, version, v.flavor?.name)) continue;
         const created = await cm.importVersion({ offeringId: target?.id || '', name: entry.name, label: entry.label, version: v });
         if (!target) target = created?.id ? created : null;
+        copied.set(String(v.flavor?.name || ''), publisherFacts(v));
       }
+      await step('reading');
       const fresh = (target?.id && (await cm.getTeamOffering(target.id))) || target;
       const mine = versionsAt(fresh, version, scope);
       // Drafts are for catalog editors only: make what was imported usable by the deploy profile (catalog Viewer).
       for (const v of mine) await cm.makeUsable?.(fresh, v);
       const privateVersions = mine
         .filter((v) => typeof v.version_locator === 'string')
-        .map((v) => ({ flavor: String(v.flavor?.name || ''), label: String(v.flavor?.label || v.flavor?.name || ''), locator: v.version_locator }));
+        .map((v) => ({ flavor: String(v.flavor?.name || ''), label: String(v.flavor?.label || v.flavor?.name || ''), locator: v.version_locator }))
+        .map((v) => ({ ...v, publisher: copied.get(v.flavor) || (entry.privateVersions || []).find((x) => x.locator === v.locator)?.publisher }))
+        .map(({ publisher, ...v }) => (publisher ? { ...v, publisher } : v));
       const variables = normalizeCatalogConfigVars((mine[0] || picks[0])?.configuration);
       await patchEntry(entry.id, (d) => {
         const { targetVersion: _t, updating: _u, importError: _e, updateAvailable, ...rest } = d;

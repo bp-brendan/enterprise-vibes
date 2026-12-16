@@ -850,3 +850,73 @@ test('catalog.json offerings become pre-releases too', async () => {
     await t.cleanup();
   }
 });
+
+test('an import records each step as it starts, keeps the publisher\'s facts, and claims no validation it can\'t prove', async () => {
+  // The team catalog's list carries its versions, as IBM's does, once `whole` is set.
+  let whole = null;
+  const t = await setup({ routes: (method, p) => (whole && method === 'GET' && p === `/catalogs/${TEAM}/offerings` ? { body: { resources: structuredClone([...whole.values()]) } } : null) });
+  try {
+    Object.assign(t.cm.upstream.kinds[0].versions[0], { state: { current: 'consumable' }, metadata: { est_deploy_time: 180000000000 } });
+    const steps = [];
+    const update = t.store.updateConfig;
+    t.store.updateConfig = async (patch) => {
+      const s = patch.teamCatalogDAs?.[0]?.importStep;
+      if (s && steps.at(-1) !== s) steps.push(s);
+      return update(patch);
+    };
+    await t.add();
+    await t.run();
+    assert.deepEqual(steps, ['finding', 'copying', 'reading']);
+    const e = await t.entry();
+    assert.equal(e.importStep, undefined, 'gone once it is done');
+    assert.deepEqual(e.privateVersions.map((v) => v.publisher), [{ validated: true, estimateMs: 180000 }, { validated: false }]);
+    const shown = (await t.catalogService.getTeamCatalog(await t.store.getConfig())).privateOfferings[0].privateVersions;
+    assert.deepEqual(shown.map((v) => [v.validated, v.estimateMs, v.publisher]), [['publisher', 180000, undefined], ['no', undefined, undefined]]);
+    await t.store.updateConfig({ teamCatalogDAs: [{ ...e, privateVersions: e.privateVersions.map(({ publisher: _p, ...v }) => v) }] });
+    const unknown = (await t.catalogService.getTeamCatalog(await t.store.getConfig())).privateOfferings[0].privateVersions;
+    assert.deepEqual(unknown.map((v) => v.validated), [undefined, undefined], 'no record to go by: nothing is said');
+    await t.importer.checkUpdates({ force: true });
+    assert.equal((await t.entry()).privateVersions[0].publisher, undefined, 'an older entry may not be a copy of this one: still nothing');
+    await t.store.updateConfig({ teamCatalogDAs: [e] });
+
+    // The team catalog's own record of the copy says validated. IBM may have copied that too, so only a validation
+    // that finished after the copy was made counts as this account's.
+    whole = t.cm.team;
+    const copy = [...t.cm.team.values()][0].kinds[0].versions[0];
+    const says = async (record, publisher = true) => {
+      Object.assign(copy, { created: undefined, validation: undefined }, record);
+      await t.store.updateConfig({ teamCatalogDAs: [publisher ? e : { ...e, privateVersions: e.privateVersions.map(({ publisher: _p, ...v }) => v) }] });
+      const svc = createCatalogService(t.cfg, { iamClient: fakeIam, fetchImpl: t.cm.fetchImpl });
+      return (await svc.getTeamCatalog(await t.store.getConfig())).privateOfferings[0].privateVersions[0].validated;
+    };
+    const created = '2026-12-10T10:00:00Z';
+    const at = (validated) => ({ created, state: { current: 'validated' }, validation: { state: 'valid', validated } });
+    assert.equal(await says(at('2026-12-11T10:00:00Z')), 'account');
+    assert.equal(await says(at('2026-10-01T10:00:00Z')), 'publisher', 'a copied record is the publisher\'s');
+    assert.equal(await says(at('2026-10-01T10:00:00Z'), false), undefined, 'unsure: nothing');
+    assert.equal(await says({ state: { current: 'consumable' } }, false), undefined);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('a version that was already in the team catalog gets no publisher record: it may be another build', async () => {
+  const t = await setup();
+  try {
+    await t.add();
+    await t.run();
+    const first = await t.entry();
+    assert.equal(first.privateVersions[0].publisher.validated !== undefined, true);
+    // The entry is gone from Workplane, the product stays in the catalog, and someone adds it again.
+    await t.store.updateConfig({ teamCatalogDAs: [] });
+    const imports = t.cm.imports().length;
+    await t.add();
+    await t.run();
+    const again = await t.entry();
+    assert.equal(t.cm.imports().length, imports, 'nothing was copied');
+    assert.equal(again.importState, 'ready');
+    assert.deepEqual(again.privateVersions.map((v) => [v.locator, v.publisher]), first.privateVersions.map((v) => [v.locator, undefined]));
+  } finally {
+    await t.cleanup();
+  }
+});

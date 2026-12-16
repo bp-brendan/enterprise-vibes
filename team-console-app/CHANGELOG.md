@@ -24,6 +24,15 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Deploy after a teardown** starts a new self-destruct timer and shows when it ends. The project no longer stays labelled **Torn down**, and it's torn down again when the new timer runs out.
 - **Two new checks** (outputs and plan warnings): `projects_authorizations_note` when IBM Cloud Projects isn't set up in the account yet, and `deploy_lite_note` when the account's free Lite instances are in a group deploys can't reach. [More](../docs/team-console.md#one-click-deploy-templates).
 
+**See what's running, and for how long** ([docs](../docs/team-console.md#deploy-progress))
+
+- **Before you deploy:** the confirm says whether that exact version was validated, and by whom, and about how long it takes: your team's own deploys of it when there are some, else the publisher's figure.
+- **Start a project stays open after Deploy** and shows the steps, the time so far and about how long is left, then what's ready or what went wrong. Close it, reload or open it again later: running deploys are at the top. The tile and the project's details show the same facts.
+- **One spinner means something is working,** on tiles, in details, in **Status pulse** and on templates being added. It stops when the page is offline or IBM Cloud doesn't answer, and stays still with reduced motion.
+- **Status pulse has one quiet In progress row** below everything that needs attention. It never counts as needing attention, for people, Ask or agents. **Deploy again** takes the last failure out of Status pulse right away.
+- **Adding a template** shows its real steps, and the **Team catalog** tab shows that it's running, done or failed. The button you pressed takes you to the new tile.
+- **Fix: project tiles jumped back and forth** without stopping at some window widths when there were more than two rows.
+
 **Errors you can read**
 
 - A failed call shows one plain sentence and what to do next, never JSON. The transaction ID is under **Details** (Admins also see what IBM Cloud answered).

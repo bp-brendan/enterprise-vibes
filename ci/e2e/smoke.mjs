@@ -200,7 +200,7 @@ async function panelStability(page, vp, close) {
 }
 
 /**
- * Team catalog import (Workplane demo): add an IBM Cloud architecture, see its tile at once as "Importing…", then
+ * Team catalog import (Workplane demo): add an IBM Cloud architecture, see its tile at once as "Adding…", then
  * "Ready ✓" in place (no layout jump of the tile above it); axe on the importing and ready tiles and on the
  * template's Team settings view.
  */
@@ -237,7 +237,7 @@ async function catalogImport(page, { app, vp, theme, errors, close }) {
   }
   await root.locator('[role="tab"]').first().click();
   const tile = root.locator('.tc-da-card', { has: page.locator(`.tc-da-title:text-is(${JSON.stringify(tileTitle)})`) }).first();
-  try { await tile.locator('text=Importing').first().waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${label}: the new tile didn't show "Importing…" at once`); }
+  try { await tile.locator('text=Adding…').first().waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${label}: the new tile didn't show "Adding…" at once`); }
   const top = await root.locator('.tc-da-card').first().boundingBox();
   await axe(page, `${label} › importing`, '#tc-drawer', theme);
   try { await tile.locator('text=Ready ✓').waitFor({ state: 'visible', timeout: 12000 }); } catch { fail(`${label}: the tile never became "Ready ✓"`); }
@@ -259,6 +259,81 @@ async function catalogImport(page, { app, vp, theme, errors, close }) {
   checkErrors(errors, label);
   await close();
   summary.push(`${label}: importing → ready, team settings`);
+}
+
+/**
+ * Deploy progress (Workplane demo plays the stages in seconds): the confirm's facts, the steps in its place after
+ * Deploy, the same deploy on Home (tile and Status pulse) and at the top of the panel after a reload, then one that
+ * finishes and one that fails. Nothing overflows, and the marks stay still with reduced motion (this run's setting).
+ */
+async function deployProgress(page, { app, vp, theme, errors, close, base }) {
+  const label = `${app} ${vp.name} ${theme.name} deploy-progress`;
+  const before = await (await fetch(`${base}/api/config`)).json();
+  const saved = before.teamCatalogDAs || before.config?.teamCatalogDAs || [];
+  const put = (list) => fetch(`${base}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ teamCatalogDAs: list }) });
+  const template = (id) => ({ id, name: id, label: `Template ${id}`, flavor: 'Quickstart', importState: 'ready', variables: [{ key: 'prefix', default: 'dev' }, { key: 'resource_group_name', default: '' }], team: { oneClick: true } });
+  const suffix = `${vp.name}-${theme.name}`;
+  const ids = [`good-${suffix}`, `fail-${suffix}`];
+  await put([...saved, ...ids.map(template)]);
+  const root = page.locator('#tc-drawer');
+  const open = async () => {
+    await page.locator('#tc-btn-new-project').first().click();
+    await root.locator(`[data-da-id="${ids[0]}"]`).waitFor({ state: 'visible', timeout: 8000 });
+  };
+  await page.reload();
+  await page.locator('.tc-project-card').first().waitFor();
+  await open();
+  // The second create takes a while to answer, so the project list refreshes (every 2 seconds in the demo) in between.
+  let creates = 0;
+  await page.route('**/api/projects', async (route) => {
+    if (route.request().method() === 'POST' && (creates += 1) === 2) await new Promise((r) => setTimeout(r, 5000));
+    await route.continue();
+  });
+  for (const id of ids) {
+    const card = root.locator(`[data-da-id="${id}"]`);
+    await card.locator('.tc-da-actions button:has-text("Deploy")').click();
+    if (!/Validated by the publisher[\s\S]*About 6 min/.test(await card.locator('.tc-deploy-facts').innerText())) fail(`${label}: the confirm doesn't say whether the version was validated and how long it takes`);
+    await card.locator('.tc-deploy-confirm button:text-is("Deploy")').click();
+    await card.locator('.tc-deploy-steps').waitFor({ state: 'visible', timeout: 5000 });
+    if (await card.locator('.tc-deploy-confirm').count()) fail(`${label}: the confirm is still there after Deploy`);
+  }
+  const second = root.locator(`[data-da-id="${ids[1]}"] .tc-deploy-progress`);
+  await page.waitForTimeout(3500);
+  if (!/Creating the project/.test(await second.innerText().catch(() => ''))) fail(`${label}: a refresh dropped the project still being created`);
+  if (!/2 things in progress/.test(await page.locator('#tc-pulse-work').innerText())) fail(`${label}: Status pulse lost one of two overlapping deploys`);
+  await second.locator('text=/Validating/').first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => fail(`${label}: the second deploy's progress never came back`));
+  await page.unroute('**/api/projects');
+  await axe(page, `${label} › running`, '#tc-drawer', theme);
+  await shot(page, app, vp, `${theme.name}-deploy-running`);
+  // Someone reloads (or another person looks) mid-deploy.
+  await page.reload();
+  await page.locator('.tc-state-pill.is-working').first().waitFor({ state: 'visible', timeout: 8000 });
+  if (!/in progress/i.test(await page.locator('#tc-pulse-work').innerText())) fail(`${label}: Status pulse has no "In progress" row`);
+  if (await page.evaluate(() => document.getAnimations().some((a) => /tc-work/.test(a.animationName || '')))) fail(`${label}: a work mark moves with reduced motion`);
+  await shot(page, app, vp, `${theme.name}-deploy-home`);
+  await open();
+  const runs = root.locator('.tc-panel-runs');
+  await runs.waitFor({ state: 'visible', timeout: 5000 });
+  await runs.locator(`text=good-${suffix}-dev is deployed`).waitFor({ state: 'visible', timeout: 40_000 }).catch(() => fail(`${label}: the finished deploy isn't shown`));
+  await runs.locator('button:has-text("Deploy again")').waitFor({ state: 'visible', timeout: 20_000 }).catch(() => fail(`${label}: the failed deploy has no Deploy again`));
+  await axe(page, `${label} › ended`, '#tc-drawer', theme);
+  for (const t of await smallTargets(page, '.tc-panel-runs')) fail(`${label}: target under 44×44 px: ${t}`);
+  if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail(`${label}: the page overflows sideways`);
+  await shot(page, app, vp, `${theme.name}-deploy-ended`);
+  // Deploy again: the last failure leaves Status pulse at once, and the run ends by itself.
+  const failedItem = page.locator('#tc-status-stack .tc-status-block.tone-red', { hasText: `fail-${suffix}-dev` });
+  await failedItem.first().waitFor({ state: 'attached', timeout: 8000 }).catch(() => fail(`${label}: the failure isn't in Status pulse`));
+  await runs.locator('button:has-text("Deploy again")').first().click();
+  await runs.locator(`text=/fail-${suffix}-dev: Validating/`).waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail(`${label}: Deploy again shows no progress`));
+  await page.waitForTimeout(700);
+  if (await failedItem.count()) fail(`${label}: Status pulse still shows the last failure beside the new run`);
+  await runs.locator('button:has-text("Deploy again")').waitFor({ state: 'visible', timeout: 20_000 }).catch(() => fail(`${label}: the second run never ended`));
+  checkErrors(errors, label);
+  await close();
+  await put(saved);
+  await page.reload();
+  await page.locator('.tc-project-card').first().waitFor();
+  summary.push(`${label}: two at once, reload, deployed, failed, deploy again`);
 }
 
 /** The "/" skill type-ahead: rows at full height (no clipped slivers of the description), no list markers. */
@@ -579,6 +654,20 @@ async function workplane(browser) {
       }
     }
     if (VIEWPORTS.some((v) => v.name === '1440')) await diagramThemes(browser, srv);
+    // Last, because the projects it starts stay in the demo and become Home's first tiles.
+    for (const theme of TS_THEMES.filter((t) => t.name === 'light')) {
+      await setWorkplaneTheme(srv.base, theme.theme);
+      for (const vp of VIEWPORTS) {
+        const { context, page, errors } = await openPage(browser, vp, srv.base, { colorScheme: theme.colorScheme });
+        const close = async () => {
+          await page.locator('#tc-drawer-close').click();
+          await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`workplane ${vp.name} deploy-progress: drawer did not close`));
+        };
+        await page.goto(srv.base, { waitUntil: 'load' });
+        await deployProgress(page, { app: 'workplane', vp, theme, errors, close, base: srv.base });
+        await context.close();
+      }
+    }
   } finally { srv.stop(); }
 }
 
