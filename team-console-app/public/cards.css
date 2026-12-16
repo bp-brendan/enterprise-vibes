@@ -64,3 +64,7 @@ button.tc-micro:hover { border-color: var(--tc-accent-blue); }
 .tc-cards-problem { margin: 0; font-size: 0.84rem; color: var(--tc-ink-primary); }
 .tc-chat-cards { display: flex; flex-direction: column; gap: 0.6rem; margin: 0.5rem 0; }
 @media (forced-colors: active) { .tc-micro, .tc-dcard { border-color: CanvasText; } .tc-cardbars-bar { background: CanvasText; } }
+/* An answer's own list styles don't apply inside a card. */
+.tc-chat-msg .tc-cardlist, .tc-chat-msg .tc-micro-row { margin: 0; padding: 0; }
+.tc-chat-msg .tc-cardlist li { margin: 0; }
+.tc-cards-preview { margin-top: 0.6rem; }

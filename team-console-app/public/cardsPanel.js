@@ -144,8 +144,9 @@ function drawList(panel, onAdd) {
         }
       }) : null,
       el('div', { class: 'tc-cards-acts' }, [
-        c.enabled && !c.pinnable ? el('span', { class: 'tc-muted-sm', text: 'For Ask only: it has no single value to show as a chip' }) : null,
-        c.enabled && c.pinnable ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `${mine ? 'Unpin chip from' : 'Pin chip to'} my Home: ${c.card.title}`, text: mine ? 'Unpin chip from my Home' : 'Pin chip to my Home', onClick: act(() => setPin(pin, !mine)) }) : null,
+        c.enabled && !c.pinnable ? el('span', { class: 'tc-muted-sm', text: 'For Ask only: no state rules, so no chip for Home' }) : null,
+        c.enabled && c.pinnable && (mine || !team) ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `${mine ? 'Unpin chip from' : 'Pin chip to'} my Home: ${c.card.title}`, text: mine ? 'Unpin chip from my Home' : 'Pin chip to my Home', onClick: act(() => setPin(pin, !mine)) }) : null,
+        team && !admin ? el('span', { class: 'tc-muted-sm', text: 'On everyone’s Home' }) : null,
         admin && c.enabled && c.pinnable ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', disabled: pinsLocked || readOnly, 'aria-label': `${team ? 'Take chip off' : 'Put chip on'} everyone’s Home: ${c.card.title}`, text: team ? 'Take chip off everyone’s Home' : 'Put chip on everyone’s Home', onClick: act(() => setTeamPin(pin, !team)) }) : null,
         admin ? ui.toggleButton({ labels: ['See JSON', 'Hide JSON'], className: 'tc-btn-subtle tc-btn-xs', onToggle: (open) => { jsonBox.hidden = !open; } }) : null,
         admin && !c.starter ? ui.confirmButton({ text: c.replaces ? 'Go back to Workplane’s' : 'Delete', confirmText: 'Click again to confirm', ariaLabel: `Delete ${c.card.title}`, disabled: readOnly, onConfirm: async () => {
@@ -284,7 +285,7 @@ function drawForm(panel, start, onBack) {
     }
     const micro = d.type === 'micro';
     if (!micro) {
-      parts.push(field('When there’s nothing to show', input(d.empty, (v) => { d.empty = v; }, { maxlength: CARD_LIMITS.empty, placeholder: 'Nothing matches right now.' })));
+      if (d.type !== 'number') parts.push(field('When there’s nothing to show', input(d.empty, (v) => { d.empty = v; }, { maxlength: CARD_LIMITS.empty, placeholder: 'Nothing matches right now.' })));
       const toggle = check(d.type === 'number' ? 'Give it a chip for Home: its figure and a state' : 'Give it a chip for Home: how many there are, and a state', d.chip, (on) => { d.chip = on; drawDynamic(); });
       toggle.querySelector('input').id = 'tc-card-chip';
       parts.push(toggle);

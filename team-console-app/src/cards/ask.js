@@ -129,6 +129,6 @@ export function mockDraft(prompt) {
   const where = { ...(status ? { status } : {}), ...(region ? { region } : {}) };
   const title = `${status ? `${status.charAt(0).toUpperCase()}${status.slice(1)} projects` : 'Projects'}${region ? ` in ${region}` : ''}`;
   if (/chart|graph/.test(p)) return JSON.stringify({ title: `${title} by region`, type: 'chart', source: 'projects', ...(Object.keys(where).length ? { where } : {}), group: 'region' });
-  if (/list|table|which/.test(p)) return JSON.stringify({ title, type: 'list', source: 'projects', ...(Object.keys(where).length ? { where } : {}), fields: ['project', 'state'], limit: 5 });
+  if (/list|table|which/.test(p)) return JSON.stringify({ title, type: 'list', source: 'projects', ...(Object.keys(where).length ? { where } : {}), fields: ['project', 'state'], limit: 5, ...(status === 'failed' || status === 'attention' ? { states: [{ when: { gte: 1 }, state: status === 'failed' ? 'bad' : 'warning' }], otherwise: { state: 'good', word: 'None' } } : {}) });
   return JSON.stringify({ title, type: 'micro', source: 'projects', ...(Object.keys(where).length ? { where } : {}), measure: 'count', fields: ['label', 'value'], states: [{ when: { gte: 1 }, state: status === 'healthy' ? 'good' : 'bad' }], otherwise: { state: status === 'healthy' ? 'warning' : 'good', word: 'None' } });
 }

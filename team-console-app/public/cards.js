@@ -185,6 +185,8 @@ export async function setTeamPin(pin, on) {
 export function pinButton(result, filters = null, { onChange = null } = {}) {
   if (!result.pinnable || !result.name) return null;
   const pin = pinOf(result, filters);
+  // Everyone's Home has it already, so a pin of one's own would change nothing.
+  if (isTeamPinned(pin) && !isPinned(pin)) return h.el('span', { class: 'tc-muted-sm', text: 'On everyone’s Home' });
   const btn = h.el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs' });
   const draw = () => {
     const on = isPinned(pin);
@@ -212,7 +214,7 @@ export function pinButton(result, filters = null, { onChange = null } = {}) {
 export function openFullCard(result, filters = null) {
   const { el, ui } = h;
   h.openDrawer('card', result.title, `From ${CARD_SOURCES[result.source].label}`, 460, async (body) => {
-    const wrap = el('div', { 'aria-busy': 'true' }, [ui.skeletonTable({ rows: 4, cols: 3 })]);
+    const wrap = el('div', { class: 'tc-cards-panel', 'aria-busy': 'true' }, [ui.skeletonTable({ rows: 4, cols: 3 })]);
     body.append(wrap);
     const load = async () => {
       try {
