@@ -19,7 +19,7 @@
       `   Without MCP, the same guide is at GET ${base}/api/agent-guide with the same Authorization header.`,
       `4. Edit with read_file and write_file.${carbon ? ' Run validate_carbon before every save.' : ' In Carbon mode, run validate_carbon before saving.'}`,
       '5. To undo, use list_versions and restore_version.',
-      "6. You can't share the site or manage keys: I do that in Share & export."
+      "6. You can't share the site or manage keys: I do that in the studio."
     ].join('\n');
   }
 

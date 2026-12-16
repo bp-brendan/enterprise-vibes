@@ -2,7 +2,7 @@
 
 **Your own private vibe-coding studio and website host, in your IBM Cloud account, at \$0 a month on free plans.**
 
-Drop in an `.html` file or a `.zip` of a static site, edit it with a live preview (by hand, with the built-in AI assistant, or with your own coding agent from one Agent Connect prompt), deploy from a repo on every push, and share it with an expiring link. Every save is versioned, and you can export everything at any time.
+Drop in an `.html` file or a `.zip` of a static site, edit it with a live preview (with the built-in AI assistant, or with your own coding agent from one Agent Connect prompt), deploy from a repo on every push, and share it with an expiring link. Every save is versioned, and you can export everything at any time.
 
 *An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.*
 
@@ -24,7 +24,7 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
 - **Works with coding agents.** IBM Bob, Claude Code, Cursor and other MCP clients can read, write, upload and roll back files once you create an agent token in the studio. See [`AGENTS.md`](AGENTS.md).
   <sub>Streamable HTTP MCP at `/api/mcp`, 14 tools (17 with Vibes Data)</sub>
 - **Deploy from a repo.** Push to GitHub (or GitLab, Bitbucket, any CI) and the site updates, with each deploy saved as a snapshot named after the commit. Private repos use a ready-made GitHub Actions workflow and a deploy key that can only upload; public repos can skip CI and use a webhook. See [Deploy from a repo](docs/deploy-from-repo.md).
-  <sub>Studio → Code → Connect a repo · deploy keys hashed in the bucket · 1 deploy a minute per key, 30 a day</sub>
+  <sub>Studio → ⋮ → Upload → Connect a repo · deploy keys hashed in the bucket · 1 deploy a minute per key, 30 a day</sub>
 - **No stored cloud API keys.** Each app gets a short-lived identity from IBM Cloud instead of a key. The studio can write only its own bucket; the site app can only read it.
   <sub>IAM Trusted Profiles · bucket-scoped access</sub>
 
@@ -34,7 +34,7 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
 
 **Build the small tools your team keeps asking for, and let colleagues use them by signing in.** Pick the **Internal Tools Studio** flavor and you get:
 
-- **Tools your colleagues sign in to, without ever seeing your studio.** Invite people by email in the studio's **People** panel; App ID emails them a link to set a password. Removing someone ends their access within 30 seconds.
+- **Tools your colleagues sign in to, without ever seeing your studio.** Invite people by email in the studio's **⋮ → People** panel; App ID emails them a link to set a password. Removing someone ends their access within 30 seconds.
 - **Saved data with rules you set.** Pages save items into collections through a small API on the site (`_data/`), with a ready-made browser client. Choose per collection: only you, colleagues read, colleagues write their own, submit-only (a form nobody else can read), or public read.
 - **Two tools to start from:** a request form with your review table, and a team tracker with an inline status.
 - **Pages that stay consistent and work on phones.** Carbon in enforce mode refuses a save that breaks the design or layout rules.
@@ -55,7 +55,7 @@ Still \$0 on free plans: the data lives in IBM Cloudant Lite (1 GB), and App ID'
 - **First load after idle takes 10–20 seconds.** Both apps scale to zero when nobody is using them, which is what keeps them free.
 
 > [!WARNING]
-> **IBM deletes Lite service instances after 30 days without development activity**, and your site files go with the storage instance. Back up regularly: click **Export ZIP** in the studio, and use **Versions** for rollbacks. Uploading an exported ZIP again restores the whole site. If you need storage that is never reclaimed, set the hidden input `cos_plan = "standard"` (pay-as-you-go, a few cents a month at this size).
+> **IBM deletes Lite service instances after 30 days without development activity**, and your site files go with the storage instance. Back up regularly: choose **⋮ → Export → ZIP** in the studio, and use **⋮ → History** for rollbacks. Uploading an exported ZIP again restores the whole site. If you need storage that is never reclaimed, set the hidden input `cos_plan = "standard"` (pay-as-you-go, a few cents a month at this size).
 
 > [!WARNING]
 > **Deployments in one account share Lite instances, and undeploying can delete another deployment's data.** The second deployment puts its bucket, AI project and database inside the instances the first one created. Undeploying the first deletes those instances **with everything in them**, including the other deployments' sites, versions and saved data. Before you undeploy, check what else uses the instances, export every site, and undeploy the deployment that created them last. See [Undeploy](docs/undeploy.md).
@@ -127,7 +127,7 @@ You can always get back in: anyone who can edit and deploy the configuration in 
 
 | `share_mode` (hidden input) | Who can see the site |
 | --- | --- |
-| `link` (default for new deployments) | Only people with an unexpired link you create with **Share & export** |
+| `link` (default for new deployments) | Only people with an unexpired link you create with **⋮ → Share** |
 | `public` | Anyone with the site address; links also work |
 | `private` | Only you, in the studio preview; links are turned off |
 | `users` (Internal Tools default) | You and the colleagues you invite, after signing in; links also work |

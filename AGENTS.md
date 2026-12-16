@@ -4,7 +4,7 @@
 
 Enterprise Vibes Clubhouse is a single-owner studio and static website host that runs in the user's own IBM Cloud account on free plans. This repo holds the app (`app/`, zero-dependency Node.js 22), the Terraform deployable architecture (`solutions/quickstart/`) and the catalog manifest (`ibm_catalog.json`).
 
-A live deployment gives you its own personalized guide: Studio → **AI builder** → **Agent Connect** → **Advanced** → *Download AGENTS.md*, or `GET /api/agent-guide`.
+A live deployment gives you its own personalized guide: Studio → **Work with AI** → **Agent Connect** → **Advanced** → *Download AGENTS.md*, or `GET /api/agent-guide`.
 
 ---
 
@@ -40,7 +40,7 @@ A live deployment gives you its own personalized guide: Studio → **AI builder*
 
 ## 4. Connecting over MCP
 
-1. The owner opens the studio, opens **AI builder** → **Agent Connect** (or **Upload** → *Working with AI?*) and clicks **Generate prompt**. That creates an agent token (`ev_agent_…`; off by default, up to 5 active, expires in 7, 30 (default) or 90 days, revocable under *Active keys*, where **Regenerate prompt** replaces a key and shows a new prompt) and shows it once, inside a ready-to-paste prompt for the agent.
+1. The owner opens the studio, opens **Work with AI** → **Agent Connect** (or **⋮** → **Upload** → *Working with AI?*) and clicks **Generate prompt**. That creates an agent token (`ev_agent_…`; off by default, up to 5 active, expires in 7, 30 (default) or 90 days, revocable under *Active keys*, where **Regenerate prompt** replaces a key and shows a new prompt) and shows it once, inside a ready-to-paste prompt for the agent.
 2. Paste the prompt into your agent, or add the MCP config yourself from Agent Connect → **Advanced** (or [`.bob/mcp.json.example`](.bob/mcp.json.example)): `"type": "streamable-http"`, `POST <studio origin>/api/mcp`, header `Authorization: Bearer <token>`.
 3. Browsers on other origins are refused; use the endpoint from a local agent or CLI.
 
@@ -67,7 +67,7 @@ Carbon tools work in any mode; saves are only checked when `design_system = carb
 
 ### REST equivalents (same Bearer token)
 
-- `GET /api/site` · `GET /api/site/file?path=…` (raw bytes, any file type) · `PUT /api/site/file` `{ "path", "content", "summary" }` · `DELETE /api/site/file?path=…`
+- `GET /api/site` · `GET /api/site/file?path=…` (raw bytes, any file type) · `PUT /api/site/file` `{ "path", "content", "summary", "baseSha"? }` (optional `baseSha`, the `X-Content-SHA256` of the file you read: the save fails with `409` and `code: "file_changed"` if it changed since; `null` means there was no such file) · `DELETE /api/site/file?path=…`
 - `POST /api/site/upload` `{ "fileName", "dataBase64" }` · `GET /api/site/export?format=zip|html`
 - `GET /api/site/versions` · `GET /api/site/versions/<versionId>` · `GET /api/site/versions/<versionId>/file?path=…` · `POST /api/site/versions/<versionId>/restore` `{ "path"? }` · `POST /api/site/versions/<versionId>/pin` `{ "pinned" }`
 - `GET /api/posture` · `GET /api/agent-guide` · `GET /api/carbon/templates[/<name>]` · `POST /api/carbon/validate`
@@ -76,13 +76,13 @@ Write requests must send `Content-Type: application/json` (DELETE excepted).
 
 ## 5. What agent tokens cannot do
 
-Owner-only (agent tokens get `403`): creating or revoking agent tokens or deploy keys, connecting a repo, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), inviting or removing colleagues (`/api/users*`), the studio Data panel API (`/api/data*`, including restore), setting a collection to `public-read`, and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. The preview URL an agent token gets (`siteUrl` in `GET /api/site` and MCP) opens every page and reads saved data, but can't add, change or delete items. An agent can still publish page JavaScript, which runs with the owner's data rights when the owner opens the page. To share the site, ask the owner to use the studio's **Share & export** panel.
+Owner-only (agent tokens get `403`): creating or revoking agent tokens or deploy keys, connecting a repo, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), inviting or removing colleagues (`/api/users*`), the studio Data panel API (`/api/data*`, including restore), setting a collection to `public-read`, and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. The preview URL an agent token gets (`siteUrl` in `GET /api/site` and MCP) opens every page and reads saved data, but can't add, change or delete items. An agent can still publish page JavaScript, which runs with the owner's data rights when the owner opens the page. To share the site, ask the owner to use **⋮ → Share** in the studio.
 
 Invited colleagues never get studio credentials: they can't reach the studio, `/api/*`, MCP or agent tokens at all; they only use hosted pages and `/_data` under the collection rules.
 
 ## 6. Deploy from a repo
 
-To publish on every push, the owner opens Studio → **Code** → **Connect a repo** ([docs/deploy-from-repo.md](docs/deploy-from-repo.md)):
+To publish on every push, the owner opens Studio → **⋮** → **Upload** → **Connect a repo** ([docs/deploy-from-repo.md](docs/deploy-from-repo.md)):
 
 - **Deploy keys** (`ev_deploy_…`, a separate token type): owner-created, SHA-256 hashed, 30/90/180/365 days, at most 5 active, revocable. They may only `POST /api/site/upload` (`.zip` or `.html`, with optional `commit`, `ref`, `repo`) and `GET /api/site/versions`; every other route, MCP included, is `403`. Snapshots read "Deployed from <repo>@<sha7> (<ref>)".
 - **GitHub Actions workflow** generated by the studio (also [`examples/github-actions/deploy-to-clubhouse.yml`](examples/github-actions/deploy-to-clubhouse.yml)), plus a curl snippet for other CI. Private repos use this.

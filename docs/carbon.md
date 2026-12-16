@@ -15,11 +15,11 @@ Choose how strict the check is with `design_enforcement`:
 
 | `design_enforcement` | What happens when you save a page with problems |
 | --- | --- |
-| `report` (default) | The page is saved. A **Carbon check** panel above the editor lists errors and warnings with line numbers and a suggested fix. |
+| `report` (default) | The page is saved. The **Carbon check** lists errors and warnings with line numbers and a suggested fix: in the AI builder after an AI change, in **Upload** after an upload or a new page. |
 | `enforce` | Pages with **errors** are not saved (the API returns `422`); warnings still save. Raw HTML controls that have a Carbon equivalent count as errors. |
 | `off` | No checks. Templates and Carbon tools are still available. |
 
-The studio header shows a Carbon badge, and **Security Posture** shows the mode.
+**⋮ → Security Posture** shows the mode.
 
 ## What you get in the studio
 
@@ -32,7 +32,7 @@ The studio header shows a Carbon badge, and **Security Posture** shows the mode.
 
 ## What the check looks at
 
-The same rules run on every save path: the editor, HTML and ZIP uploads, the AI assistant, and MCP or REST writes from agents. Restoring a version or resetting to the starter is never blocked.
+The same rules run on every save path: HTML and ZIP uploads, new pages from a template, the AI builder, and MCP or REST writes from agents. Restoring a version or resetting to the starter is never blocked.
 
 - **Components:** unknown `cds-*` tags (with "did you mean" suggestions), Carbon components not included in this studio's bundle, self-closing or unclosed custom elements.
 - **Attributes:** unknown or deprecated attributes, invalid values (for example a `kind` that doesn't exist), boolean attributes written as `="false"` (which still turns them on).

@@ -6,7 +6,7 @@ output "studio_url" {
 }
 
 output "site_url" {
-  description = "Your hosted site, on its own address. Opens for everyone when share_mode is 'public', and for signed-in people (you and invited colleagues) when it is 'users'; in 'link' or 'private' mode the bare address serves no pages, so create share links in the studio's Share & export panel."
+  description = "Your hosted site, on its own address. Opens for everyone when share_mode is 'public', and for signed-in people (you and invited colleagues) when it is 'users'; in 'link' or 'private' mode the bare address serves no pages, so create share links in the studio (More menu, then Share)."
   value       = "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/"
 }
 

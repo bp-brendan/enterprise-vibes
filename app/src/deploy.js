@@ -484,7 +484,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
 
     const job = runWebhookDeploy(watch, sha, delivery).finally(() => pendingDeploys.delete(job));
     pendingDeploys.add(job);
-    return { status: 202, body: { ok: true, accepted: true, commit: sha, message: `Accepted ${sha.slice(0, 7)}; deploying in the background. The studio's Code panel shows the result.` } };
+    return { status: 202, body: { ok: true, accepted: true, commit: sha, message: `Accepted ${sha.slice(0, 7)}; deploying in the background. The studio shows the result in Upload, Connect a repo.` } };
   }
 
   return {
