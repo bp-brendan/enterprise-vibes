@@ -42,6 +42,14 @@ test('card schema: the starters are valid; anything that could carry code, marku
     'micro with nothing to fall back to': { ...micro, otherwise: undefined },
     'rules with nothing to fall back to': { ...list, otherwise: undefined },
     'a digit in a state’s word': { ...micro, otherwise: { state: 'good', word: '0 failed' } },
+    'a phrase that says what the card doesn’t count': { ...list, where: { region: 'eu-de' } },
+    'a phrase without its number': { ...micro, phrase: { many: 'Failed deploys' } },
+    'a figure in a phrase': { ...micro, phrase: { many: '{n} of 9 failed deploys' } },
+    'other braces in a phrase': { ...micro, phrase: { many: '{n} failed {x}' } },
+    'a long phrase': { ...micro, phrase: { many: `{n} ${'x'.repeat(40)}` } },
+    'a phrase with no chip to be on': { ...list, states: undefined, otherwise: undefined },
+    'a list for a text filter': { ...list, where: { ...list.where, region: ['eu-de', 'us-south'] } },
+    'an empty list of values': { ...micro, where: { status: [] } },
     'inherited name as a key': JSON.parse(`{"constructor":1,${JSON.stringify(list).slice(1)}`)
   };
   for (const [why, card] of Object.entries(bad)) assert.ok(cardErrors(JSON.parse(JSON.stringify(card))).length, why);
@@ -132,7 +140,7 @@ test('round trip with a repo: a new card waits for its pull request, a switch co
     const start = github.head();
     assert.equal(Object.keys(await srv.store.getAllCards()).length, Object.keys(STARTER_CARDS).length, 'a repo with no cards/ leaves the starters');
 
-    const added = await call('/api/cards/in-frankfurt', { method: 'PUT', body: { card: { ...list, where: { region: 'eu-de' } } } });
+    const added = await call('/api/cards/in-frankfurt', { method: 'PUT', body: { card: { ...list, where: { ...list.where, region: 'eu-de' } } } });
     assert.equal(added.data.pendingReview.number, 1);
     assert.equal(github.head(), start);
     assert.equal((await srv.store.getAllCards())['in-frankfurt'], undefined, 'nothing until it merges');

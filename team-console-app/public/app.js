@@ -4946,10 +4946,14 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
             box.appendChild(details);
           }
           if (msg.flow) box.appendChild(flowHead(msg.flow));
-          if (msg.cards?.length) box.appendChild(chatCards(msg.cards));
+          // A skill's cards come first. A card that answers a question goes under its sentence.
+          const answers = msg.cards?.some((c) => c.card);
+          const cardsBox = msg.cards?.length ? chatCards(msg.cards, { onEdit: (card, name) => openCardsPanel({ draft: card, name }) }) : null;
+          if (cardsBox && !answers) box.appendChild(cardsBox);
           const contentWrap = el('div');
           renderMarkdownInto(contentWrap, msg.content);
           box.appendChild(contentWrap);
+          if (cardsBox && answers) box.appendChild(cardsBox);
           if (msg.draft) box.appendChild(chatDraft(msg.draft));
           if (msg.error) {
             box.classList.add('is-error');
@@ -5143,6 +5147,9 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
       }
       activeSkill = cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || `/${cmd.skill}` } : null;
       state.chatHistory.push({ role: 'user', content: detail ? `More detail: ${q}` : q, skill: cmd?.skill || '', ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}), ...(mentioned.length ? { mentions: mentioned } : {}) });
+      // The card the last answer showed, so “only us-south” can change it.
+      const shownCard = state.chatHistory.slice(0, -1).findLast((m) => m.role === 'assistant')?.cards?.at(-1);
+      const lastCard = shownCard?.name ? { name: shownCard.name, filters: shownCard.asked || {} } : shownCard?.draft ? { card: shownCard.draft } : null;
       sending = true;
       drawMessages();
       try {
@@ -5153,6 +5160,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
           // File text goes with this request only; history carries just the questions and replies.
           ...(files.length ? { attachments: files.map(({ name, text }) => ({ name, text })) } : {}),
           ...(mentioned.length ? { mentions: mentioned } : {}),
+          ...(lastCard && !cmd && !detail ? { card: lastCard } : {}),
           history: state.chatHistory.filter((m) => !m.error && !m.asks).slice(-7, -1).map(({ role, content }) => ({ role, content }))
         });
         if (files.length) tray.clear();

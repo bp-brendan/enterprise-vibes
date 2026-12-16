@@ -11,7 +11,7 @@ import { makeTempDir } from './helpers.js';
 const SKILLS_DIR = new URL('../default-skills/', import.meta.url);
 const SIZE_BUDGET = 2500; // bytes: Ask sends at most 6,000 characters, and a short skill leaves room for the workspace.
 // make-a-card carries the whole card format, for Ask and for coding agents that write the file in the team repo.
-const BUDGETS = { 'make-a-card': 4400 };
+const BUDGETS = { 'make-a-card': 4700 };
 // Skills whose answer isn't a report: a note ready to save, and one JSON object (checked in cards-ask.test.js).
 const OWN_FORMAT = ['format-team-note', 'make-a-card'];
 

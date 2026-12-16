@@ -1,3 +1,4 @@
+import { phraseParts } from '../../public/cardPhrases.js';
 import { CARD_SOURCES, fieldsOf, stateFor } from '../../public/cardTypes.js';
 
 const DAY = 86_400_000;
@@ -44,15 +45,15 @@ function series(card, rows, now) {
 /**
  * A card's result from its source's rows. `data` is { rows, asOf, partial?, since?, unavailable? }: `partial` means some of it
  * couldn't be read, so a reassuring answer isn't safe and a good or neutral state becomes unknown.
- * Numbers are counted here, from Workplane's own data; nothing a model wrote gets in.
+ * `extra` are the filters a pin or a question added, for the chip's own words. Numbers are counted here, from Workplane's own data; nothing a model wrote gets in.
  */
-export function runCard(card, data, { now = Date.now(), full = false } = {}) {
+export function runCard(card, data, { now = Date.now(), full = false, extra = null } = {}) {
   const base = { type: card.type, title: card.title, source: card.source, asOf: data.asOf || new Date(now).toISOString(), opens: { to: CARD_SOURCES[card.source].opens } };
   const isMicro = card.type === 'micro' && !full;
   const form = { showLabel: (card.fields || []).includes('label'), showValue: (card.fields || []).includes('value') };
   if (data.unavailable) return { ...base, unavailable: String(data.unavailable), ...(isMicro ? { ...form, state: 'unknown', word: 'Unknown', value: null } : {}) };
   const fields = fieldsOf(card.source);
-  let rows = data.rows.filter((r) => Object.entries(card.where || {}).every(([k, v]) => same(r[k], v)) && inWindow(card, r, now));
+  let rows = data.rows.filter((r) => Object.entries(card.where || {}).every(([k, v]) => (Array.isArray(v) ? v.some((x) => same(r[k], x)) : same(r[k], v))) && inWindow(card, r, now));
   const total = rows.length;
   const ids = [...new Set(rows.map((r) => r.projectId).filter(Boolean))];
   if (base.opens.to === 'projects') base.opens = ids.length === 1 ? { to: 'project', id: ids[0] } : { to: 'card' };
@@ -68,7 +69,8 @@ export function runCard(card, data, { now = Date.now(), full = false } = {}) {
     if (!isMicro) return { ...base, value, unit, caption: measure === 'count' ? '' : fields[measure].label };
     let found = stateFor(card, value);
     if (partial && (found.state === 'good' || found.state === 'neutral')) found = { state: 'unknown', word: 'Unknown' };
-    return { ...base, ...form, value, unit, ...found };
+    const phrase = found.state !== 'unknown' && (form.showValue || card.phrase) ? phraseParts(card, value, extra) : null;
+    return { ...base, ...form, value, unit, ...found, ...(phrase ? { phrase } : {}) };
   }
   if (card.type === 'chart' && !full) {
     const points = series(card, rows, now);

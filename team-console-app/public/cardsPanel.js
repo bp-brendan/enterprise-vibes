@@ -1,7 +1,8 @@
 // The Cards panel: pick cards for Home, and, for Admins, switch them on or off, add the team's own and see their JSON.
 // It opens from the / menu in Ask, and from Home while there are chips. Members can use it, and it works with AI turned off.
+import { alarmsOnAny, builtPhrase, PHRASE_FORMS, phraseProblems } from './cardPhrases.js';
 import { CARD_LIMITS, CARD_SOURCES, CARD_STATES, CARD_TYPES, chipOf, cardNameFrom, cardProblems, fieldsOf, RULE_OPS } from './cardTypes.js';
-import { cardState, cardView, isPinned, isTeamPinned, loadCardList, loadHomeCards, setPin, setTeamPin } from './cards.js';
+import { afterTeamSave, cardState, cardView, isPinned, isTeamPinned, loadCardList, loadHomeCards, onTeamHome, setPin, setTeamPin } from './cards.js';
 
 let h = null;
 export function initCardsPanel(helpers) {
@@ -19,13 +20,22 @@ const homePreview = (card, chip) => (card.type === 'micro' ? null : h.el('div', 
 
 /** Who can keep a new card where: Admins for the team (a pull request when cards-content is governed), everyone for themselves. */
 export const canSaveForTeam = () => h.isAdmin() && !h.repoReadOnly();
-export async function saveForTeam(card) {
-  const name = cardNameFrom(card.title);
+/** Why this card's chip can't go on everyone's Home with the save, or '' when it can. */
+function noTeamPin(card) {
+  if (!chipOf(card)) return 'It has no chip, so it’s saved to Ask and Choose cards only.';
+  if (h.policyLocked('cards.teamPins')) return 'The platform team sets everyone’s Home, so this is saved to Ask and Choose cards only.';
+  const pins = cardState.list?.pins.team || [];
+  return pins.length >= CARD_LIMITS.pins && !pins.some((p) => p.card === cardNameFrom(card.title)) ? `Everyone’s Home has its ${CARD_LIMITS.pins} chips, so this is saved to Ask and Choose cards only.` : '';
+}
+/** Save a card for the team and put its chip on everyone's Home, as one change: both now, or both in one pull request. */
+export async function saveForTeam(card, { replaces = '' } = {}) {
+  const name = replaces || cardNameFrom(card.title);
   if (!name) throw new Error('Give the card a title with at least one letter or digit.');
-  const r = await h.api(`/api/cards/${name}`, { method: 'PUT', body: JSON.stringify({ card: CLEAN(card) }) });
+  const pin = !noTeamPin(card);
+  const r = await h.api(`/api/cards/${name}`, { method: 'PUT', body: JSON.stringify({ card: CLEAN(card), pin, ...(replaces ? { replace: true } : {}) }) });
   await h.afterRepoEdit(r);
-  await loadCardList();
-  return { name, pending: r.pendingReview || null };
+  await afterTeamSave();
+  return { name, pin, pending: r.pendingReview || null };
 }
 export async function keepForMe(card) {
   const own = cardState.list?.own || [];
@@ -41,7 +51,7 @@ export async function dropOwn(index) {
 }
 
 /** "Save for the team" and, when it has a chip, "Keep chip on my Home" for a card that isn't saved yet (the form, and a draft in Ask). */
-export function saveButtons(getCard, { onSaved = null } = {}) {
+export function saveButtons(getCard, { onSaved = null, replaces = '' } = {}) {
   const { el } = h;
   const run = async (btn, fn) => {
     btn.disabled = true;
@@ -53,19 +63,24 @@ export function saveButtons(getCard, { onSaved = null } = {}) {
     btn.disabled = false;
   };
   const team = canSaveForTeam() ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Save for the team', onClick: (e) => run(e.currentTarget, async () => {
-    const { name, pending } = await saveForTeam(getCard());
-    h.showToast(pending ? `Pull request #${pending.number} adds this card. It shows up once that’s merged.` : 'Card saved');
-    onSaved?.({ name, pending });
+    const admins = getCard().visibility === 'admins';
+    const { name, pin, pending } = await saveForTeam(getCard(), { replaces });
+    const home = admins ? 'every Admin’s Home' : 'everyone’s Home';
+    const said = pending ? `Pull request #${pending.number} saves this card. ${pin ? `It’s on ${home} once that’s merged.` : 'It’s in Ask once that’s merged.'}` : pin ? (admins ? `On ${home}` : onTeamHome()) : 'Saved to Ask and Choose cards';
+    h.showToast(said, pin && !pending ? { action: { label: 'Undo', onClick: () => setTeamPin({ card: name }, false).catch(h.showError) } } : {});
+    onSaved?.({ name, pending, said });
   }) }) : null;
   const mine = !chipOf(getCard()) ? null : el('button', { type: 'button', class: `${team ? 'tc-btn-subtle' : 'tc-pill-cta'} tc-btn-sm`, text: 'Keep chip on my Home', onClick: (e) => run(e.currentTarget, async () => {
     await keepForMe(getCard());
     h.showToast('Its chip is on your Home. Only you see it.');
-    onSaved?.({ own: true });
+    onSaved?.({ own: true, said: 'Kept on your Home.' });
   }) });
-  return el('div', { class: 'tc-cards-acts' }, team || mine ? [team, mine] : [el('p', { class: 'tc-muted-sm', text: 'Give it a chip to keep it on your Home. Only Admins save cards for the team.' })]);
+  if (!team && !mine) return el('p', { class: 'tc-muted-sm', text: 'Give it a chip to keep it on your Home. Only Admins save cards for the team.' });
+  const note = team ? noTeamPin(getCard()) || `Saving it for the team puts its chip on ${getCard().visibility === 'admins' ? 'every Admin’s' : 'everyone’s'} Home, yours included.` : '';
+  return el('div', {}, [el('div', { class: 'tc-cards-acts' }, [team, mine]), note ? el('p', { class: 'tc-muted-sm', text: note }) : null]);
 }
 
-export function openCardsPanel({ add = false, draft = null } = {}) {
+export function openCardsPanel({ add = false, draft = null, name = '' } = {}) {
   const { el, ui } = h;
   h.openDrawer('cards', 'Cards', 'Small views of your team’s work. Ask shows them in full; Home shows their chips.', 460, async (body) => {
     const panel = el('div', { class: 'tc-cards-panel', 'aria-busy': 'true' }, [ui.skeletonList({ rows: 4 })]);
@@ -73,11 +88,11 @@ export function openCardsPanel({ add = false, draft = null } = {}) {
     await loadCardList();
     panel.removeAttribute('aria-busy');
     if (!cardState.list) {
-      panel.replaceChildren(ui.errorState({ compact: true, title: 'Couldn’t load cards', onRetry: () => openCardsPanel({ add, draft }) }));
+      panel.replaceChildren(ui.errorState({ compact: true, title: 'Couldn’t load cards', onRetry: () => openCardsPanel({ add, draft, name }) }));
       return;
     }
     const showList = () => drawList(panel, () => showForm());
-    const showForm = (start = null) => drawForm(panel, start, showList);
+    const showForm = (start = null) => drawForm(panel, start, showList, start === draft ? name : '');
     if (add || draft) showForm(draft);
     else showList();
   });
@@ -186,8 +201,8 @@ function drawList(panel, onAdd) {
 export function chatDraft(draft) {
   const { el, ui } = h;
   const jsonBox = el('div', { hidden: true }, [ui.codeBlock(cardJson(draft.card))]);
-  const acts = el('div', {}, [draft.saved ? el('p', { class: 'tc-muted-sm', text: draft.saved }) : saveButtons(() => draft.card, { onSaved: ({ own, pending }) => {
-    draft.saved = own ? 'Kept on your Home.' : pending ? `Waiting in pull request #${pending.number}.` : 'Saved for the team.';
+  const acts = el('div', {}, [draft.saved ? el('p', { class: 'tc-muted-sm', text: draft.saved }) : saveButtons(() => draft.card, { onSaved: ({ said }) => {
+    draft.saved = said;
     acts.replaceChildren(el('p', { class: 'tc-muted-sm', role: 'status', text: draft.saved }));
   } })]);
   return el('div', { class: 'tc-cards-preview', role: 'region', 'aria-label': `Draft card: ${draft.card.title}` }, [
@@ -200,11 +215,11 @@ export function chatDraft(draft) {
 }
 
 /** Add a card: every choice comes from the fixed types, sources and fields, with a live preview from real data. */
-function drawForm(panel, start, onBack) {
+function drawForm(panel, start, onBack, name = '') {
   const { el, ui } = h;
   const d = {
     title: '', type: 'micro', source: 'projects', where: {}, days: 0, fields: [], measure: 'count', group: '', style: 'bar', sort: '', direction: 'asc', limit: 5,
-    show: 'value', rules: [{ op: 'gte', n: '1', state: 'bad', word: '' }, { op: 'gte', n: '', state: 'warning', word: '' }], otherState: 'good', otherWord: '', empty: '', visibility: 'everyone', chip: false
+    show: 'value', rules: [{ op: 'gte', n: '', state: 'bad', word: '' }, { op: 'gte', n: '', state: 'warning', word: '' }], otherState: 'neutral', otherWord: '', phrase: {}, empty: '', visibility: 'everyone', chip: false
   };
   if (start) Object.assign(d, fromCard(start, d));
   const root = el('form', { class: 'tc-cards-form', novalidate: '' });
@@ -215,6 +230,8 @@ function drawForm(panel, start, onBack) {
   let timer = null;
   let good = null;
   const actions = el('div');
+  // Only an Admin can change the team's card itself; anyone else's words make a card of their own.
+  const replaces = name && canSaveForTeam() && cardState.list?.cards.some((c) => c.name === name) ? name : '';
 
   const card = () => toCard(d);
   const field = (label, control, help = '') => {
@@ -231,16 +248,24 @@ function drawForm(panel, start, onBack) {
   const check = (label, on, onToggle, name = null) => el('label', { class: 'tc-layout-show' }, [el('input', { type: name ? 'radio' : 'checkbox', name, checked: on, onChange: (e) => { onToggle(e.target.checked); changed(); } }), el('span', { text: label })]);
 
   function changed() {
+    drawPlaceholders();
     jsonBox.replaceChildren(ui.codeBlock(cardJson(card())));
     clearTimeout(timer);
     timer = setTimeout(run, 350);
+  }
+  /** The words Workplane uses where a phrase is left empty follow the filters. */
+  const phraseInputs = {};
+  function drawPlaceholders() {
+    const c = card();
+    if (!CARD_SOURCES[c.source]) return;
+    for (const [form, box] of Object.entries(phraseInputs)) box.setAttribute('placeholder', builtPhrase(c)[form]);
   }
   async function run() {
     const c = card();
     const mine = JSON.stringify(c);
     good = null;
     const say = (text) => preview.replaceChildren(el('strong', { class: 'tc-label', text: 'Preview' }), el('p', { class: 'tc-cards-problem', role: 'status', text }));
-    const problem = !c.title ? 'Give the card a title to see it.' : cardProblems(c)[0];
+    const problem = !c.title ? 'Give the card a title to see it.' : [...cardProblems(c), ...phraseProblems(c)][0];
     if (problem) {
       actions.replaceChildren();
       return say(typeof problem === 'string' ? problem : `Not ready yet: ${problem.path.slice(1).replace(/\//g, ' → ')} ${problem.message}.`);
@@ -249,8 +274,8 @@ function drawForm(panel, start, onBack) {
       const { result, chip } = await previewCard(c);
       if (JSON.stringify(card()) !== mine) return; // a newer edit is on its way
       good = c;
-      preview.replaceChildren(el('strong', { class: 'tc-label', text: 'Preview, from your team’s data' }), cardView(result, { still: true }), ...[homePreview(c, chip)].filter(Boolean));
-      actions.replaceChildren(saveButtons(() => good, { onSaved: onBack }));
+      preview.replaceChildren(el('strong', { class: 'tc-label', text: 'Preview, from your team’s data' }), cardView(result, { still: true }), ...[homePreview(c, chip), alarmsOnAny(c) ? el('p', { class: 'tc-cards-problem', text: 'This turns yellow or red as soon as there is one, and nothing narrows it to problems. Choose what to count above, or make that state neutral.' }) : null].filter(Boolean));
+      actions.replaceChildren(saveButtons(() => good, { onSaved: onBack, replaces }));
     } catch (err) {
       if (JSON.stringify(card()) !== mine) return;
       actions.replaceChildren();
@@ -265,12 +290,23 @@ function drawForm(panel, start, onBack) {
     const numbers = Object.entries(fields).filter(([, f]) => f.kind === 'number');
     const parts = [];
     for (const [k, f] of filters) {
-      const opts = f.kind === 'enum' ? f.values.map((v) => [v, v]) : [['true', 'Yes'], ['false', 'No']];
-      parts.push(field(`Only where ${f.label.toLowerCase()} is`, select(d.where[k] === undefined ? '' : String(d.where[k]), [['', 'Anything'], ...opts], (v) => {
+      if (f.kind === 'enum') {
+        // One or more values; none ticked means anything.
+        const has = () => [d.where[k] ?? []].flat();
+        parts.push(el('fieldset', {}, [el('legend', { text: `Only where ${f.label.toLowerCase()} is` }), el('div', { class: 'tc-cards-checks' }, f.values.map((v) => check(v, has().includes(v), (on) => {
+          const next = f.values.filter((x) => (x === v ? on : has().includes(x)));
+          if (next.length) d.where[k] = next.length > 1 ? next : next[0];
+          else delete d.where[k];
+        })))]));
+        continue;
+      }
+      parts.push(field(`Only where ${f.label.toLowerCase()} is`, select(d.where[k] === undefined ? '' : String(d.where[k]), [['', 'Anything'], ['true', 'Yes'], ['false', 'No']], (v) => {
         if (v === '') delete d.where[k];
-        else d.where[k] = f.kind === 'boolean' ? v === 'true' : v;
+        else d.where[k] = v === 'true';
       })));
     }
+    // Text filters a draft came with, such as its region.
+    for (const k of Object.keys(d.where).filter((x) => fields[x]?.kind === 'text')) parts.push(field(`Only where ${fields[k].label.toLowerCase()} is`, input(d.where[k], (v) => { if (v.trim()) d.where[k] = v.trim(); else delete d.where[k]; }, { maxlength: CARD_LIMITS.value })));
     if (src.time) parts.push(field(src.ahead ? 'In the next (days)' : 'From the last (days)', input(d.days || '', (v) => { d.days = Number(v) || 0; }, { type: 'number', min: 1, max: CARD_LIMITS.days, inputmode: 'numeric' }), 'Leave empty for all of them.'));
     if (d.type === 'micro' || d.type === 'number') parts.push(field('Figure', select(d.measure, [['count', 'How many there are'], ...numbers.map(([k, f]) => [k, `${f.label}${f.unit ? ` (${f.unit})` : ''}`])], (v) => { d.measure = v; })));
     if (d.type === 'list' || d.type === 'table') {
@@ -310,6 +346,18 @@ function drawForm(panel, start, onBack) {
         el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A rule with no number is left out. When the data can’t be read, the card says Unknown.' })
       ]));
     }
+    for (const form of PHRASE_FORMS) delete phraseInputs[form];
+    if (micro || d.chip) {
+      const box = (form, label) => {
+        phraseInputs[form] = input(d.phrase[form] || '', (v) => { d.phrase[form] = v; }, { maxlength: CARD_LIMITS.phrase, autocomplete: 'off' });
+        return field(label, phraseInputs[form]);
+      };
+      parts.push(el('fieldset', {}, [
+        el('legend', { text: 'The words on its chip' }),
+        box('one', 'For one'), box('many', 'For more'), box('none', 'For none'),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Write {n} where the number goes. Leave a box empty to use the words shown in it.' })
+      ]));
+    }
     if (canSaveForTeam()) parts.push(field('Who sees it', select(d.visibility, [['everyone', 'Everyone'], ['admins', 'Admins only']], (v) => { d.visibility = v; })));
     dyn.replaceChildren(...parts);
   }
@@ -317,7 +365,7 @@ function drawForm(panel, start, onBack) {
   const resetFor = () => { d.where = {}; d.days = 0; d.fields = Object.keys(fieldsOf(d.source)).slice(0, 2); d.measure = 'count'; d.group = ''; d.sort = ''; };
   if (!start) resetFor();
   root.append(
-    ui.backHeader({ title: 'Add a card', onBack }),
+    ui.backHeader({ title: replaces ? 'Edit the card' : 'Add a card', onBack }),
     field('Title', input(d.title, (v) => { d.title = v; }, { maxlength: CARD_LIMITS.title, autocomplete: 'off' })),
     field('Type', select(d.type, CARD_TYPES.map((t) => [t.id, `${t.label}: ${t.help}`]), (v) => { d.type = v; drawDynamic(); })),
     field('About', select(d.source, Object.entries(CARD_SOURCES).map(([k, s]) => [k, s.label]), (v) => { d.source = v; resetFor(); drawDynamic(); })),
@@ -352,6 +400,7 @@ export function toCard(d) {
     limit: rows && d.limit ? d.limit : undefined,
     states: d.type === 'micro' || d.chip ? d.rules.filter((r) => r.n !== '' && Number.isFinite(Number(r.n))).map((r) => ({ when: { [r.op]: Number(r.n) }, state: r.state, word: r.word.trim() || undefined })) : undefined,
     otherwise: d.type === 'micro' || d.chip ? { state: d.otherState, word: d.otherWord.trim() || undefined } : undefined,
+    phrase: (d.type === 'micro' || d.chip) && PHRASE_FORMS.some((f) => d.phrase?.[f]?.trim()) ? Object.fromEntries(PHRASE_FORMS.filter((f) => d.phrase[f]?.trim()).map((f) => [f, d.phrase[f].trim()])) : undefined,
     empty: d.type !== 'micro' && d.type !== 'number' && d.empty.trim() ? d.empty.trim() : undefined,
     visibility: d.visibility === 'admins' ? 'admins' : undefined
   });
@@ -361,7 +410,7 @@ export function toCard(d) {
 export function fromCard(card, defaults) {
   const rules = (card.states || []).slice(0, 2).map((r) => { const [op, n] = Object.entries(r.when || {})[0] || ['gte', '']; return { op, n: String(n), state: r.state, word: r.word || '' }; });
   return {
-    title: card.title || '', type: card.type || defaults.type, source: card.source || defaults.source, where: { ...(card.where || {}) }, days: card.within?.days || 0,
+    title: card.title || '', type: card.type || defaults.type, source: card.source || defaults.source, where: structuredClone(card.where || {}), phrase: { ...(card.phrase || {}) }, days: card.within?.days || 0,
     fields: card.type === 'micro' ? [] : [...(card.fields || [])], measure: card.measure || 'count', group: card.group || '', style: card.style || 'bar', sort: card.sort?.by || '', direction: card.sort?.direction || 'asc', limit: card.limit || 5,
     show: (card.fields || []).includes('value') ? 'value' : (card.fields || []).includes('label') ? 'label' : 'state',
     rules: [...rules, ...defaults.rules.slice(rules.length).map((r) => ({ ...r, n: '' }))],

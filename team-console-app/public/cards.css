@@ -12,10 +12,8 @@
 span.tc-micro { cursor: default; }
 button.tc-micro:hover { border-color: var(--tc-accent-blue); }
 .tc-micro-icon { display: inline-flex; flex-shrink: 0; }
-.tc-micro-label { overflow-wrap: anywhere; }
-.tc-micro-value { font-variant-numeric: tabular-nums; }
-.tc-micro-word { font-weight: 600; }
-.tc-micro-label + .tc-micro-word::before { content: none; }
+.tc-micro-text { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.tc-micro-text strong { font-variant-numeric: tabular-nums; }
 .tc-micro.is-good { --tc-card-cut: var(--tc-status-green-bg); background: var(--tc-status-green-bg); border-color: var(--tc-status-green-border); color: var(--tc-status-green-ink); }
 .tc-micro.is-warning { --tc-card-cut: var(--tc-status-yellow-bg); background: var(--tc-status-yellow-bg); border-color: var(--tc-status-yellow-border); color: var(--tc-status-yellow-ink); }
 .tc-micro.is-bad { --tc-card-cut: var(--tc-status-red-bg); background: var(--tc-status-red-bg); border-color: var(--tc-status-red-border); color: var(--tc-status-red-ink); }
@@ -62,6 +60,9 @@ button.tc-micro:hover { border-color: var(--tc-accent-blue); }
 .tc-cards-form :is(input:not([type="checkbox"]), select) { min-height: 44px; }
 .tc-cards-preview { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.8rem; border: 1px dashed var(--tc-border); border-radius: 10px; background: var(--tc-surface-subtle); }
 .tc-cards-problem { margin: 0; font-size: 0.84rem; color: var(--tc-ink-primary); }
+.tc-chat-answer { display: flex; flex-direction: column; gap: 0.5rem; }
+.tc-chat-answer .tc-cards-acts { align-items: center; }
+.tc-chat-answer .tc-chat-chipline { margin: 0; }
 .tc-chat-cards { display: flex; flex-direction: column; gap: 0.6rem; margin: 0.5rem 0; }
 @media (forced-colors: active) { .tc-micro, .tc-dcard { border-color: CanvasText; } .tc-cardbars-bar { background: CanvasText; } }
 /* An answer's own list styles don't apply inside a card. */

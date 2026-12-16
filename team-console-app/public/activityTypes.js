@@ -111,7 +111,7 @@ const WORDING = [
   [/^(?:updated? team notes|add to team notes)/i, 'notes'],
   [/^(?:post a \S* ?broadcast|posted an? \S+ broadcast|clear the broadcast banner)/i, 'notes'],
   [/^(?:propose|update|delete|turn(?:ed)? (?:on|off)) the \S+ skill$/i, 'skills'],
-  [/^(?:update|delete|turn(?:ed)? (?:on|off)) the \S+ card$/i, 'look'],
+  [/^(?:update|delete|turn(?:ed)? (?:on|off)|show) the \S+ card(?: on everyone’s Home)?$/i, 'look'],
   [/^(?:update the sign-in page$|reorder their apps|included .+ on Home$)/i, 'look']
 ];
 

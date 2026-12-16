@@ -134,8 +134,8 @@ test('on screen: Home is one row of chips that open the full card; Ask keeps eve
   renderHomeCards();
   const chips = section.querySelectorAll('button');
   assert.equal(chips.length, 1);
-  assert.deepEqual(seen(chips[0]), 'Needs attention 1', 'title and value, nothing said twice');
-  assert.match(chips[0].textContent, /^\s*Needs attention 1 Needs a look$/, 'heard: what’s seen, then the state in words');
+  assert.deepEqual(seen(chips[0]), '1 thing needs attention', 'a phrase with its number in it');
+  assert.match(chips[0].textContent, /^\s*1 thing needs attention$/, 'the phrase says the state, so nothing more is heard');
   assert.equal(chips[0].getAttribute('aria-label'), null, 'the text itself is the accessible name');
   assert.ok(chips[0].querySelector('.tc-micro-icon'), 'and the state as a shape');
   chips[0].click();
@@ -148,25 +148,59 @@ test('on screen: Home is one row of chips that open the full card; Ask keeps eve
   assert.match(partial.textContent, /Unknown: some of this couldn’t be read/);
 });
 
-test('a chip’s state word is seen only when nothing else says it, and always heard', () => {
+test('Ask: a card that answers a question has one press to keep it, worded for who may do it', () => {
+  const card = { title: 'In eu-de', type: 'table', source: 'projects', where: { region: 'eu-de' }, fields: ['project'], otherwise: { state: 'neutral' } };
+  const rows = [{ project: 'web', region: 'eu-de' }];
+  const shown = (on = '') => ({ ...runCard(card, { rows }), draft: card, card, on, chip: runCard(chipOf(card), { rows }) });
+  const h = { el: ui.el, ui, state: {}, admin: true, locked: false, isAdmin: () => h.admin, repoReadOnly: () => false, policyLocked: () => h.locked };
+  initCards(h);
+  const buttons = (r) => [...chatCards([r], { onEdit: () => {} }).querySelector('.tc-cards-acts').querySelectorAll('button')].map((b) => b.textContent);
+  assert.deepEqual(buttons(shown()), ['Add to my Home', 'Add to everyone’s Home', 'Edit the words']);
+  assert.match(chatCards([shown()]).textContent, /As a chip: 1 project, region eu-de/);
+  assert.deepEqual(buttons(shown('mine')), ['Add to everyone’s Home']);
+  assert.deepEqual(buttons(shown('team')), []);
+  h.locked = true;
+  assert.deepEqual(buttons(shown()), ['Add to my Home', 'Edit the words']);
+  h.locked = h.admin = false;
+  assert.deepEqual(buttons(shown()), ['Add to my Home', 'Edit the words']);
+});
+
+test('a chip is a phrase with its number in bold; a state its words don’t say is heard, and unknown is said in words', () => {
   initCards({ el: ui.el, ui, state: {} });
-  const chip = (over) => microCard({ title: 'Failed deploys', type: 'micro', value: 1, state: 'bad', word: 'Needs attention', showLabel: true, showValue: true, asOf: new Date().toISOString(), ...over });
+  const base = { title: 'Failed deploys', type: 'micro', state: 'bad', word: 'Needs attention', phrase: ['', '3', ' failed deploys'], asOf: new Date().toISOString() };
+  const chip = (over) => microCard({ ...base, ...over });
   const heard = (c) => c.textContent.replace(/\s+/g, ' ').trim();
-  for (const [over, see, hear] of [
-    [{}, 'Failed deploys 1', 'Failed deploys 1 Needs attention'],
-    [{ value: 0, state: 'good', word: 'None' }, 'Failed deploys 0', 'Failed deploys 0 None'],
-    [{ showValue: false }, 'Failed deploys Needs attention', 'Failed deploys Needs attention'],
-    [{ showLabel: false, showValue: false }, 'Needs attention', 'Failed deploys Needs attention'],
-    [{ value: null, state: 'unknown', word: 'Unknown' }, 'Failed deploys Unknown', 'Failed deploys Unknown']
+  for (const [over, see, hear, bold] of [
+    [{}, '3 failed deploys', '3 failed deploys', '3'],
+    [{ state: 'good', word: 'None', phrase: ['No failed deploys'] }, 'No failed deploys', 'No failed deploys'],
+    [{ phrase: ['', '6', ' projects'] }, '6 projects', '6 projects, Needs attention', '6'],
+    [{ phrase: ['', '4', '% of AI tokens left'], word: 'Almost out' }, '4% of AI tokens left', '4% of AI tokens left, Almost out', '4'],
+    [{ state: 'neutral', word: 'OK', phrase: null }, 'Failed deploys: OK', 'Failed deploys: OK'],
+    [{ state: 'unknown', word: 'Unknown', phrase: null }, 'Failed deploys: unknown', 'Failed deploys: unknown']
   ]) {
     const c = chip(over);
-    assert.deepEqual([seen(c), heard(c), c.getAttribute('aria-label')], [see, hear, null]);
+    assert.deepEqual([seen(c), heard(c), c.querySelector('strong')?.textContent, c.getAttribute('aria-label')], [see, hear, bold, null]);
   }
   const old = chip({ asOf: '2026-12-01T00:00:00.000Z' });
-  assert.equal(seen(old), 'Failed deploys 1 Out of date');
-  assert.match(heard(old), /^Failed deploys 1 Out of date/);
+  assert.equal(seen(old), 'Failed deploys: out of date', 'an old figure isn’t shown as if it were true');
+  assert.match(heard(old), /as of/);
   const icons = ['good', 'warning', 'bad', 'neutral', 'unknown'].map((state) => chip({ state }).querySelector('.tc-micro-icon').innerHTML);
   assert.equal(new Set(icons).size, 5, 'a shape of its own per state');
+});
+
+test('every starter chip reads as a phrase, and a card without one gets it from what it counts', () => {
+  const rows = (n, row) => Array.from({ length: n }, () => row);
+  const says = (card, data, extra) => runCard(chipOf(card), { rows: data }, { extra }).phrase.join('');
+  const [failed, attention, timers] = ['failed-deploys', 'needs-attention', 'timers-ending-soon'].map((n) => STARTER_CARDS[n]);
+  assert.deepEqual([0, 1, 3].map((n) => says(failed, rows(n, { status: 'failed' }))), ['No failed deploys', '1 failed deploy', '3 failed deploys']);
+  assert.deepEqual([[], [{ status: 'failed' }], [{ status: 'failed' }, { status: 'attention' }, { status: 'healthy' }]].map((r) => says(attention, r)), ['Nothing needs attention', '1 thing needs attention', '2 things need attention'], 'failed ones count too, or “nothing” would be untrue');
+  assert.equal(says(timers, rows(2, { ends: new Date(Date.now() + 3600_000).toISOString() })), '2 timers ending soon');
+  assert.equal(says(STARTER_CARDS['ai-allowance-left'], [{ whose: 'mine', percentLeft: 82 }]), '82% of AI tokens left');
+  assert.equal(says(failed, [{ status: 'failed', region: 'eu-de' }], { where: { region: 'eu-de' } }), '1 failed deploy, region eu-de', 'a pin’s filters are said too');
+  // Saved before phrases existed.
+  const plain = { title: 'Projects', type: 'micro', source: 'projects', fields: ['label', 'value'], states: [{ when: { gte: 1 }, state: 'bad' }], otherwise: { state: 'good', word: 'None' } };
+  assert.deepEqual([0, 1, 1200].map((n) => says(plain, rows(n, {}))), ['No projects', '1 project', '1,200 projects']);
+  assert.equal(says({ ...plain, where: { status: ['failed', 'attention'] } }, rows(3, { status: 'failed' })), '3 projects, status failed or attention');
 });
 
 test('with no chips Home has no row and no heading; Choose cards is in the / menu', async () => {

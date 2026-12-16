@@ -1,5 +1,6 @@
 import { AGENT_ACTION_KEYS, AGENT_ACTIONS, AGENT_MODES } from '../agentActions.js';
 import { ACTIVITY_TYPE_IDS } from '../../public/activityTypes.js';
+import { PHRASE_FORMS, phraseProblems } from '../../public/cardPhrases.js';
 import { CARD_LIMITS, CARD_NAME_PATTERN, CARD_SOURCE_IDS, CARD_STATE_IDS, CARD_TYPE_IDS, cardProblems, isCardName, RULE_OPS } from '../../public/cardTypes.js';
 import { ICON_PACK_IDS } from '../../public/iconPacks.js';
 import { FONT_ROLES, fontsForRole, THEME_IDS } from '../../public/themes.js';
@@ -70,6 +71,7 @@ export const MAX_CARD_BYTES = 8 * 1024;
 // One line of plain text: no control or direction-changing characters.
 const plainText = (maxLength) => ({ type: 'string', minLength: 1, maxLength, pattern: '^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2069\\ufeff]+$' });
 const cardFilters = { type: 'object', maxProperties: 5, propertyNames: { pattern: '^[A-Za-z]{1,24}$' }, additionalProperties: { anyOf: [{ type: 'boolean' }, plainText(CARD_LIMITS.value)] } };
+const cardWhere = { ...cardFilters, additionalProperties: { anyOf: [...cardFilters.additionalProperties.anyOf, { type: 'array', minItems: 1, maxItems: 8, items: plainText(CARD_LIMITS.value) }] } };
 const cardWindow = { type: 'object', additionalProperties: false, required: ['days'], properties: { days: { type: 'integer', minimum: 1, maximum: CARD_LIMITS.days } } };
 // A state's word is fixed text, so it can't hold a number that looks like a count.
 const cardState = { state: { enum: CARD_STATE_IDS }, word: { ...plainText(CARD_LIMITS.word), pattern: plainText(1).pattern.replace('[^', '[^0-9') } };
@@ -84,7 +86,7 @@ export const CARD_SCHEMA = {
     title: plainText(CARD_LIMITS.title),
     type: { enum: CARD_TYPE_IDS },
     source: { enum: CARD_SOURCE_IDS },
-    where: cardFilters,
+    where: cardWhere,
     within: cardWindow,
     fields: { type: 'array', maxItems: 6, items: cardField },
     measure: cardField,
@@ -103,6 +105,7 @@ export const CARD_SCHEMA = {
       }
     },
     otherwise: { type: 'object', additionalProperties: false, required: ['state'], properties: cardState },
+    phrase: { type: 'object', additionalProperties: false, properties: Object.fromEntries(PHRASE_FORMS.map((f) => [f, plainText(CARD_LIMITS.phrase)])) },
     empty: plainText(CARD_LIMITS.empty),
     visibility: { enum: ['everyone', 'admins'] },
     enabled: { type: 'boolean' }
@@ -833,7 +836,7 @@ export function validateJsonFile(file, text, schema) {
 /** Problems with a card that is already parsed JSON: its shape first, then what fits together. */
 export function cardErrors(card) {
   const errors = validate(CARD_SCHEMA, card);
-  return errors.length ? errors : cardProblems(card);
+  return errors.length ? errors : [...cardProblems(card), ...phraseProblems(card)];
 }
 
 /** Validate one cards/<name>.json. Returns { card, enabled, errors }; `card` has no `enabled` or `$schema`. */
@@ -843,7 +846,7 @@ export function validateCardFile(name, text) {
   if (!isCardName(name)) return fail('file name must be 1 to 48 lowercase letters, digits or hyphens');
   if (Buffer.byteLength(String(text ?? ''), 'utf8') > MAX_CARD_BYTES) return fail('is larger than 8 KB');
   const { value, errors } = validateJsonFile(file, text, CARD_SCHEMA);
-  const all = errors.length ? errors : cardProblems(value).map((e) => ({ file, ...e }));
+  const all = errors.length ? errors : [...cardProblems(value), ...phraseProblems(value)].map((e) => ({ file, ...e }));
   if (all.length) return { card: null, enabled: true, errors: all };
   const { enabled, $schema: _schema, ...card } = value;
   return { card, enabled: enabled !== false, errors: [] };

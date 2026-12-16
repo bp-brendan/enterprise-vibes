@@ -8,7 +8,8 @@ export const STARTER_CARDS = {
     measure: 'count',
     fields: ['label', 'value'],
     states: [{ when: { gte: 1 }, state: 'bad', word: 'Needs attention' }],
-    otherwise: { state: 'good', word: 'None' }
+    otherwise: { state: 'good', word: 'None' },
+    phrase: { one: '{n} failed deploy', many: '{n} failed deploys', none: 'No failed deploys' }
   },
   'ai-allowance-left': {
     title: 'AI allowance left',
@@ -18,18 +19,20 @@ export const STARTER_CARDS = {
     measure: 'percentLeft',
     fields: ['label', 'value'],
     states: [{ when: { lte: 5 }, state: 'bad', word: 'Almost out' }, { when: { lte: 25 }, state: 'warning', word: 'Running low' }],
-    otherwise: { state: 'good', word: 'Plenty' }
+    otherwise: { state: 'good', word: 'Plenty' },
+    phrase: { one: '{n}% of AI tokens left', many: '{n}% of AI tokens left', none: 'No AI tokens left' }
   },
   'needs-attention': {
     title: 'Needs attention',
     type: 'list',
     source: 'projects',
-    where: { status: 'attention' },
+    where: { status: ['failed', 'attention'] },
     fields: ['project', 'state', 'region'],
     sort: { by: 'project', direction: 'asc' },
     limit: 5,
     states: [{ when: { gte: 1 }, state: 'warning', word: 'Needs a look' }],
     otherwise: { state: 'good', word: 'None' },
+    phrase: { one: '{n} thing needs attention', many: '{n} things need attention', none: 'Nothing needs attention' },
     empty: 'Nothing needs attention right now.'
   },
   'timers-ending-soon': {
@@ -42,6 +45,7 @@ export const STARTER_CARDS = {
     limit: 10,
     states: [{ when: { gte: 1 }, state: 'warning', word: 'Ending soon' }],
     otherwise: { state: 'neutral', word: 'None' },
+    phrase: { one: '{n} timer ending soon', many: '{n} timers ending soon', none: 'No timers ending soon' },
     empty: 'No self-destruct timers end in the next 3 days.'
   },
   'projects-by-status': {

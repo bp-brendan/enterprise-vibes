@@ -1759,7 +1759,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'cardTypes.js', 'cards.js', 'cards.css', 'cardsPanel.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'cardTypes.js', 'cardPhrases.js', 'cards.js', 'cards.css', 'cardsPanel.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1804,7 +1804,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         );
       } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'diagramStage.js' || clean === 'templatePreview.js' || clean === 'cards.js' || clean === 'cardsPanel.js' || clean === 'notificationsPanel.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|cardTypes|cards|cardsPanel|architecture|architectureLayout|diagramStage|templatePreview|costEstimate|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|cardTypes|cardPhrases|cards|cardsPanel|architecture|architectureLayout|diagramStage|templatePreview|costEstimate|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -3276,7 +3276,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Workplane admin.' });
           }
 
-          const cardsFor = await cards.forQuestion({ session, cfg: consoleConfig, skill: step ? null : skill, plain: body.detail === true || Boolean(step) || Boolean(attachments) });
+          const cardsFor = await cards.forQuestion({ session, cfg: consoleConfig, skill: step ? null : skill, plain: body.detail === true || Boolean(step) || Boolean(attachments), prompt: String(body.prompt || ''), last: body.card && typeof body.card === 'object' ? body.card : null });
           const skillMeta = skill
             ? {
                 name: skill.name,

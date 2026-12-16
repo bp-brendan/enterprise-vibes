@@ -142,6 +142,7 @@ export const PEOPLE_ONLY = new Set([
   'PUT /api/cards/:id/enabled',
   'DELETE /api/cards/:id',
   'POST /api/cards/preview',
+  'POST /api/cards/keep',
   'PUT /api/me/card-pins',
   'PUT /api/me/cards',
   'POST /api/projects/import',

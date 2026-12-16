@@ -1,5 +1,6 @@
 // Cards on the page: drawing a result, the Cards section on Home, and the full card behind a micro one. app.js passes
 // its helpers in with initCards(). Every value is set as text, so nothing in a card or its data can become markup.
+import { saysState } from './cardPhrases.js';
 import { CARD_SOURCES, CARD_STATES, pinKey } from './cardTypes.js';
 
 let h = null;
@@ -27,13 +28,17 @@ const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', m
 const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 export const isOld = (result, now = Date.now()) => now - Date.parse(result.asOf) > OLD_MS;
-/** The state, word and value a micro card shows now, and the time it's from when that's too long ago. */
+/**
+ * What a chip shows now: its state, and its words as [before, number, after] or [words]. A known value is a phrase
+ * Workplane made ("3 failed deploys"); anything else names the card and says what's wrong ("Failed deploys: unknown").
+ * `word` is the state in words when those don't already tell it.
+ */
 export function microView(result, now = Date.now()) {
   const old = isOld(result, now);
   const state = old || !CARD_STATES[result.state] ? 'unknown' : result.state;
   const word = old ? 'Out of date' : result.word || 'Unknown';
-  const value = result.showValue && result.value !== null && result.value !== undefined ? number(result.value, result.unit) : '';
-  return { state, word, value, label: result.showLabel ? result.title : '', asOf: old ? clock(result.asOf) : '' };
+  const parts = !old && state !== 'unknown' && result.phrase ? result.phrase : [`${result.title}: ${word.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`];
+  return { state, parts, word: result.phrase && state !== 'unknown' && !saysState(parts.join(''), state, word) ? word : '', asOf: old ? clock(result.asOf) : '' };
 }
 
 function cellText(value, col) {
@@ -57,17 +62,13 @@ export function microCard(result, { onSelect = () => openCard(result) } = {}) {
   const v = microView(result);
   const icon = el('span', { class: 'tc-micro-icon' });
   icon.innerHTML = STATE_ICONS[v.state]; // fixed drawings from this file, never card content
-  // Its own text is its accessible name, so what's heard starts with what's seen. Spaces keep the words apart.
-  // Next to a value the icon's shape shows the state, and the word is only heard. It's seen when nothing else says it.
-  const quiet = Boolean(v.value) && v.state !== 'unknown';
+  // Its own text is its accessible name. The icon's shape shows the state; it's also heard when the words don't say it.
   const hidden = (text) => el('span', { class: 'tc-sr-only', text });
-  return el('button', { type: 'button', class: `tc-micro is-${v.state}`, title: v.label ? '' : result.title, onClick: onSelect }, [
+  const [before, value, after] = v.parts;
+  return el('button', { type: 'button', class: `tc-micro is-${v.state}`, onClick: onSelect }, [
     icon,
-    v.label ? el('span', { class: 'tc-micro-label', text: v.label }) : hidden(result.title),
-    ' ',
-    v.value ? el('strong', { class: 'tc-micro-value', text: v.value }) : null,
-    ' ',
-    quiet ? hidden(v.word) : el('span', { class: 'tc-micro-word', text: v.word }),
+    el('span', { class: 'tc-micro-text' }, value === undefined ? [before] : [before, el('strong', { text: value }), after].filter((t) => t !== '')),
+    v.word ? hidden(`, ${v.word}`) : null,
     v.asOf ? hidden(`, as of ${v.asOf}`) : null
   ]);
 }
@@ -183,9 +184,10 @@ export async function setTeamPin(pin, on) {
   const team = (cardState.list?.pins.team || []).filter((p) => pinKey(p) !== pinKey(pin));
   const teamPins = on ? [...team, pin] : team;
   const r = await h.saveConfigPatch({ cards: { ...(h.state.config?.cards || {}), teamPins } }, { key: 'cards', saved: on ? 'On everyone’s Home' : 'Off everyone’s Home' });
-  if (!r?.ok) return;
+  if (!r?.ok) return false;
   if (cardState.list) cardState.list.pins.team = h.state.config?.cards?.teamPins || [];
   await loadHomeCards();
+  return true;
 }
 
 /** "Pin chip to Home" / "Unpin chip", said by its text and not only by a pressed state. Null when the card has no chip. */
@@ -306,10 +308,84 @@ export function renderHomeCards() {
 }
 
 /* ---------- Ask ---------- */
-/** Cards in a chat answer: every type as it is, with Pin chip to Home on those that have a chip. */
-export function chatCards(results) {
+/** Cards in a chat: every type as it is, with what saves it. `onEdit(card, name)` opens the form on the one shown. */
+export function chatCards(results, { onEdit = null } = {}) {
   const { el } = h;
-  return el('div', { class: 'tc-chat-cards' }, results.map((r) => cardView(r, { actions: [pinButton(r, r.asked)] })));
+  return el('div', { class: 'tc-chat-cards' }, results.map((r) => (r.card ? answerCard(r, onEdit) : cardView(r, { actions: [pinButton(r, r.asked)] }))));
+}
+
+/** A card that answers a question: the card, how its chip reads, and one press to keep it. */
+function answerCard(r, onEdit) {
+  const { el } = h;
+  const acts = el('div', { class: 'tc-cards-acts' });
+  const chipText = r.chip?.phrase ? r.chip.phrase.join('') : '';
+  const draw = (said = '') => {
+    const name = r.name && !r.filters ? r.name : '';
+    const canTeam = h.isAdmin() && !h.repoReadOnly() && !h.policyLocked('cards.teamPins') && r.on !== 'team' && !r.pending;
+    const add = (where, text, cls) => el('button', { type: 'button', class: `${cls} tc-btn-xs`, text, onClick: (e) => keep(r, where, e.currentTarget, draw) });
+    acts.replaceChildren(...[
+      r.on === 'team' || r.on === 'mine' || said ? el('span', { class: 'tc-muted-sm', role: said ? 'status' : null, text: said || (r.on === 'team' ? 'On everyone’s Home' : 'On your Home') }) : null,
+      r.on ? null : add('mine', 'Add to my Home', 'tc-pill-cta'),
+      canTeam ? add('team', 'Add to everyone’s Home', 'tc-btn-subtle') : null,
+      r.on || r.pending || !onEdit ? null : el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit the words', onClick: () => onEdit(r.card, name) })
+    ].filter(Boolean));
+  };
+  draw();
+  return el('div', { class: 'tc-chat-answer' }, [cardView(r), chipText && !r.on ? el('p', { class: 'tc-muted-sm tc-chat-chipline', text: `As a chip: ${chipText}` }) : null, acts]);
+}
+
+/** What a team pin did, in words: an Admin may have hidden the whole row (Customize → Home). */
+export const onTeamHome = () => (h.state.config?.homeLayout?.hidden?.includes('cards') ? 'Saved for everyone’s Home, but Cards is hidden there. Show it in Customize.' : 'On everyone’s Home');
+
+/** Put the card shown on Home. The server finds a saved card that counts the same, or saves this one. */
+async function keep(r, where, btn, draw) {
+  btn.disabled = true;
+  let said = '';
+  try {
+    const body = { for: where === 'team' ? 'team' : 'me', ...(r.name ? { name: r.name, filters: r.asked || {} } : { card: r.draft }) };
+    const saved = await h.api('/api/cards/keep', { method: 'POST', body: JSON.stringify(body) });
+    if (saved.pendingReview) {
+      await h.afterRepoEdit(saved);
+      r.pending = saved.pendingReview.number;
+      said = `In pull request #${r.pending}. It’s on everyone’s Home once that’s merged.`;
+      h.showToast(said);
+    } else {
+      r.on = saved.on;
+      await afterTeamSave();
+      const text = saved.on === 'team' ? onTeamHome() : 'On your Home';
+      h.showToast(text, saved.already ? {} : { action: { label: 'Undo', onClick: () => undo(r, saved, draw) } });
+    }
+  } catch (err) {
+    h.showError(err);
+  }
+  btn.disabled = false;
+  draw(said);
+}
+async function undo(r, saved, draw) {
+  try {
+    if (saved.on === 'team') {
+      if (!(await setTeamPin(saved.pin, false))) return;
+    } else if (saved.pin) await setPin(saved.pin, false);
+    else {
+      const own = (cardState.list?.own || []).filter((_, i) => i !== saved.own);
+      await h.api('/api/me/cards', { method: 'PUT', body: JSON.stringify({ cards: own }) });
+      await loadCardList();
+      await loadHomeCards();
+    }
+    r.on = '';
+    if (saved.on !== 'team') h.showToast('Off your Home');
+  } catch (err) {
+    h.showError(err);
+  }
+  draw();
+}
+
+/** The team's pins changed on the server: the page's own copies follow, then Home. */
+export async function afterTeamSave() {
+  await loadCardList();
+  const team = cardState.list?.pins.team;
+  if (team && h.state.config) h.state.config = { ...h.state.config, cards: { ...(h.state.config.cards || {}), teamPins: team } };
+  await loadHomeCards();
 }
 
 /**

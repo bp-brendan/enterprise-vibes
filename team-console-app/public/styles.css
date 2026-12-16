@@ -1850,7 +1850,7 @@ input:disabled + span,
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
-.tc-toast { display: inline-flex; align-items: center; gap: 0.75rem; max-width: calc(100vw - 2rem); }
+.tc-toast { display: inline-flex; align-items: center; gap: 0.75rem; width: max-content; max-width: calc(100vw - 2rem); }
 .tc-toast-action {
   background: transparent;
   border: 0;

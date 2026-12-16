@@ -914,6 +914,13 @@ async function homeChips(browser, srv) {
   if (!res.ok) fail(`workplane home: pinning chips returned HTTP ${res.status}`);
   await page.reload({ waitUntil: 'networkidle' });
   if (await row.locator('button.tc-micro').count() !== 2) fail('workplane home: two pinned chips should show');
+  // An ordinary question is answered with a live card, kept with one press.
+  await page.locator('#tc-hero-input').fill('Which timers end soon?');
+  await page.keyboard.press('Enter');
+  await page.locator('.tc-chat-answer').waitFor({ state: 'visible', timeout: 10000 }).catch(() => fail('workplane ask: no card under the answer'));
+  await page.locator('.tc-chat-answer button:has-text("Add to my Home")').click();
+  await page.locator('.tc-chat-answer :text("On your Home")').waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail('workplane ask: Add to my Home did not finish'));
+  if (await row.locator('button.tc-micro').count() !== 3) fail('workplane ask: the card added did not reach Home');
   await context.close();
 }
 

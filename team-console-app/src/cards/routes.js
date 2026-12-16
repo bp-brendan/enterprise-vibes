@@ -1,7 +1,9 @@
-import { chipOf, cleanPins, CARD_LIMITS, contradicts, filterProblems, filterText, isCardName, NO_CHIP, pinKey, pinsWithoutChip, withFilters } from '../../public/cardTypes.js';
+import { cardKey } from '../../public/cardPhrases.js';
+import { cardNameFrom, chipOf, cleanPins, CARD_LIMITS, contradicts, filterProblems, filterText, isCardName, NO_CHIP, pinKey, pinsWithoutChip, withFilters } from '../../public/cardTypes.js';
 import { httpError } from '../errors.js';
 import { cardErrors } from '../repo/schemas.js';
-import { cardsPrompt, DRAFT_PROMPT, mockCardLine, mockDraft, readCardLine, readDraft, skillCardsPrompt } from './ask.js';
+import { cardsPrompt, DRAFT_PROMPT, TEXT_ONLY, readCards, readDraft, savable, sentenceFor, skillCardsPrompt } from './ask.js';
+import { mockAnswer, mockDraft } from './demo.js';
 import { runCard } from './run.js';
 import { createCardSources } from './sources.js';
 import { STARTER_CARDS } from './starters.js';
@@ -14,6 +16,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
   const forViewer = createCardSources({ ...sources, now });
   const isAdmin = (session) => session?.role === 'admin';
   const featureOn = (cfg) => cfg.cards?.enabled !== false;
+  const chipKey = (card) => cardKey(card) + JSON.stringify(card.phrase || '');
   const visible = (entry, session) => entry.card.visibility !== 'admins' || isAdmin(session);
 
   /** Cards this person can use now: switched on and meant for them. */
@@ -32,7 +35,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     const narrowed = withFilters(card, filters);
     const extra = filterText(card.source, filters);
     const data = await reader(card.source);
-    const at = { now: now() };
+    const at = { now: now(), ...(extra ? { extra: filters } : {}) };
     return {
       ...runCard(narrowed, data, { ...at, ...opts }),
       name,
@@ -69,7 +72,10 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     const keys = new Set(team.map((t) => pinKey(t.pin)));
     const mine = (await resultsFor(prefs.cardPins, cards, reader, chip)).filter((m) => !keys.has(pinKey(m.pin)));
     // Cards a person made for themselves: only ever read as them.
-    const own = featureOn(cfg) ? await Promise.all(prefs.ownCards.filter((c) => c.visibility !== 'admins' || isAdmin(session)).map(async (card, i) => ({ own: i, card, pin: { card: '' }, result: await chip(reader, '', card, {}) }))) : [];
+    // Once each: a card someone kept, and one of theirs the team later put on everyone's Home with the same words.
+    const shown = new Set([...team, ...mine].map((t) => chipKey(withFilters(cards[t.pin.card].card, t.pin))));
+    const kept = featureOn(cfg) ? prefs.ownCards.map((card, i) => ({ own: i, card })).filter(({ card }) => (card.visibility !== 'admins' || isAdmin(session)) && !shown.has(chipKey(card))) : [];
+    const own = await Promise.all(kept.map(async (k) => ({ ...k, pin: { card: '' }, result: await chip(reader, '', k.card, {}) })));
     return { enabled: featureOn(cfg), cards: [...team.map((t) => ({ ...t, team: true })), ...mine, ...own] };
   }
 
@@ -106,6 +112,112 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     return { name, ...(e && visible(e, session) ? { card: e.card, enabled: e.enabled, starter: e.starter } : {}) };
   };
 
+  /**
+   * Save a team card, put its chip on everyone's Home, or both as one change: one save here, one commit or one pull
+   * request in the team repo. Everything is checked first, so it never applies half.
+   */
+  async function saveForTeam({ session, cfg, name, card = null, pin = null }) {
+    const before = cleanPins(cfg.cards?.teamPins);
+    const adds = pin && !before.some((p) => pinKey(p) === pinKey(pin));
+    const teamPins = adds ? [...before, pin] : before;
+    const existing = (await store.getAllCards())[name];
+    if (pin) {
+      if (!chipOf(card || existing.card)) throw httpError(400, `${(card || existing.card).title} ${NO_CHIP}.`);
+      if (existing && !existing.enabled) throw httpError(400, `${existing.card.title} is switched off. Turn it on first.`);
+      if (teamPins.length > CARD_LIMITS.pins) throw httpError(400, `Everyone’s Home can have up to ${CARD_LIMITS.pins} chips. Take one off first.`);
+    }
+    const settings = { cards: { ...(cfg.cards || {}), teamPins } };
+    // The platform team may have locked these (fleet_policy). Pins to the card being saved are checked above.
+    if (adds) store.assertUnlocked(settings, cfg);
+    if (!card && !adds) return { name, pinned: Boolean(pin), already: true };
+    const edit = await managedEdit({
+      session,
+      what: adds ? `${card ? 'update' : 'show'} the ${name} card on everyone’s Home` : `update the ${name} card`,
+      buildNext: async (model) => {
+        if (card) model.cards[name] = { card, enabled: existing ? existing.enabled : true };
+        if (adds) model.console = { ...model.console, cards: { ...(model.console.cards || {}), teamPins: cleanPins([...(model.console.cards?.teamPins || []), pin]) } };
+        return model;
+      },
+      applyLocally: async () => {
+        const saved = card ? await store.putCard(name, card) : { name, card: existing.card, enabled: existing.enabled };
+        if (!adds) return saved;
+        try {
+          await store.updateConfig(settings);
+        } catch (err) {
+          if (card) await (existing && !existing.starter ? store.putCard(name, existing.card) : store.deleteCard(name));
+          throw err;
+        }
+        return saved;
+      },
+      unchanged: async () => ({ name })
+    });
+    return withRepo({ ...edit.result, pinned: Boolean(pin) }, edit);
+  }
+
+  /** The pin that shows this card with one that's saved: itself, or another that counts the same. Null when there's none. */
+  function pinFor(mine, { name = '', filters = {}, card }, team = false) {
+    if (name && chipOf(mine[name].card)) return { card: name, ...filters };
+    const key = cardKey(card);
+    const same = Object.keys(mine).find((n) => chipOf(mine[n].card) && cardKey(mine[n].card) === key && (!team || mine[n].card.visibility !== 'admins'));
+    return same ? { card: same } : null;
+  }
+
+  /** Where this card is on this person's Home already: 'team', 'mine' or ''. */
+  async function placeOf(session, cfg, mine, card) {
+    const key = cardKey(card);
+    const prefs = await store.getUserPrefs(session.email);
+    const at = (pins) => cleanPins(pins).some((p) => mine[p.card] && chipOf(mine[p.card].card) && filtersFor(mine[p.card].card, p) && cardKey(withFilters(mine[p.card].card, p)) === key);
+    return at(cfg.cards?.teamPins) ? 'team' : at(prefs.cardPins) || prefs.ownCards.some((c) => cardKey(c) === key) ? 'mine' : '';
+  }
+
+  /**
+   * One press in Ask: the card shown goes on this person's Home, or on everyone's. A saved card that counts the same thing
+   * is used instead of making another, and a card with no chip gets one that counts it.
+   */
+  async function keep(session, cfg, body) {
+    if (!featureOn(cfg)) throw httpError(403, 'Cards are turned off in this Workplane.');
+    const team = body?.for === 'team';
+    if (team) requireAdmin(session);
+    const mine = await usable(session, cfg);
+    const shown = cardAsked(body, mine);
+    if (!shown) throw httpError(400, "That card isn't available any more. Ask again.");
+    const card = cardFrom({ card: shown.card });
+    const place = await placeOf(session, cfg, mine, card);
+    if (place === 'team' || (place === 'mine' && !team)) return { on: place, already: true, title: card.title };
+    const pin = pinFor(mine, shown, team);
+    if (team) {
+      if (pin) {
+        if (mine[pin.card].card.visibility === 'admins') throw httpError(400, `${mine[pin.card].card.title} is for Admins only, so it can’t be on everyone’s Home.`);
+        return { ...(await saveForTeam({ session, cfg, name: pin.card, pin })), on: 'team', title: mine[pin.card].card.title, pin };
+      }
+      const all = await store.getAllCards();
+      const base = cardNameFrom(card.title) || card.source;
+      let name = base;
+      for (let n = 2; all[name] || !isCardName(name); n += 1) name = `${base.slice(0, 44).replace(/-+$/, '')}-${n}`;
+      return { ...(await saveForTeam({ session, cfg, name, card, pin: { card: name } })), on: 'team', title: card.title, pin: { card: name } };
+    }
+    const prefs = await store.getUserPrefs(session.email);
+    if (pin) {
+      if (prefs.cardPins.length >= CARD_LIMITS.pins) throw httpError(400, `You can pin up to ${CARD_LIMITS.pins} cards. Unpin one first.`);
+      await store.updateUserPrefs(session.email, { cardPins: [...prefs.cardPins, pin] });
+      return { on: 'mine', title: mine[pin.card].card.title, pin };
+    } else {
+      if (prefs.ownCards.length >= CARD_LIMITS.own) throw httpError(400, `You can keep up to ${CARD_LIMITS.own} cards of your own. Remove one first, in Choose cards.`);
+      await store.updateUserPrefs(session.email, { ownCards: [...prefs.ownCards, card] });
+    }
+    return { on: 'mine', title: card.title, own: prefs.ownCards.length };
+  }
+
+  /** The card a page says it's showing, checked again: { card } for a new one, with { name, filters } for a saved one. Null when it doesn't hold up. */
+  function cardAsked(asked, mine) {
+    if (asked?.name) {
+      const entry = Object.hasOwn(mine, asked.name) ? mine[asked.name] : null;
+      const filters = entry && filtersFor(entry.card, asked.filters || {});
+      return filters ? { name: asked.name, filters, card: savable(entry.card, filters) } : null;
+    }
+    return asked?.card && !cardErrors(asked.card).length ? { card: savable(asked.card) } : null;
+  }
+
   /** Returns the JSON to send, or undefined when the request isn't about cards. */
   async function handle({ pathname, method, url, session, readBody }) {
     if (!/^\/api\/(?:cards(?:\/|$)|me\/(?:card-pins|cards)$)/.test(pathname)) return undefined;
@@ -122,6 +234,8 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
       const reader = forViewer({ session, cfg });
       return { result: await result(reader, '', card, {}, { full: body.full === true }), chip: await chip(reader, '', card, {}) };
     }
+
+    if (pathname === '/api/cards/keep' && method === 'POST') return keep(session, cfg, await readBody());
 
     // A person's own pins: their Home only, never the repo.
     if (pathname === '/api/me/card-pins' && method === 'PUT') {
@@ -194,17 +308,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
       // "Add" must not replace a card by accident; the form says so and asks for another name.
       if (existing && body.replace !== true) throw httpError(409, `There's already a card called ${name}. Choose another title.`);
       assertKeepsChip(name, existing?.card, card, cfg);
-      const edit = await managedEdit({
-        session,
-        what: `update the ${name} card`,
-        buildNext: async (model) => {
-          model.cards[name] = { card, enabled: existing ? existing.enabled : true };
-          return model;
-        },
-        applyLocally: () => store.putCard(name, card),
-        unchanged: async () => ({ name })
-      });
-      return withRepo(edit.result, edit);
+      return saveForTeam({ session, cfg, name, card, pin: body.pin === true ? { card: name } : null });
     }
     if (cardMatch && method === 'DELETE') {
       requireFreshAdmin(session);
@@ -230,42 +334,47 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
 
   /**
    * Cards around one question in Ask. Returns `above` (the cards a skill names, shown even when Ask can't run; ones that
-   * are gone, off or not for this person are left out) and `finish(send)`, which asks through `send`, checks what came
-   * back and adds { cards } or { draft } to the answer.
+   * are gone, off or not for this person are left out) and `finish(send)`, which asks once through `send`, checks what came
+   * back and adds { cards } or { draft } to the answer. `last` is the card on screen, for a follow-up that changes it.
    */
-  async function forQuestion({ session, cfg, skill = null, plain = false }) {
+  async function forQuestion({ session, cfg, skill = null, plain = false, prompt = '', last = null }) {
     const mine = await usable(session, cfg);
     const reader = forViewer({ session, cfg });
     const makes = skill?.fallbackMode === 'card_form';
     const above = (await resultsFor((skill?.cards || []).map((card) => ({ card })), mine, reader)).map((r) => r.result);
-    const picks = !skill && !plain && Object.keys(mine).length > 0;
+    const picks = !skill && !plain && featureOn(cfg) && !TEXT_ONLY.test(prompt.trim());
+    const before = picks && last ? cardAsked(last, mine)?.card || null : null;
     const context = makes
       ? { cardsPrompt: DRAFT_PROMPT, mockCards: mockDraft }
-      : skill ? { cardsPrompt: skillCardsPrompt(above) } : picks ? { cardsPrompt: cardsPrompt(mine), mockCards: (prompt) => mockCardLine(prompt, mine) } : {};
+      : skill ? { cardsPrompt: skillCardsPrompt(above) } : picks ? { cardsPrompt: cardsPrompt(mine, before), mockCards: (p) => mockAnswer(p, before) } : {};
 
     async function finish(send) {
       const answer = await send(context);
-      if (makes) return { ...answer, ...(await draftAnswer(answer.reply, reader, cfg)) };
+      if (makes) return { ...answer, ...(await draftAnswer(answer.reply, reader, cfg, prompt)) };
       if (above.length) return { ...answer, cards: above };
       if (!picks) return answer;
-      const read = readCardLine(answer.reply, mine, filtersFor);
-      if (read.name) {
-        const shown = { ...(await result(reader, read.name, mine[read.name].card, read.filters)), asked: read.filters };
-        // A micro card may sit above a short answer; any other card is the answer, in Workplane's words.
-        return { ...answer, reply: shown.type === 'micro' && read.text ? read.text : `Here's **${shown.title}**${shown.filters ? ` (${shown.filters})` : ''}, from your team's data.`, cards: [shown], actions: [] };
-      }
-      if (!read.bad) return answer;
-      // It asked for a card that doesn't exist or doesn't fit: use what it said besides, or ask once more without cards.
-      return read.text ? { ...answer, reply: read.text } : send({});
+      const read = readCards(answer.reply, { cards: mine, filtersFor, prompt });
+      if (!read.picks.length) return read.bad ? { ...answer, reply: read.text || 'I couldn’t put a card together for that. Try naming what you want to see: projects, deploys, changes, notices, timers, templates or the AI allowance.' } : answer;
+      const shown = await Promise.all(read.picks.map(async (pick) => {
+        const full = savable(pick.card || mine[pick.name].card, pick.filters);
+        const r = pick.name ? { ...(await result(reader, pick.name, mine[pick.name].card, pick.filters)), asked: pick.filters } : { ...(await result(reader, '', pick.card)), draft: pick.card };
+        // The chip it would be on Home, which may be a saved card's that counts the same.
+        const pin = pinFor(mine, { ...pick, card: full });
+        const asChip = pin ? await chip(reader, pin.card, mine[pin.card].card, { where: pin.where, within: pin.within }) : await chip(reader, '', full, {});
+        return { pick, full, chip: asChip, result: { ...r, chip: asChip, card: full, on: await placeOf(session, cfg, mine, full) } };
+      }));
+      // Two cards have two answers, so the sentence is Workplane's for each.
+      const says = shown.map((s) => sentenceFor(shown.length > 1 ? '' : read.text, s.full, s.result, s.chip));
+      return { ...answer, reply: [...says, ...shown.flatMap((s) => s.pick.notes)].join(' '), cards: shown.map((s) => s.result), actions: [] };
     }
     return { above, finish };
   }
 
-  async function draftAnswer(reply, reader, cfg) {
+  async function draftAnswer(reply, reader, cfg, prompt) {
     const form = (draft) => [{ type: 'open-card-form', label: draft ? 'Change it in the form' : 'Open the form', ...(draft ? { draft } : {}) }];
     if (!featureOn(cfg)) return { reply: 'Cards are turned off in this Workplane.', actions: [] };
-    const read = readDraft(reply);
-    if (read.card) return { reply: `Here's a draft of **${read.card.title}**, with your team's data. Nothing is saved until you choose to.`, draft: { card: read.card, result: await result(reader, '', read.card), chip: await chip(reader, '', read.card, {}) }, actions: form(read.card) };
+    const read = readDraft(reply, prompt);
+    if (read.card) return { reply: [`Here's a draft of **${read.card.title}**, with your team's data.`, ...read.notes, 'Nothing is saved until you choose to.'].join(' '), draft: { card: read.card, result: await result(reader, '', read.card), chip: await chip(reader, '', read.card, {}) }, actions: form(read.card) };
     if (read.errors) return { reply: `That draft doesn't work yet:\n\n${read.errors.map((e) => `- ${e}`).join('\n')}\n\nSay it another way, or build it in the form.`, actions: form(null) };
     return { reply: String(reply || '').slice(0, 600) || "I couldn't draft a card from that.", actions: form(null) };
   }

@@ -1,56 +1,160 @@
-import { CARD_SOURCES, fieldsOf } from '../../public/cardTypes.js';
+import { cardKey, alarmsOnAny, builtPhrase, conditions, fairStates, leftOut, PHRASE_FORMS, phraseProblems, TIME, unbacked, wholePhrase } from '../../public/cardPhrases.js';
+import { CARD_LIMITS, CARD_SOURCES, CARD_TYPE_IDS, chipOf, withFilters } from '../../public/cardTypes.js';
 import { cardErrors } from '../repo/schemas.js';
 
 /**
- * Cards and the assistant. The model may do two things, and neither is trusted:
- * - name a card and its filters in one `CARD {…}` line, which is checked against the cards this person has;
- * - draft a new card as JSON (the make-a-card skill), which is checked like any other card file and never saved here.
- * It never supplies a card's data: every figure on a card comes from Workplane.
+ * Cards and the assistant. The model may answer with a card: one this person has, with filters, or a new one in the same
+ * small format the make-a-card skill drafts. Neither is trusted. Both go through `tidyCard` or the card's own checks, and
+ * the model never supplies a card's data: every figure on a card, and in the sentence above it, comes from Workplane.
  */
-const MAX_LINE = 600;
-const CARD_LINE = /^[ \t>*`]*CARD[ \t:]*(\{.*\})[ \t`*]*$/;
+const MAX_LINE = 900;
+const CARD_LINE = /^[ \t>*`-]*CARD[ \t:]*(\{.*\})[ \t`*]*$/;
+const MAX_CARDS = 2;
 
-/** What a filter may hold, in as few words as the prompt allows. */
-function filtersText(card) {
-  const fields = fieldsOf(card.source);
-  const open = Object.entries(fields).filter(([k, f]) => f.kind === 'enum' && !Object.hasOwn(card.where || {}, k)).map(([k, f]) => `${k} (${f.values.join('|')})`);
-  const free = Object.entries(fields).filter(([k, f]) => f.kind === 'text' && ['project', 'region', 'owner', 'who', 'template'].includes(k) && !Object.hasOwn(card.where || {}, k)).map(([k]) => k);
-  return [...open, ...free, ...(CARD_SOURCES[card.source].time ? ['days'] : [])].join(', ');
-}
+/** Questions that want words, not data. They stay text, and their prompt leaves the cards out, so they cost nothing more. */
+export const TEXT_ONLY = /^(?:please |can you |could you )?(?:how (?:do|can|could|should|to)\b|should\b|why\b|what (?:is|does|are) (?:a|an|the (?:best|difference|point|purpose))\b|write\b|draft\b|explain\b|describe\b|summari[sz]e\b|help\b|tell me how\b|recommend\b|suggest\b|who should\b|what should\b)/i;
 
-/** The part of the system prompt that lets the model pick a card. `cards` is { [name]: { card } }. */
-export function cardsPrompt(cards) {
-  const names = Object.keys(cards);
-  if (!names.length) return '';
+const fieldList = (source) => Object.entries(CARD_SOURCES[source].fields).map(([k, f]) => (f.values ? `${k}(${f.values.join('|')})` : f.kind === 'time' ? `${k}(date)` : f.kind === 'number' ? `${k}(number)` : f.kind === 'boolean' ? `${k}(true|false)` : k)).join(' ');
+/** The fixed part of the prompt: the same for every question, and written from the vocabulary so it can't drift from the checks. */
+const FORMAT = [
+  '## Cards',
+  'Workplane can show a live card under your answer, and fills in every figure itself.',
+  'When someone asks about the state of their projects, deploys, changes, notices, timers, templates or AI allowance, reply with one short sentence without figures, then one line:',
+  'CARD {"title":"Failed projects in eu-de","type":"list","source":"projects","where":{"status":"failed","region":"eu-de"},"fields":["project","state"],"phrase":{"one":"{n} failed project in eu-de","many":"{n} failed projects in eu-de","none":"No failed projects in eu-de"}}',
+  'or, when a saved card fits: CARD {"card":"<name>","where":{"region":"eu-de"},"days":7}',
+  'Keep every condition they asked for and add none. A `where` value can be a list, meaning any of them. `days` looks back, or ahead for timers; leave it out where there is no date. For how-to, advice, opinion or writing, answer in text with no CARD line.',
+  `Types: ${CARD_TYPE_IDS.filter((t) => t !== 'micro').join(', ')}. list and table take fields, sort {"by","direction"} and limit; number takes measure; chart takes group and style (bar, or line by date).`,
+  'Sources and their fields:',
+  ...Object.keys(CARD_SOURCES).map((s) => `- ${s}: ${fieldList(s)}`),
+  'deploys holds only deploys started in Workplane, so use projects for what is failing now.'
+].join('\n');
+
+/** A card without what Workplane works out again: its states and words. */
+const brief = ({ title, type, source, where, within, measure, fields, group, style }) => ({ title, type, source, where, ...(within ? { days: within.days } : {}), measure, fields, group, style });
+
+/** The part of the system prompt that lets the model answer with a card. `last` is the card the person is looking at. */
+export function cardsPrompt(cards, last = null) {
+  const names = Object.keys(cards).slice(0, 12);
   return [
-    '## Cards',
-    'Workplane can show live cards. When one below answers the question better than text, reply with only this line:',
-    'CARD {"card":"<name>","where":{"<field>":"<value>"},"days":7}',
-    'Leave out where and days unless the person asked for them. Never write the figures yourself; the card shows them. When no card fits, answer normally and never mention cards.',
-    ...names.slice(0, 20).map((n) => `- ${n}: ${cards[n].card.title}${filtersText(cards[n].card) ? `. Filters: ${filtersText(cards[n].card)}` : ''}`)
+    FORMAT,
+    ...(names.length ? ['Saved cards:', ...names.map((n) => `- ${n}: ${cards[n].card.title}`)] : []),
+    ...(last ? [`The last card shown was ${JSON.stringify(brief(last))}. For a follow-up such as “only us-south” or “as a chart”, send that card again in full with the change.`] : [])
   ].join('\n');
 }
 
 /**
- * The card a reply asks for: { name, filters, text } when it fits, { text, bad: true } when it names one that doesn't,
- * { text } when there is none. `text` never has a CARD line left in it.
+ * A card as a model wrote it, put right where that's safe: { card, notes } or { errors }. `notes` say what was changed, in
+ * words for the person. It's the one path for a draft from make-a-card and for a card Ask proposes.
  */
-export function readCardLine(reply, cards, filtersFor) {
-  const lines = String(reply || '').split('\n');
-  const at = lines.findIndex((l) => l.length <= MAX_LINE && CARD_LINE.test(l));
-  const text = lines.filter((l) => !/^[ \t>*`]*CARD[ \t:]*\{/.test(l)).join('\n').trim();
-  if (at < 0) return text === String(reply || '').trim() ? { text } : { text, bad: true };
-  let asked;
-  try {
-    asked = JSON.parse(lines[at].match(CARD_LINE)[1]);
-  } catch {
-    return { text, bad: true };
+export function tidyCard(raw, prompt = '') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { errors: ['the draft wasn’t a card'] };
+  const { enabled: _on, $schema: _schema, visibility: _who, card: _name, days, ...card } = raw; // who sees it is the person's choice
+  const source = Object.hasOwn(CARD_SOURCES, card.source) ? CARD_SOURCES[card.source] : null;
+  if (days !== undefined && days !== null && card.within === undefined) card.within = { days };
+  if (card.where && typeof card.where === 'object' && !Object.keys(card.where).length) delete card.where;
+  if (source && !source.time) delete card.within;
+  if (card.type === undefined) card.type = 'list';
+  if (source && ['list', 'table'].includes(card.type) && !card.fields) card.fields = Object.keys(source.fields).slice(0, 2);
+  // Every drafted card gets a chip, so it can go on Home.
+  if (!card.otherwise && source && (card.where === undefined || (card.where && typeof card.where === 'object'))) Object.assign(card, { ...fairStates(card), ...(card.states ? { states: card.states } : {}) });
+  const { phrase, ...rest } = card;
+  const errors = cardErrors({ title: 'x', ...rest });
+  if (errors.length) return { errors: errors.slice(0, 3).map((e) => `${e.path === '/' ? 'the card' : e.path.slice(1).replace(/\//g, ' → ')} ${e.message}`) };
+
+  const notes = [];
+  if (alarmsOnAny(card)) {
+    delete card.states;
+    Object.assign(card, fairStates(card));
+    notes.push('It counts everything, so having some isn’t shown as a problem.');
   }
-  const name = asked && typeof asked.card === 'string' ? asked.card : '';
-  const entry = Object.hasOwn(cards, name) ? cards[name] : null;
-  if (!entry) return { text, bad: true };
-  const filters = filtersFor(entry.card, { where: asked.where ?? undefined, within: asked.days === undefined || asked.days === null ? undefined : { days: asked.days } });
-  return filters ? { name, filters, text } : { text, bad: true };
+  const built = builtPhrase(card).many.replace(/^\{n\}%? ?/, '');
+  if (!card.title || unbacked(card.title, card)) card.title = `${built.charAt(0).toUpperCase()}${built.slice(1)}`.slice(0, CARD_LIMITS.title);
+  // Words that don't fit the card are left out one by one: Workplane writes those itself.
+  delete card.phrase;
+  for (const form of PHRASE_FORMS) {
+    const one = { [form]: typeof phrase?.[form] === 'string' ? wholePhrase(phrase[form], card) : '' };
+    if (one[form] && !cardErrors({ ...card, phrase: one }).length && !phraseProblems({ ...card, phrase: one }).length) card.phrase = { ...card.phrase, ...one };
+  }
+  const missing = leftOut(prompt, card);
+  if (missing.length) notes.push(missingNote(missing, card));
+  return { card, notes };
+}
+
+function missingNote(missing, card) {
+  const said = missing.map((m) => `“${m}”`).join(' and ');
+  if (card.source === 'projects' && missing.every((m) => TIME.test(m))) return `Workplane doesn’t know when a project’s status changed, so this is how things are now, not only ${said}.`;
+  return CARD_SOURCES[card.source].time ? `It doesn’t narrow by ${said}.` : `${CARD_SOURCES[card.source].label} can’t be narrowed by ${said} here, so this is how things are now.`;
+}
+
+/**
+ * What a reply in Ask holds: { text, picks, bad }. `picks` are up to two { name, filters, notes } or { card, notes }; `bad`
+ * means it asked for a card that doesn't exist or doesn't fit. `text` never has a CARD line left in it.
+ */
+export function readCards(reply, { cards, filtersFor, prompt = '' }) {
+  const lines = String(reply || '').split('\n');
+  const text = lines.filter((l) => !/^[ \t>*`-]*CARD[ \t:]*\{/.test(l)).join('\n').replace(/```\w*\s*```/g, '').trim();
+  const asked = lines.filter((l) => l.length <= MAX_LINE && CARD_LINE.test(l)).slice(0, MAX_CARDS);
+  const picks = [];
+  const seen = new Set();
+  for (const line of asked) {
+    let raw;
+    try {
+      raw = JSON.parse(line.match(CARD_LINE)[1]);
+    } catch {
+      continue;
+    }
+    const pick = typeof raw.card === 'string' ? savedPick(raw, cards, filtersFor, prompt) : tidyCard(raw, prompt);
+    if (!pick || pick.errors) continue;
+    const key = cardKey(pick.card || withFilters(cards[pick.name].card, pick.filters));
+    if (!seen.has(key)) picks.push(pick);
+    seen.add(key);
+  }
+  return { text, picks, bad: !picks.length && text !== String(reply || '').trim() };
+}
+
+function savedPick(raw, cards, filtersFor, prompt) {
+  const entry = Object.hasOwn(cards, raw.card) ? cards[raw.card] : null;
+  const filters = entry && filtersFor(entry.card, { where: raw.where ?? undefined, within: raw.days === undefined || raw.days === null ? undefined : { days: raw.days } });
+  if (!filters) return null;
+  const missing = leftOut(prompt, withFilters(entry.card, filters));
+  return { name: raw.card, filters, notes: missing.length ? [missingNote(missing, entry.card)] : [] };
+}
+
+/* ---------- The sentence above a card ---------- */
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Figures on a card: its value, total, points and cells. */
+function figuresOn(result, card) {
+  const cells = (result.rows || []).flatMap((r) => r.cells);
+  return new Set([result.value, result.total, card.within?.days, ...(result.points || []).map((p) => p.value), ...cells].filter((n) => typeof n === 'number'));
+}
+
+/** True when a sentence a model wrote says nothing about numbers, or none, that the card doesn't show. */
+function holdsUp(sentence, card, result) {
+  if (result.unavailable || result.partial) return false;
+  const count = result.total ?? (Array.isArray(result.points) ? result.points.reduce((n, p) => n + p.value, 0) : result.value);
+  // Names on the card may have digits of their own.
+  const names = (result.rows || []).flatMap((r) => r.cells).filter((c) => typeof c === 'string' && c.length > 1);
+  const said = names.reduce((s, n) => s.replace(new RegExp(escapeRe(n), 'gi'), ' '), sentence);
+  const figures = [...(said.match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => Number(n.replace(/,/g, ''))), ...NUMBER_WORDS.flatMap((w, n) => (new RegExp(`\\b${w}\\b`, 'i').test(said) ? [n] : []))];
+  const shown = figuresOn(result, card);
+  if (figures.some((n) => !shown.has(n))) return false;
+  const none = /\b(?:no|none|not|nothing|nobody|never|without)\b|n['’]t\b/i.test(said);
+  if (count === 0 ? !none : none) return false;
+  if (/\b(?:all|every\w*|each|always|fine|great|good|okay|dozens?|hundreds?|thousands?|several|many|few|most|half)\b/i.test(said)) return false;
+  return !unbacked(said, card, { none });
+}
+
+/** The one sentence above a card: the model's when the card backs it up, otherwise Workplane's own. */
+export function sentenceFor(text, card, result, chip) {
+  const first = String(text || '').replace(/[*_`#>]/g, '').split('\n').map((l) => l.trim()).find(Boolean)?.match(/^.+?[.!?](?=\s|$)|^.+$/)?.[0] || '';
+  if (first && first.length <= 200 && holdsUp(first, card, result)) return /[.!?:]$/.test(first) ? first : `${first}.`;
+  if (result.unavailable) return result.unavailable;
+  if (result.partial) return 'Some of this couldn’t be read, so it may not be everything.';
+  if (chip?.phrase && result.type !== 'chart') return `${chip.phrase.join('')}.`;
+  const name = result.title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+  return result.type === 'chart' ? `Here’s a chart of ${name}.` : `Here’s ${name}.`;
 }
 
 /** A card's answer in words, for the model to agree with and for the reply above a card. */
@@ -90,45 +194,26 @@ function firstObject(text) {
   return s.slice(from);
 }
 
-/** A drafted card from a reply: { card } when valid, { errors } when not, or { none: true } when there's no JSON in it. */
-export function readDraft(reply) {
+/** A card drafted by make-a-card: what `tidyCard` says, or { none: true } when there's no JSON in the reply. */
+export function readDraft(reply, prompt = '') {
   const json = firstObject(reply);
   if (!json) return { none: true };
-  let card;
   try {
-    card = JSON.parse(json);
+    return tidyCard(JSON.parse(json), prompt);
   } catch {
     return { errors: ['the draft wasn’t complete'] };
   }
-  if (card && typeof card === 'object' && !Array.isArray(card)) {
-    delete card.enabled;
-    delete card.$schema;
-    delete card.visibility; // who sees it is the person's choice, in the form
+}
+
+/** A card with what a question narrowed it by as its own filters, and a chip: what's saved when someone adds it. */
+export function savable(card, filters = {}) {
+  const { visibility: _who, ...own } = withFilters(card, filters);
+  if (!Object.keys(own.where || {}).length) delete own.where;
+  if (!chipOf(own)) Object.assign(own, fairStates(own));
+  const extra = conditions(card.source, filters);
+  if (extra.length) {
+    own.title = `${card.title}, ${extra.join(', ')}`.slice(0, CARD_LIMITS.title);
+    delete own.phrase; // its words were for the wider card
   }
-  const errors = cardErrors(card);
-  return errors.length ? { errors: errors.slice(0, 3).map((e) => `${e.path === '/' ? 'the card' : e.path.slice(1).replace(/\//g, ' → ')} ${e.message}`) } : { card };
-}
-
-/* ---------- Demo mode (no model): the same formats, so the checks above run on them too ---------- */
-const words = (t) => String(t).toLowerCase().match(/[a-z]{3,}/g) || [];
-const stem = (w) => w.replace(/(?:ing|ed|s)$/, '');
-
-/** A CARD line when the question names a card, or ''. */
-export function mockCardLine(prompt, cards) {
-  const asked = new Set(words(prompt).map(stem));
-  const name = Object.keys(cards).find((n) => words(cards[n].card.title).map(stem).filter((w) => !['left', 'soon', 'need', 'end'].includes(w)).every((w) => asked.has(w)));
-  if (!name) return '';
-  const region = String(prompt).match(/\b(?:us-south|us-east|eu-gb|eu-de|ca-tor)\b/)?.[0];
-  return `CARD ${JSON.stringify({ card: name, ...(region && fieldsOf(cards[name].card.source).region ? { where: { region } } : {}) })}`;
-}
-
-export function mockDraft(prompt) {
-  const p = String(prompt).toLowerCase();
-  const region = p.match(/\b(?:us-south|us-east|eu-gb|eu-de|ca-tor)\b/)?.[0];
-  const status = /fail/.test(p) ? 'failed' : /attention|drift/.test(p) ? 'attention' : /healthy/.test(p) ? 'healthy' : '';
-  const where = { ...(status ? { status } : {}), ...(region ? { region } : {}) };
-  const title = `${status ? `${status.charAt(0).toUpperCase()}${status.slice(1)} projects` : 'Projects'}${region ? ` in ${region}` : ''}`;
-  if (/chart|graph/.test(p)) return JSON.stringify({ title: `${title} by region`, type: 'chart', source: 'projects', ...(Object.keys(where).length ? { where } : {}), group: 'region' });
-  if (/list|table|which/.test(p)) return JSON.stringify({ title, type: 'list', source: 'projects', ...(Object.keys(where).length ? { where } : {}), fields: ['project', 'state'], limit: 5, ...(status === 'failed' || status === 'attention' ? { states: [{ when: { gte: 1 }, state: status === 'failed' ? 'bad' : 'warning' }], otherwise: { state: 'good', word: 'None' } } : {}) });
-  return JSON.stringify({ title, type: 'micro', source: 'projects', ...(Object.keys(where).length ? { where } : {}), measure: 'count', fields: ['label', 'value'], states: [{ when: { gte: 1 }, state: status === 'healthy' ? 'good' : 'bad' }], otherwise: { state: status === 'healthy' ? 'warning' : 'good', word: 'None' } });
+  return own;
 }

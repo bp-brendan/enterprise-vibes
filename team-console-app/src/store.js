@@ -926,6 +926,9 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     if (bad) throw httpError(400, `${cards[bad.card].card.title} ${NO_CHIP}.`);
   }
 
+  /** Throws when the fleet policy locks something `patch` would change. */
+  const assertUnlocked = (patch, current) => assertNotLocked(patch, current, fleetPolicy);
+
   async function updateConfig(patch) {
     await ensureInitialized();
     const linksManifest = await getResolvedLinks();
@@ -1899,6 +1902,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     saveAiProviderState,
     ensureInitialized,
     previewConfig,
+    assertUnlocked,
     getAllSkillsForRepo,
     getAllCards,
     putCard,
