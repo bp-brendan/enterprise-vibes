@@ -88,6 +88,19 @@ test('a bucket name is an ordinary word: equal text needs a setting about bucket
   const cos = 's3.us-south.cloud-object-storage.appdomain.cloud';
   for (const v of [`https://${cos}/retail-assets/logo.png`, `https://retail-assets.${cos}/logo.png`, `retail-assets.${cos}`, 's3://retail-assets/x', 'cos://us-south/retail-assets/x']) assert.deepEqual(to('ASSETS', v, 'retail-assets'), yes, v);
   assert.deepEqual(to('ASSETS', `https://${cos}/other/retail-assets`, 'retail-assets'), []);
+  // In s3:// the whole host is the bucket and the path is a file in it.
+  assert.deepEqual(to('DATA', 's3://data-lake/production/2024', 'production'), []);
+  assert.deepEqual(to('DATA', 's3://retail-assets.backup/x', 'retail-assets'), []);
+  assert.deepEqual(to('DATA', 'cos://retail-assets.service/x', 'retail-assets'), yes);
+  // A bucket of another cloud, or of a rate limiter.
+  for (const name of ['RATE_LIMIT_BUCKET', 'AWS_BUCKET', 'awsBucketName', 'TOKEN_BUCKET']) assert.deepEqual(to(name, 'production', 'production'), [], name);
+  assert.deepEqual(to('MIGRATED_BUCKET', 'production', 'production'), yes, 'whole words only');
+});
+
+test('a very long setting is read quickly', () => {
+  const start = performance.now();
+  assert.deepEqual(links([res('ibm_cos_bucket', 'b', { bucket_name: 'team-files' }), res('ibm_code_engine_app', 'web', set('X', 'a.s3.'.repeat(40000)))]), []);
+  assert.ok(performance.now() - start < 1000);
 });
 
 test('an app that names its own custom domain gets no line for it; another app that names it does', () => {
@@ -193,16 +206,17 @@ test('the retail sample: deterministic, says what it is, and lists what it could
   const g = () => buildGraph(sanitizeState(DEMO_STATES['retail-platform-prod']('us-south')));
   assert.deepEqual(g(), g());
   const c = connectionsGraph(g());
-  // No credentials lines: the sample's secrets only depend on their keys, and the state doesn't say what's in them.
   assert.deepEqual(c.connections.map((x) => `${x.from.split('.').pop()}>${x.to.split('.').pop()}:${x.why[0].how}`), [
     'shop>checkout:address', 'shop>api:address', 'storefront>public:address',
-    'storefront_api>catalog:setting', 'storefront_api>checkout:setting', 'api>storefront_api:address',
-    'nightly_export>cluster_backup:setting', 'search_reindex>watsonx_data:setting', 'search_reindex>catalog:setting'
+    'checkout>postgres:credentials', 'checkout>event_streams:credentials',
+    'storefront_api>catalog:setting', 'storefront_api>postgres:credentials', 'storefront_api>checkout:setting',
+    'webhooks>event_streams:credentials', 'api>storefront_api:address',
+    'nightly_export>postgres:credentials', 'nightly_export>cluster_backup:setting', 'search_reindex>watsonx_data:setting', 'search_reindex>catalog:setting'
   ]);
   assert.ok(c.nodes.length < g().nodes.length);
   assert.match(connectionsText(c), /doesn’t show real traffic/);
   assert.ok(c.unconnected.some((n) => n.name === 'watsonx_governance'));
-  assert.equal(connectionsGraph(g(), { everything: true }).connections.length, 37);
+  assert.equal(connectionsGraph(g(), { everything: true }).connections.length, 43);
 });
 
 /** The service's answer for a project with these states, one configuration each. */

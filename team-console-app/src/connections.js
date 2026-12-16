@@ -46,19 +46,25 @@ function envOf(inst) {
 /** host from "https://host:443/path" or "host". */
 function hostOf(v) {
   const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/@\s]*@)?([a-z0-9.-]+\.[a-z0-9-]+)\.?(?::\d+)?(?:[/?#]|$)/i.exec(str(v));
-  return m ? m[1].toLowerCase() : '';
+  return m && m[1].length <= 253 ? m[1].toLowerCase() : ''; // no host name is longer, and matching a huge one is slow
 }
 
+const OTHER_BUCKET = /^(aws|gcs|gcp|google|azure|rate|ratelimit|limit|limiter|token|throttle)$/;
 const COS_HOST = /^(?:(.+)\.)?s3(?:-web)?\.(?:[a-z0-9-]+\.)*(?:cloud-object-storage\.appdomain\.cloud|objectstorage\.softlayer\.net)$/;
 /**
  * What in a setting's value is a bucket name. Bucket names are ordinary words ("production"), so equal text isn't enough:
- * the value is an Object Storage address, or the setting's own name says bucket.
+ * the value is an Object Storage address, or the setting's own name says bucket and no other cloud or rate limit.
  */
 function bucketNamesIn(value, settingName) {
-  const uri = /^(?:s3[an]?|cos):\/\/([^/?#]+)(?:\/([^/?#]+))?/i.exec(value);
-  if (uri) return [uri[1], uri[1].split('.')[0], uri[2] || ''];
   const host = COS_HOST.exec(hostOf(value));
   if (host) return [host[1] || value.replace(/^[a-z]+:\/\//i, '').split(/[/?#]/)[1] || ''];
+  // cos://bucket.service/object or cos://region/bucket/object.
+  const cos = /^cos:\/\/([^/?#]+)(?:\/([^/?#]+))?/i.exec(value);
+  if (cos) return cos[1].includes('.') ? [cos[1].split('.')[0]] : [cos[1], cos[2] || ''];
+  const words = settingName.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/);
+  if (words.some((w) => OTHER_BUCKET.test(w))) return [];
+  const s3 = /^s3[an]?:\/\/([^/?#]+)/i.exec(value);
+  if (s3) return [s3[1]];
   return /bucket/i.test(settingName) && !value.includes('://') ? [value] : [];
 }
 

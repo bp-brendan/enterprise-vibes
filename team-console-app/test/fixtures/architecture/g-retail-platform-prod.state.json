@@ -3416,10 +3416,11 @@
       "module": "module.ocp.module.observability_agents",
       "instances": [
         {
+          "index_key": "monitoring",
           "schema_version": 0,
           "attributes": {
-            "id": "monitoring-access-key-0000",
-            "name": "retail-monitoring-access-key",
+            "id": "monitoring-access-key-monitoring-0000",
+            "name": "retail-monitoring-access-key-monitoring",
             "tags": [
               "env:prod",
               "app:retail-platform",
@@ -3703,6 +3704,7 @@
               "owner:platform-team"
             ],
             "credentials": "retail-demo-secret-never-shown-postgres_app",
+            "guid": "bbbbbbbb-1111-4222-8333-444444444444",
             "source_crn": "crn:v1:bluemix:public:databases-for-postgresql:us-south:a/0123456789abcdef0123456789abcdef:0057-database::"
           },
           "sensitive_attributes": [
@@ -3986,6 +3988,7 @@
               "owner:platform-team"
             ],
             "credentials": "retail-demo-secret-never-shown-event_streams_writer",
+            "guid": "cccccccc-1111-4222-8333-444444444444",
             "source_crn": "crn:v1:bluemix:public:messagehub:us-south:a/0123456789abcdef0123456789abcdef:0060-resource_instance::"
           },
           "sensitive_attributes": [
@@ -4268,7 +4271,30 @@
               "owner:platform-team"
             ],
             "data": "retail-demo-secret-never-shown-event_streams",
-            "project_id": "11111111-2222-4333-8444-555555555555"
+            "project_id": "11111111-2222-4333-8444-555555555555",
+            "format": "service_access",
+            "service_access": [
+              {
+                "resource_key": [
+                  {
+                    "id": "cccccccc-1111-4222-8333-444444444444",
+                    "name": "retail-event-streams-writer"
+                  }
+                ],
+                "role": [
+                  {
+                    "crn": "crn:v1:bluemix:public:iam::::serviceRole:Writer",
+                    "name": "Writer"
+                  }
+                ],
+                "service_instance": [
+                  {
+                    "id": "0060-resource_instance",
+                    "type": "messagehub"
+                  }
+                ]
+              }
+            ]
           },
           "sensitive_attributes": [
             [
@@ -4304,7 +4330,30 @@
               "owner:platform-team"
             ],
             "data": "retail-demo-secret-never-shown-postgres",
-            "project_id": "11111111-2222-4333-8444-555555555555"
+            "project_id": "11111111-2222-4333-8444-555555555555",
+            "format": "service_access",
+            "service_access": [
+              {
+                "resource_key": [
+                  {
+                    "id": "bbbbbbbb-1111-4222-8333-444444444444",
+                    "name": "retail-postgres-app"
+                  }
+                ],
+                "role": [
+                  {
+                    "crn": "crn:v1:bluemix:public:iam::::role:Administrator",
+                    "name": "Administrator"
+                  }
+                ],
+                "service_instance": [
+                  {
+                    "id": "0057-database",
+                    "type": "databases-for-postgresql"
+                  }
+                ]
+              }
+            ]
           },
           "sensitive_attributes": [
             [
@@ -5198,10 +5247,11 @@
       "module": "module.observability",
       "instances": [
         {
+          "index_key": "monitoring",
           "schema_version": 0,
           "attributes": {
-            "id": "monitoring-0000",
-            "name": "retail-monitoring",
+            "id": "monitoring-monitoring-0000",
+            "name": "retail-monitoring-monitoring",
             "region": "us-south",
             "tags": [
               "env:prod",
