@@ -46,6 +46,16 @@ export function isQuotaAnswer(status, bodyText) {
 
 const ALLOWED_MODEL_SET = new Set(SUPPORTED_GRANITE_MODELS.map((m) => m.id));
 
+/** "Here is a brief 1-sentence summary of the change:" and the like, which some models put before what they did. */
+const SUMMARY_LABEL_RE = /^[*_#\s]*(?:(?:here(?:['’]s| is)|this is|below is)\s+)?(?:(?:a|an|the|my)\s+)?(?:(?:brief|short|quick|concise|(?:1|one|single)[- ]sentence),?\s+)*summary(?:\s+of\s+(?:(?:the|your|my|this)\s+)?(?:\w+\s+)?(?:changes?|updates?|edits?))?[*_\s]*:[*_\s]*/i;
+
+/** What the model said it did, without a label in front. Empty when the label was all there was. */
+export function cleanSummary(text) {
+  const said = String(text || '').trim();
+  const rest = said.replace(SUMMARY_LABEL_RE, '');
+  return rest === said ? said : rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 /**
  * Extracts updated file contents from a model's markdown/code reply. Handles a closed code fence, a fence the
  * model never closed (reply cut off or sloppy), and a bare document with explanation text in front of it.
@@ -59,7 +69,7 @@ export function extractCodeFromReply(replyText, currentContent) {
   const fenceMatch = text.match(/```[a-zA-Z0-9_-]*[ \t]*\n([\s\S]*?)```/);
   if (fenceMatch && fenceMatch[1]) {
     const code = fenceMatch[1].trimEnd();
-    const summaryText = text.replace(fenceMatch[0], '').trim();
+    const summaryText = cleanSummary(text.replace(fenceMatch[0], ''));
     return {
       code,
       summary: summaryText || 'Applied the watsonx.ai code update.'
@@ -70,7 +80,7 @@ export function extractCodeFromReply(replyText, currentContent) {
   const openFence = text.match(/```[a-zA-Z0-9_-]*[ \t]*\n/);
   if (openFence) {
     const code = text.slice(openFence.index + openFence[0].length).trimEnd();
-    const summaryText = text.slice(0, openFence.index).trim();
+    const summaryText = cleanSummary(text.slice(0, openFence.index));
     if (code) {
       return { code, summary: summaryText || 'Applied the watsonx.ai code update.', unclosedFence: true };
     }
@@ -79,7 +89,7 @@ export function extractCodeFromReply(replyText, currentContent) {
   // A bare document, possibly with explanation text in front: start at the document.
   const docStart = text.search(/<!doctype|<html[\s>]|<head[\s>]|<body[\s>]|<style[\s>]|<script[\s>]/i);
   if (docStart !== -1) {
-    const summaryText = text.slice(0, docStart).trim();
+    const summaryText = cleanSummary(text.slice(0, docStart));
     return {
       code: text.slice(docStart),
       summary: summaryText || 'Generated the updated file with watsonx.ai.'
@@ -365,7 +375,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       : [
           'You are Enterprise Vibes AI, an expert front-end web assistant running on IBM watsonx.ai.',
           `The user is editing "${targetPath}".`,
-          'Return a brief 1-sentence summary of the change followed by a single fenced code block containing the complete updated file.',
+          'First say what you changed in one short sentence, with no heading or introduction. Then give the complete updated file in a single fenced code block.',
           'Do not omit existing working sections unless asked.',
           ...(/\.html?$/i.test(targetPath) ? [RESPONSIVE_PROMPT_SHORT] : [])
         ].join(' ');

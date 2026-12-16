@@ -937,6 +937,12 @@ test('model replies: prose and an unclosed fence never end up in the page; cut-o
 
   // No code at all: the file is left alone
   assert.equal(extractCodeFromReply('I cannot do that.', current).code, current);
+  // A label some models put in front of what they did isn't shown.
+  const says = (said) => extractCodeFromReply(`${said}\n\`\`\`html\n${page}\n\`\`\``, current).summary;
+  assert.equal(says('Here is a brief 1-sentence summary of the change: The headline has been changed to "Hello".'), 'The headline has been changed to "Hello".');
+  for (const label of ['Summary:', '**Summary:**', '**Summary of changes**:', 'Here’s a short summary of the changes:\n\n', 'One-sentence summary:']) assert.equal(says(`${label} made it blue.`), 'Made it blue.', label);
+  assert.equal(says('Here is a brief summary of the change:'), 'Applied the watsonx.ai code update.', 'nothing but the label');
+  for (const kept of ['Added a summary: three bullets above the fold.', 'Summary cards now stack on phones.']) assert.equal(says(kept), kept);
 
   // Truncation
   assert.equal(looksTruncated(page, current, 'length'), true);
