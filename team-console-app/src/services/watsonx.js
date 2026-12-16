@@ -1,3 +1,4 @@
+import { DEMO_NO_ANSWER } from '../cards/demo.js';
 import { buildTeamContextMd } from '../context.js';
 import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
@@ -91,10 +92,12 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   if (asks('repo')) sections.push('repo');
   if (asks('activity') || asks('projects')) sections.push('activity');
   // Sections a skill's "Uses" list (or the question) names: deployed resources, IBM Cloud status, fleet policy.
-  if (asks('resources')) sections.push('resources');
+  // `asksAbout` is what Ask read in the question itself: a named project, or what projects are built with.
+  const detail = asks('projects') || Boolean(contextData.asksAbout);
+  if (asks('resources') || contextData.asksAbout === 'services') sections.push('resources');
   if (asks('ibmstatus')) sections.push('ibmstatus');
   if (asks('fleet')) sections.push('fleet');
-  const contextMd = buildTeamContextMd({ ...base, sections, projectDetail: asks('projects'), outputsPerProject: 6, diagrams: asks('projects') || asks('catalog') });
+  const contextMd = buildTeamContextMd({ ...base, sections, projectDetail: detail, outputsPerProject: 6, diagrams: asks('projects') || asks('catalog') });
 
   // Other skills' bodies only for a plain question about skills; a skill run needs its own body (added by chat), not theirs.
   const wantSkillBodies = !skill && asks('skills');
@@ -303,7 +306,8 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       return [heading, ...salient.slice(0, 3).map((l) => `- ${l}`)].join('\n');
     })();
 
-    if (scoredLines.length > 0 || asksAboutNotes) {
+    // One shared word ("projects") isn't a question about the notes.
+    if (asksAboutNotes || scoredLines.some((l) => l.hits > 1)) {
       const relevant = scoredLines.length > 0 ? scoredLines.map((s) => s.line) : parsedNotes.lines;
       const directivesBlock = parsedNotes.directives.length
         ? ['', '**Key rules/guidance being heeded:**', ...parsedNotes.directives.map((d) => `- ${d}`)]
@@ -371,7 +375,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       };
     }
 
-    if (q.includes('recommend') || q.includes('da') || q.includes('catalog') || q.includes('template')) {
+    if (/\b(?:recommend\w*|das?|deployable|catalog|templates?)\b/.test(q)) {
       return {
         reply: [
           'Your private **team catalog** is ready — open **+ New project → Team catalog** to publish team offerings, or start from **IBM Cloud Catalog**:',
@@ -387,6 +391,9 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         modelUsed: 'demo-mock'
       };
     }
+
+    // The summary is for questions that ask for one, never what's left when nothing else matched.
+    if (!/\b(?:summar\w+|overview|recap|status report|rundown|sum up)\b/.test(q)) return { reply: DEMO_NO_ANSWER, actions: [], modelUsed: 'demo-mock' };
 
     const failed = projects.filter((p) => p.statusTone === 'red' || p.statusTone === 'yellow');
     const summaryLines = projects.map((p) => {

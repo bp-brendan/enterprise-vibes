@@ -11,22 +11,19 @@ const MAX_LINE = 900;
 const CARD_LINE = /^[ \t>*`-]*CARD[ \t:]*(\{.*\})[ \t`*]*$/;
 const MAX_CARDS = 2;
 
-/** Questions that want words, not data. They stay text, and their prompt leaves the cards out, so they cost nothing more. */
-export const TEXT_ONLY = /^(?:please |can you |could you )?(?:how (?:do|can|could|should|to)\b|should\b|why\b|what (?:is|does|are) (?:a|an|the (?:best|difference|point|purpose))\b|write\b|draft\b|explain\b|describe\b|summari[sz]e\b|help\b|tell me how\b|recommend\b|suggest\b|who should\b|what should\b)/i;
-
 const fieldList = (source) => Object.entries(CARD_SOURCES[source].fields).map(([k, f]) => (f.values ? `${k}(${f.values.join('|')})` : f.kind === 'time' ? `${k}(date)` : f.kind === 'number' ? `${k}(number)` : f.kind === 'boolean' ? `${k}(true|false)` : k)).join(' ');
 /** The fixed part of the prompt: the same for every question, and written from the vocabulary so it can't drift from the checks. */
 const FORMAT = [
   '## Cards',
-  'Workplane can show a live card under your answer, and fills in every figure itself.',
-  'When someone asks about the state of their projects, deploys, changes, notices, timers, templates or AI allowance, reply with one short sentence without figures, then one line:',
+  'Workplane can show a live card under your answer, and fills in every figure. A card answers only a question for a list, count or spread of things picked by the fields below. For those, reply with one short sentence without figures, then one line:',
   'CARD {"title":"Failed projects in eu-de","type":"list","source":"projects","where":{"status":"failed","region":"eu-de"},"fields":["project","state"],"phrase":{"one":"{n} failed project in eu-de","many":"{n} failed projects in eu-de","none":"No failed projects in eu-de"}}',
   'or, when a saved card fits: CARD {"card":"<name>","where":{"region":"eu-de"},"days":7}',
-  'Keep every condition they asked for and add none. A `where` value can be a list, meaning any of them. `days` looks back, or ahead for timers; leave it out where there is no date. For how-to, advice, opinion or writing, answer in text with no CARD line.',
+  'Keep every condition asked for, add none. A `where` value can be a list, meaning any of them. `days` looks back, or ahead for timers.',
+  'Answer anything else in words, with no CARD line. If the state lacks the fact, say so and where to look; never guess.',
   `Types: ${CARD_TYPE_IDS.filter((t) => t !== 'micro').join(', ')}. list and table take fields, sort {"by","direction"} and limit; number takes measure; chart takes group and style (bar, or line by date).`,
   'Sources and their fields:',
   ...Object.keys(CARD_SOURCES).map((s) => `- ${s}: ${fieldList(s)}`),
-  'deploys holds only deploys started in Workplane, so use projects for what is failing now.'
+  'deploys holds only those started in Workplane; use projects for what is failing now.'
 ].join('\n');
 
 /** A card without what Workplane works out again: its states and words. */
@@ -148,8 +145,10 @@ function holdsUp(sentence, card, result) {
 
 /** The one sentence above a card: the model's when the card backs it up, otherwise Workplane's own. */
 export function sentenceFor(text, card, result, chip) {
-  const first = String(text || '').replace(/[*_`#>]/g, '').split('\n').map((l) => l.trim()).find(Boolean)?.match(/^.+?[.!?](?=\s|$)|^.+$/)?.[0] || '';
-  if (first && first.length <= 200 && holdsUp(first, card, result)) return /[.!?:]$/.test(first) ? first : `${first}.`;
+  // The first one that holds up: a wrong figure takes its own sentence away, not the rest of the answer.
+  const said = String(text || '').replace(/[*_`#>]/g, '').split('\n').flatMap((l) => l.trim().match(/.+?[.!?](?=\s|$)|.+$/g) || []).map((l) => l.trim()).slice(0, 4);
+  const first = said.find((l) => l.length <= 200 && holdsUp(l, card, result));
+  if (first) return /[.!?:]$/.test(first) ? first : `${first}.`;
   if (result.unavailable) return result.unavailable;
   if (result.partial) return 'Some of this couldn’t be read, so it may not be everything.';
   if (chip?.phrase && result.type !== 'chart') return `${chip.phrase.join('')}.`;

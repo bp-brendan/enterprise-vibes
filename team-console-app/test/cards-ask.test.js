@@ -162,7 +162,7 @@ test('one drafting path: a lost condition is said, a plain count is never an ala
 
 test('the demo’s stand-in: ordinary questions give valid cards through the same checks; other questions stay text', () => {
   const cards = Object.fromEntries(Object.entries(STARTER_CARDS).map(([n, card]) => [n, { card }]));
-  const of = (prompt, last) => readCards(mockAnswer(prompt, last), { cards, filtersFor: () => null, prompt }).picks[0]?.card;
+  const of = (prompt, last) => readCards(mockAnswer(prompt, { last }), { cards, filtersFor: () => null, prompt }).picks[0]?.card;
   for (const [prompt, source, type, where] of [
     ['Which projects failed this week?', 'projects', 'list', { status: 'failed' }], ['Anything broken in us-south?', 'projects', 'list', { status: 'failed', region: 'us-south' }],
     ['How are our projects doing?', 'projects', 'chart'], ['How many projects need attention?', 'projects', 'number', { status: ['failed', 'attention'] }], ['Is everything healthy?', 'projects', 'list', { status: ['failed', 'attention'] }],

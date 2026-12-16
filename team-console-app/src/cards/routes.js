@@ -2,8 +2,9 @@ import { cardKey } from '../../public/cardPhrases.js';
 import { cardNameFrom, chipOf, cleanPins, CARD_LIMITS, contradicts, filterProblems, filterText, isCardName, NO_CHIP, pinKey, pinsWithoutChip, withFilters } from '../../public/cardTypes.js';
 import { httpError } from '../errors.js';
 import { cardErrors } from '../repo/schemas.js';
-import { cardsPrompt, DRAFT_PROMPT, TEXT_ONLY, readCards, readDraft, savable, sentenceFor, skillCardsPrompt } from './ask.js';
+import { cardsPrompt, DRAFT_PROMPT, readCards, readDraft, savable, sentenceFor, skillCardsPrompt } from './ask.js';
 import { mockAnswer, mockDraft } from './demo.js';
+import { answerInWords, fits, isStub, readQuestion, TEXT_ONLY, wordsPrompt } from './question.js';
 import { runCard } from './run.js';
 import { createCardSources } from './sources.js';
 import { STARTER_CARDS } from './starters.js';
@@ -337,34 +338,45 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
    * are gone, off or not for this person are left out) and `finish(send)`, which asks once through `send`, checks what came
    * back and adds { cards } or { draft } to the answer. `last` is the card on screen, for a follow-up that changes it.
    */
-  async function forQuestion({ session, cfg, skill = null, plain = false, prompt = '', last = null }) {
+  async function forQuestion({ session, cfg, skill = null, plain = false, prompt = '', last = null, history = [], ctx = {} }) {
     const mine = await usable(session, cfg);
     const reader = forViewer({ session, cfg });
     const makes = skill?.fallbackMode === 'card_form';
     const above = (await resultsFor((skill?.cards || []).map((card) => ({ card })), mine, reader)).map((r) => r.result);
-    const picks = !skill && !plain && featureOn(cfg) && !TEXT_ONLY.test(prompt.trim());
-    const before = picks && last ? cardAsked(last, mine)?.card || null : null;
+    const open = !skill && !plain;
+    const before = open && last ? cardAsked(last, mine)?.card || null : null;
+    const q = open ? readQuestion(prompt, { projects: ctx.projects || [], last: before, history }) : null;
+    // Owners aren't in the assistant's workspace state, so a question about them, or about one project, reads them here.
+    const withOwners = async () => (ctx.projects?.length ? sources.listProjects().catch(() => ctx.projects) : []);
+    const picks = open && featureOn(cfg) && !q.words;
+    const facts = open && (q.named.length || q.topics.length) ? await withOwners() : [];
+    const words = open && !picks && !TEXT_ONLY.test(q.text) && (q.named.length || q.topics.length) ? wordsPrompt(q, facts) : '';
     const context = makes
       ? { cardsPrompt: DRAFT_PROMPT, mockCards: mockDraft }
-      : skill ? { cardsPrompt: skillCardsPrompt(above) } : picks ? { cardsPrompt: cardsPrompt(mine, before), mockCards: (p) => mockAnswer(p, before) } : {};
+      : skill ? { cardsPrompt: skillCardsPrompt(above) } : { ...(picks ? { cardsPrompt: cardsPrompt(mine, q.followUp ? before : null) } : words ? { cardsPrompt: words } : {}), ...(open && (q.named.length || q.topics.length) ? { asksAbout: q.topics.some((t) => t.id === 'services') ? 'services' : 'project' } : {}), ...(open ? { mockCards: (p) => mockAnswer(p, { last: before, q, facts: { ...ctx, projects: facts }, cards: featureOn(cfg) }) } : {}) };
 
     async function finish(send) {
       const answer = await send(context);
       if (makes) return { ...answer, ...(await draftAnswer(answer.reply, reader, cfg, prompt)) };
       if (above.length) return { ...answer, cards: above };
-      if (!picks) return answer;
+      if (!open) return answer;
       const read = readCards(answer.reply, { cards: mine, filtersFor, prompt });
-      if (!read.picks.length) return read.bad ? { ...answer, reply: read.text || 'I couldn’t put a card together for that. Try naming what you want to see: projects, deploys, changes, notices, timers, templates or the AI allowance.' } : answer;
+      const asked = read.picks.length;
+      const full = (pick) => savable(pick.card || mine[pick.name].card, pick.filters);
+      read.picks = featureOn(cfg) ? read.picks.filter((pick) => fits(full(pick), q, before)) : [];
+      // A card that doesn't answer the question goes, and what was said stays.
+      if (asked && !read.picks.length) return { ...answer, reply: isStub(read.text) ? answerInWords(q, { ...ctx, projects: facts }) || 'I couldn’t find that in what Workplane holds. Open the project in [IBM Cloud Projects](https://cloud.ibm.com/projects) for its details.' : read.text };
+      if (!read.picks.length) return read.bad ? { ...answer, reply: read.text || answerInWords(q, { ...ctx, projects: facts }) || 'I couldn’t put a card together for that. Try naming what you want to see: projects, deploys, changes, notices, timers, templates or the AI allowance.' } : answer;
       const shown = await Promise.all(read.picks.map(async (pick) => {
-        const full = savable(pick.card || mine[pick.name].card, pick.filters);
+        const own = full(pick);
         const r = pick.name ? { ...(await result(reader, pick.name, mine[pick.name].card, pick.filters)), asked: pick.filters } : { ...(await result(reader, '', pick.card)), draft: pick.card };
         // The chip it would be on Home, which may be a saved card's that counts the same.
-        const pin = pinFor(mine, { ...pick, card: full });
-        const asChip = pin ? await chip(reader, pin.card, mine[pin.card].card, { where: pin.where, within: pin.within }) : await chip(reader, '', full, {});
-        return { pick, full, chip: asChip, result: { ...r, chip: asChip, card: full, on: await placeOf(session, cfg, mine, full) } };
+        const pin = pinFor(mine, { ...pick, card: own });
+        const asChip = pin ? await chip(reader, pin.card, mine[pin.card].card, { where: pin.where, within: pin.within }) : await chip(reader, '', own, {});
+        return { pick, own, chip: asChip, result: { ...r, chip: asChip, card: own, on: await placeOf(session, cfg, mine, own) } };
       }));
       // Two cards have two answers, so the sentence is Workplane's for each.
-      const says = shown.map((s) => sentenceFor(shown.length > 1 ? '' : read.text, s.full, s.result, s.chip));
+      const says = shown.map((s) => sentenceFor(shown.length > 1 ? '' : read.text, s.own, s.result, s.chip));
       return { ...answer, reply: [...says, ...shown.flatMap((s) => s.pick.notes)].join(' '), cards: shown.map((s) => s.result), actions: [] };
     }
     return { above, finish };

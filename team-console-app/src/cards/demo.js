@@ -1,25 +1,23 @@
 import { regionsIn } from '../../public/cardPhrases.js';
 import { CARD_SOURCES } from '../../public/cardTypes.js';
-import { TEXT_ONLY } from './ask.js';
+import { answerInWords, fits, readQuestion, TEXT_ONLY } from './question.js';
 
 /**
  * Demo mode has no model, so fixed rules here stand in for one: they match words in the question and write the same
  * CARD line or draft a model would, which then goes through the same checks. Nothing here runs outside demo mode.
  */
-const FOLLOW_UP = /^(?:only|just|and\b|now|as a|make (?:it|that)|show (?:it|that|them) (?:as|in)|what about|in |for |sort|narrow|same)/;
-
 function daysIn(p) {
   const n = p.match(/\b(?:last|past|next) (\d{1,2}) (hours?|days?|weeks?)\b/);
   if (n) return Math.min(90, n[2].startsWith('h') ? 1 : Number(n[1]) * (n[2].startsWith('w') ? 7 : 1));
   return /\btoday\b|last 24 hours/.test(p) ? 1 : /\byesterday\b/.test(p) ? 2 : /\b(?:this|last|past|next) week\b/.test(p) ? 7 : /\b(?:this|last|past|next) month\b/.test(p) ? 30 : 0;
 }
-const typeIn = (p) => (/\b(?:charts?|graphs?|break ?down|over time|by (?:status|region|stage|day|owner|type))\b/.test(p) ? 'chart' : /\bhow many\b|\bnumber of\b|\bcount\b/.test(p) ? 'number' : /\btable\b/.test(p) ? 'table' : '');
+const typeIn = (p) => (/\b(?:what|which) (?:regions?|stages?) (?:are|do|have)\b|\b(?:charts?|graphs?|break ?down|over time|by (?:status|region|stage|day|owner|type))\b/.test(p) ? 'chart' : /\bhow many\b|\bnumber of\b|\bcount\b/.test(p) ? 'number' : /\btable\b/.test(p) ? 'table' : '');
 
 /** Shape a card by type: rows with fields, one figure, or a chart by the source's natural grouping. */
 function shaped(type, source, fields, p, extra = {}) {
   if (type === 'number') return { type, source };
   if (type === 'chart') {
-    const by = p.match(/\bby (status|region|stage|day|owner|type)\b/)?.[1];
+    const by = p.match(/\b(?:by|what|which) (status|region|stage|day|owner|type)s?\b/)?.[1];
     const named = { day: CARD_SOURCES[source].time, type: 'kind' }[by] || by;
     const group = Object.hasOwn(CARD_SOURCES[source].fields, named || '') ? named : /over time/.test(p) && CARD_SOURCES[source].time ? CARD_SOURCES[source].time : { projects: 'status', deploys: 'stage', activity: 'kind', status: 'level', timers: 'ends', catalog: 'template', outputs: 'project', allowance: 'whose' }[source];
     return { type, source, group, style: CARD_SOURCES[source].fields[group].kind === 'time' && /line|over time/.test(p) ? 'line' : 'bar' };
@@ -30,12 +28,12 @@ function shaped(type, source, fields, p, extra = {}) {
 const words = (one, many, none) => ({ one: `{n} ${one}`, many: `{n} ${many}`, none });
 
 /** The card a question asks for, or null when it isn't one this stand-in knows. */
-function planned(prompt, last) {
+function planned(prompt, last, follows = false) {
   const p = String(prompt).toLowerCase().replace(/[’]/g, "'").trim();
   const days = daysIn(p);
   const region = regionsIn(p)[0];
   const type = typeIn(p);
-  if (last && FOLLOW_UP.test(p) && p.length < 60) return followUp(p, last, { days, region, type });
+  if (last && follows) return followUp(p, last, { days, region, type });
   if (TEXT_ONLY.test(p) || p.length > 200) return null;
   const within = days ? { days } : {};
 
@@ -53,7 +51,7 @@ function planned(prompt, last) {
   }
   if (/\bpinned outputs?\b/.test(p)) return { title: 'Pinned outputs', ...shaped(type, 'outputs', ['output', 'value', 'project'], p) };
   if (/\bnotices?\b|\bincidents?\b|\boutages?\b/.test(p)) return { title: 'Notices', ...shaped(type, 'status', ['notice', 'about'], p) };
-  if (/\bactivity\b|\bchang(?:ed|es)\b|\bhappened\b|\bedited\b|\bwho (?:did|added|updated)\b|\bwhat's new\b/.test(p)) {
+  if (/\bactivity\b|\bchang(?:ed|es)\b|\bhappened\b|\bedit(?:ed|s)?\b|\bwho (?:did|added|updated)\b|\bwhat's new\b/.test(p)) {
     const kind = [['skills', /\bskills?\b/], ['notes', /\bnotes?\b/], ['catalog', /\bcatalog\b/], ['people', /\b(?:people|members?|admins?)\b/], ['projects', /\bprojects?\b/]].find(([, re]) => re.test(p))?.[0];
     const span = days || 7;
     return { title: kind ? `Changes to ${kind}` : 'Recent changes', ...shaped(type, 'activity', ['change', 'who', 'at'], p, { sort: { by: 'at', direction: 'desc' } }), where: kind ? { kind } : {}, days: span, phrase: kind ? words(`recent change to ${kind}`, `recent changes to ${kind}`, `No recent changes to ${kind}`) : words('recent change', 'recent changes', 'No recent changes') };
@@ -66,7 +64,7 @@ function planned(prompt, last) {
     if (!trouble) return { title: stage ? 'Deploys in progress' : 'Deploys', ...shaped(type, 'deploys', ['project', 'stage', 'started'], p, { sort: { by: 'started', direction: 'desc' } }), where: stage ? { stage } : {}, ...within, phrase: stage ? words('deploy in progress', 'deploys in progress', 'No deploys in progress') : {} };
   }
   const draft = /\bdrafts?\b|not deployed/.test(p) ? ['draft'] : null;
-  if (!trouble && !draft && !/\bprojects?\b/.test(p)) return null;
+  if (!trouble && !draft && !region && !/\bprojects?\b|\bregions\b|\bstatus of (?:everything|all)\b/.test(p)) return null;
   const status = trouble || draft;
   const name = !status ? ['project', 'projects', 'No projects', 'Projects'] : trouble?.length > 1 ? ['project with problems', 'projects with problems', 'All projects healthy', 'Projects with problems'] : { failed: ['failed project', 'failed projects', 'No failed projects', 'Failed projects'], attention: ['project needs attention', 'projects need attention', 'No projects need attention', 'Projects that need attention'], healthy: ['healthy project', 'healthy projects', 'No healthy projects', 'Healthy projects'], draft: ['draft project', 'draft projects', 'No draft projects', 'Draft projects'] }[status[0]];
   const where = { ...(status ? { status: status.length > 1 ? status : status[0] } : {}), ...(region ? { region } : {}) };
@@ -87,12 +85,21 @@ function followUp(p, last, { days, region, type }) {
   return { title: region ? `${title.replace(/ in [a-z]{2}-[a-z]+$/, '')} in ${region}` : title, ...base, where, ...(days || within ? { days: days || within.days } : {}), phrase, ...(states ? { states } : {}), otherwise };
 }
 
-/** A whole reply, sentence and CARD line, or '' to leave the question to the text answers. */
-export function mockAnswer(prompt, last = null) {
-  const plan = planned(prompt, last);
-  if (!plan) return '';
-  const { say, ...card } = plan;
-  return `${say ? `${say}\n` : ''}CARD ${JSON.stringify(card)}`;
+/** What the demo says when none of its rules know the question. */
+export const DEMO_NO_ANSWER = 'This demo has scripted answers and can’t answer that one. In a deployed Workplane, the AI assistant answers from your team’s projects, notes and skills.';
+
+/**
+ * A whole reply: a sentence and a CARD line when a card answers the question, words from the sample data when it's about a
+ * project or a fact, or '' to leave it to the other scripted answers (notes, skills, agents).
+ */
+export function mockAnswer(prompt, { last = null, q = readQuestion(prompt, { last }), facts = {}, cards = true } = {}) {
+  const plan = cards ? planned(prompt, last, q.followUp) : null;
+  const shown = plan && { ...plan, ...(plan.days ? { within: { days: plan.days } } : {}) };
+  if (plan && fits(shown, q, last)) {
+    const { say, ...card } = plan;
+    return `${say ? `${say}\n` : ''}CARD ${JSON.stringify(card)}`;
+  }
+  return TEXT_ONLY.test(q.text) && !q.named.length ? '' : answerInWords(q, facts);
 }
 
 /** The same card as make-a-card would draft it. A figure fits a chip best, so it's one unless they ask for rows or a chart. */
