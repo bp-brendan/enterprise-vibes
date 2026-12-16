@@ -281,7 +281,12 @@ jobs:
       - name: Terraform init & validate
         working-directory: ${{ matrix.dir }}
         run: |
-          terraform init -backend=false -input=false
+          # Downloads the providers, which fails now and then.
+          for try in 1 2 3; do
+            terraform init -backend=false -input=false && break
+            [ "$try" != 3 ] || exit 1
+            sleep 20
+          done
           terraform validate
       # Plan-only, mocked providers, one run per catalog flavor with its prefilled inputs: no IBM Cloud credentials.
       - name: Terraform test (plan per catalog flavor, mocked providers)
@@ -299,11 +304,16 @@ jobs:
         env:
           DIR: ${{ matrix.dir }}
         run: |
-          terraform providers lock \
-            -platform=linux_amd64 \
-            -platform=linux_arm64 \
-            -platform=darwin_amd64 \
-            -platform=darwin_arm64
+          # Downloads every provider for four platforms, which fails now and then.
+          for try in 1 2 3; do
+            terraform providers lock \
+              -platform=linux_amd64 \
+              -platform=linux_arm64 \
+              -platform=darwin_amd64 \
+              -platform=darwin_arm64 && break
+            [ "$try" != 3 ] || exit 1
+            sleep 20
+          done
           echo "Commit $DIR/.terraform.lock.hcl from the terraform-lock-file artifact if it differs." >> "$GITHUB_STEP_SUMMARY"
           if ! git diff --quiet --exit-code -- .terraform.lock.hcl 2>/dev/null || ! git ls-files --error-unmatch .terraform.lock.hcl >/dev/null 2>&1; then
             echo "::warning file=$DIR/.terraform.lock.hcl::Provider lock file is missing or out of date in git. Download the terraform-lock-file artifact and commit it."
