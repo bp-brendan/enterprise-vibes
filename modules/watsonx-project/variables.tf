@@ -34,13 +34,14 @@ variable "member" {
   description = "The app's trusted profile, which becomes the project's Admin: its profile ID (\"Profile-...\") and name."
 }
 
-variable "release" {
+variable "known_project_id" {
   type        = string
-  description = "The app's image. An update runs the script again."
+  default     = ""
+  description = "The project ID an earlier release kept in Terraform's state, which the app goes on with. While watsonx doesn't say it's gone (404), no project is made."
 }
 
 variable "renew" {
   type        = string
   default     = ""
-  description = "Any new value runs the script again, so a deleted project comes back."
+  description = "Any new value runs the script again, so a deleted project comes back. With the project in place, no other is made."
 }

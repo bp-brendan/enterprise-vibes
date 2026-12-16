@@ -1517,6 +1517,7 @@
       els.wxPendingSummary.textContent = result.summary || '';
       renderDiff(baseContent, result.code);
       els.wxPendingBox.classList.remove('hidden');
+      els.wxPendingBox.scrollIntoView?.({ block: 'end' });
     } catch (err) {
       waiting.remove();
       appendWxMessage(err.message, 'error');
@@ -2103,12 +2104,16 @@
   }).observe(els.previewStage);
   layoutPreview();
 
+  let switchTimer = null;
   const viewportButtons = [els.viewportDesktop, els.viewportTablet, els.viewportMobile];
   for (const btn of viewportButtons) {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.viewport;
       viewportMode = DEVICE_SIZES[mode] ? mode : 'desktop';
       els.previewStage.classList.remove('is-resizing');
+      els.previewStage.classList.add('is-switching');
+      clearTimeout(switchTimer);
+      switchTimer = setTimeout(() => els.previewStage.classList.remove('is-switching'), 340);
       els.previewStage.classList.toggle('mobile-mode', mode === 'mobile');
       els.previewStage.classList.toggle('tablet-mode', mode === 'tablet');
       layoutPreview();

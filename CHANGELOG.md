@@ -2,6 +2,13 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **An update no longer makes a second AI project.** The update to v2.5.2 may have added another watsonx.ai project with the same name. The deploy now keeps the project you have, and makes one only on a first deploy or when you ask for a new one with `renew_ai_project` after deleting the old one. Two projects with the same name in watsonx? Check which one **Security Posture → AI project** opens before you delete the other.
+- **The AI builder just says what it changed.** No more "Here is a brief 1-sentence summary of the change:" in front.
+- **A narrower AI builder.** The panel is 360 px wide instead of as wide as the buttons above it, so you see more of your page.
+- **The preview changes size smoothly.** Switching between full size, tablet and phone now animates in both directions and stays centred; full size used to jump.
+
 ## v2.5.2
 
 - **Undeploying through IBM Cloud Projects works.** It failed on the watsonx.ai project ("Cannot delete the project due to failure retrieving active jobs and runtimes"): watsonx refused a check it makes before deleting, for a reason we don't know. The studio now looks after its AI project itself, and neither an update nor an undeploy depends on it.

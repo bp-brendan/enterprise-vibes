@@ -45,13 +45,13 @@ If you changed App ID settings through `manage_existing_appid_settings = true` o
 
 ## Delete an AI project the studio can't delete
 
-Deployments made before v2.5.2 have a watsonx.ai project whose only Admin is whoever deployed first. With IBM Cloud Projects and a trusted profile that's a service ID, not a person, so no person can open the project (`Authenticated user is not a member of the project`). Updating to v2.5.2 or later makes the app an Admin too, and the app can then add you, if you deploy it with the same trusted profile or as the same person. Use these steps when that isn't so, when watsonx refuses the app's delete, or when the project was left after an undeploy. None of this stops an undeploy.
+Deployments made before v2.5.2 have a watsonx.ai project whose only Admin is whoever deployed first. With IBM Cloud Projects and a trusted profile that's a service ID, not a person, so no person can open the project (`Authenticated user is not a member of the project`). Updating to v2.5.2 or later makes the app an Admin too, and the app can then add you, if you deploy it with the same trusted profile or as the same person. That step runs once, not on every update: to run it again, change `renew_ai_project` to any new value and deploy. Use these steps when that isn't so, when watsonx refuses the app's delete, or when the project was left after an undeploy. None of this stops an undeploy.
 
 1. An account administrator gives you the **Manager** role on the **IBM Cloud Pak for Data** service in IAM. It lets you [manage every watsonx project in the account](https://www.ibm.com/docs/en/DSXDOC/wsj/admin/admin-manage-projects.html), so take it away again afterwards.
 2. In [watsonx → Projects](https://dataplatform.cloud.ibm.com/projects) (pick the region you deployed to), show all active projects, find `<prefix>-<id>-watsonx` and choose **Join as admin**.
 3. Delete the project. Its storage bucket and the keys to it go too.
 
-Still deployed? Change the hidden input `renew_ai_project` to any new value and deploy: you get a new AI project, which the app can delete itself.
+Still deployed? Once the old project is deleted, change the hidden input `renew_ai_project` to any new value and deploy: you get a new AI project, which the app can delete itself.
 
 **Undeploying a version before v2.5.2 can fail** with `Cannot delete the project due to failure retrieving active jobs and runtimes`. Update to v2.5.2 or later and deploy once, then undeploy.
 

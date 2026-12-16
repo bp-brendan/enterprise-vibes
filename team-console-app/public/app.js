@@ -4450,22 +4450,31 @@ function deployTargetTag(item) {
 let whySeq = 0;
 /**
  * A quiet tag with a toggletip: the label, then a small info icon button (ui.toggleButton, Carbon "information")
- * that shows one line; Escape closes it. Keyboard and screen reader friendly, unlike a title tooltip.
+ * that shows one line. It opens on click, tap or keyboard, never on hover, and floats above the tags, so nothing under
+ * it moves. Escape, a click elsewhere or tabbing away closes it. Keyboard and screen reader friendly, unlike a title tooltip.
  */
 function whyTag(text, why) {
   const id = `tc-why-${++whySeq}`;
   const tip = el('span', { class: 'tc-toggletip', id, role: 'note', hidden: true, text: why });
-  let shown = false;
-  const btn = ui.toggleButton({ labels: [`Why: ${text}`, `Why: ${text}`], icon: iconSpan(CARBON_UI_ICONS.information, 'tc-toggletip-icon'), controls: id, className: 'tc-toggletip-btn', onToggle: (open) => { shown = open; tip.hidden = !open; } });
+  const outside = (e) => { if (!tag.contains(e.target)) show(false); };
+  const show = (open) => {
+    tip.hidden = !open;
+    btn.setExpanded(open);
+    document[open ? 'addEventListener' : 'removeEventListener']('click', outside, true);
+  };
+  const btn = ui.toggleButton({ labels: [`Why: ${text}`, `Why: ${text}`], icon: iconSpan(CARBON_UI_ICONS.information, 'tc-toggletip-icon'), controls: id, className: 'tc-toggletip-btn', onToggle: show });
   btn.addEventListener('click', (e) => e.stopPropagation());
   btn.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && shown) {
-      btn.setExpanded(false);
-      shown = false;
-      tip.hidden = true;
+    if (e.key === 'Escape' && !tip.hidden) {
+      e.preventDefault(); // closes the note, not the panel under it
+      e.stopPropagation();
+      show(false);
     }
   });
-  return el('span', { class: 'tc-tag tc-tag-quiet tc-tag-why' }, [el('span', { text }), btn, tip]);
+  // Selecting the note's text moves focus to the card around it: that isn't leaving.
+  btn.addEventListener('focusout', (e) => { if (e.relatedTarget && !e.relatedTarget.contains(tag)) show(false); });
+  const tag = el('span', { class: 'tc-tag tc-tag-quiet tc-tag-why' }, [el('span', { text }), btn, tip]);
+  return tag;
 }
 
 /**
