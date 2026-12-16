@@ -3455,7 +3455,8 @@ function projectStatusDetails(proj) {
       text: 'View status & outputs',
       onClick: () => { closeProjectStatusPopover(); openProjectOutputsDrawer(proj.id); }
     }));
-    if (proj.configCount === 1) actions.push(...[deployButton(proj, { primary: false, retry: true })].filter(Boolean));
+    // After an undeploy that failed, IBM Cloud can't deploy it again until that has finished.
+    if (proj.configCount === 1 && !/undeploy/i.test(proj.status)) actions.push(...[deployButton(proj, { primary: false, retry: true })].filter(Boolean));
     if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
     return {
       title: proj.statusLabel || 'Failed',
@@ -3515,7 +3516,9 @@ function projectStatusDetails(proj) {
     title: proj.statusLabel || 'Draft',
     summary: proj.status === 'draft' || !proj.status
       ? `${DRAFT_NEXT_STEP} (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'})`
-      : `Not yet deployed (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}). Deploy runs it through Workplane; IBM Cloud Projects shows each step.`,
+      : proj.status === 'undeployed'
+        ? `Undeployed: nothing of it is running (${proj.region}). Deploy brings it back through Workplane.`
+        : `Not yet deployed (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}). Deploy runs it through Workplane; IBM Cloud Projects shows each step.`,
     actions
   };
 }

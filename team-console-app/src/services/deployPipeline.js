@@ -210,7 +210,8 @@ const LIST_LAG_MS = 5 * 60 * 1000;
 /** IBM Cloud refused Workplane itself (its own trusted profile), before the deploy profile came into it. */
 export const ACCESS_HINT = "IBM Cloud didn't allow Workplane to do this. It needs the Editor role on IBM Cloud Projects in its resource group: an Admin checks that Workplane's trusted profile still has it in IBM Cloud IAM, then choose Deploy again.";
 // Only evidence that someone moved the configuration on clears a failure; needs_attention can be a never-validated draft.
-const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying']);
+const UNDEPLOY_SIDE = ['undeploying', 'undeploying_failed', 'undeploy_failed', 'undeployed'];
+const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying', ...UNDEPLOY_SIDE]);
 
 /** Words for a failure caused by a configuration without Workplane's deploy profile (no deploy authorization set). */
 export const AUTH_HINT = 'One click deploy needs Workplane\'s deploy profile on this configuration: an Admin sets Workplane\'s deploy profile on this configuration in IBM Cloud Projects (its authentication), then you choose Deploy again in Workplane. If Workplane has no deploy profile, an Admin turns on One Click Deploy Profile in Workplane\'s own IBM Cloud project configuration and deploys it.';
@@ -248,6 +249,8 @@ export function withDeployment(project, record, opts = {}) {
   if (!record) return project;
   // A failed deploy someone has since fixed in IBM Cloud Projects: IBM's live state wins once it has moved on.
   if (record.stage === 'failed' && LIVE_MOVED_ON.has(String(project?.status || '').toLowerCase())) return project;
+  // Undeploying or undeployed since: the deploy that went before says nothing about the project now.
+  if (record.stage === 'deployed' && UNDEPLOY_SIDE.includes(String(project?.status || '').toLowerCase())) return project;
   const deployment = publicDeployment(record, opts);
   // Once deployed, IBM Cloud's own state speaks for the project again.
   if (record.stage === 'deployed') {

@@ -8,6 +8,9 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Only your projects:** Workplane lists projects in its own resource group and the ones an Admin added, whatever else its access can see, and reads no others. Members can no longer add a project from another group. If a project from another group is missing after the update, an Admin adds it again under **Start a project → Import an existing project**.
 - **Signed out while a page was open?** The message now has a **Sign in** button. It opens in a second tab, so what you had open or typed is still there when you come back.
 - **Refused by IBM Cloud?** The message names the access that's missing, and no longer tells you to update a Workplane that's up to date.
+- **Self-destruct timer:** a successful teardown was tagged **Teardown failed**, because IBM Cloud removes the record of the deploy once it's undeployed. It's now recognised, and a new deploy still is too. When IBM Cloud is busy with a project, the job waits instead of taking that for "already undeployed".
+- **An undeploy that fails says so:** what went wrong, what's left as far as IBM Cloud says, and what to do. It used to read **Deploy failed**. An undeployed project says **Undeployed**, without the outputs IBM Cloud still lists for it.
+- **Deleted projects** come off the deploy profile's trust, checked hourly where self-destruct timers are on.
 - **Status pulse with no projects** says **No projects yet**, with a **Start a project** button. Projects still being created or deployed no longer count in "healthy".
 - **Project tiles** show the most useful outputs: pinned ones, then the app's own address. A hidden value never takes a row.
 - **Diagrams:** a watsonx.ai project shows as one, with the other AI resources. A resource that Terraform calls "this" shows its module's name.

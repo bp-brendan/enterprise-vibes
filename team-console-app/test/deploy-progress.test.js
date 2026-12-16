@@ -340,3 +340,31 @@ test('tile outputs: pinned, then the app itself; never a hidden value, long text
   assert.deepEqual(keys({ pinned: ['region', 'studio_launch_url'] }).slice(0, 2), ['region', 'studio_url'], 'a pin comes first, unless its value is hidden');
   assert.deepEqual(usefulOutputs(undefined), []);
 });
+
+test('an undeploy that failed says so, with what is left and what to do; the deploy before it has no say', async () => {
+  const { createFakeIbmCloud } = await import('./fakes/ibmCloud.js');
+  const { loadConfig } = await import('../src/config.js');
+  const cloud = createFakeIbmCloud({ groups: { 'team-rg': 'a'.repeat(32) }, versions: { 'cat-1.ver-1': { inputs: ['region'], destroyError: 'Cannot delete the project' } } });
+  const config = loadConfig({ DEMO_MODE: 'false', STORAGE_MODE: 'local', RESOURCE_GROUP_NAME: 'team-rg', RESOURCE_GROUP_ID: 'a'.repeat(32) });
+  const svc = createProjectsService(config, { iamClient: cloud.iamClient, fetchImpl: cloud.fetch, sleep: async () => {} });
+  const made = await svc.createProject({ name: 'web-dev', catalogId: 'cat-1', offeringId: 'off-1', versionLocator: 'cat-1.ver-1', offeringName: 'Starter' });
+  const c = cloud.projects.get(made.id).configs.get(made.configId);
+  cloud.deployInConsole(c);
+  const record = { projectId: made.id, stage: 'deployed', startedAt: iso(0), updatedAt: iso(MIN) };
+  const shown = async () => withDeployment((await svc.listProjects())[0], record, { now: T0 + 2 * MIN });
+  await svc.undeployConfig(made.id, c.id);
+  const going = await shown();
+  assert.deepEqual([tilePill(going).label, going.deployment], ['Undeploying…', undefined]);
+  cloud.finish();
+  c.destroyed.job.summary.destroy_summary = { success: 30, failed: 1, resources: { failed: ['restapi_object.configure_project'] } };
+  c.attention = ['config.uninstall-job.failed'];
+  const p = await shown();
+  assert.equal(p.deployment, undefined);
+  const [notice, ...more] = projectNotices(p);
+  assert.deepEqual(more, []);
+  assert.equal(notice.title, 'Undeploy failed');
+  assert.equal(notice.text, "Undeploying didn't finish: Cannot delete the project. 1 resource is left (restapi_object.configure_project). An Admin checks it in IBM Cloud Projects and undeploys it again there.");
+  assert.equal(tilePill(p).label, 'Undeploy failed');
+  c.destroyed.job.summary = {};
+  assert.match(projectNotices(await shown())[0].text, /^Undeploying didn't finish\. Some resources may be left\./, 'IBM Cloud gives no details: nothing is made up');
+});

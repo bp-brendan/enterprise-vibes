@@ -988,6 +988,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const existing = await deployPipeline.get(proj.id);
     if (existing && ACTIVE_DEPLOY_STAGES.has(existing.stage)) throw httpError(409, `${proj.name} is already being deployed.`);
     const state = String(configs[0].state || '').toLowerCase();
+    if (/^undeploy(ing)?_failed$/.test(state)) throw httpError(409, `${proj.name} can't be deployed yet: undeploying it didn't finish. An Admin undeploys it again in IBM Cloud Projects first (${proj.consoleUrl || 'https://cloud.ibm.com/projects'}).`);
     if (['deployed', 'deploying', 'validating', 'deleting', 'deleted', 'undeploying'].includes(state)) throw httpError(409, `${proj.name} can't be deployed now (IBM Cloud Projects says ${state}).`);
     // The configuration as IBM Cloud Projects has it now: its authorization and inputs decide, not what Workplane sent.
     const detail = config.demoMode ? null : await projectsService.getConfigDetail(proj.id, configs[0].id);

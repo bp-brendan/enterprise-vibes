@@ -30,8 +30,7 @@ export function createFakeIbmCloud({
   settleReads = 1,
   newProjectNotFound = 0,
   patchDrops = '', // an input the PATCH loses, as a replace-not-merge surprise would
-  trustConflicts = 0,
-  keepsDeployedVersion = false // the API doesn't say whether deployed_version goes away after an undeploy: be ready for both
+  trustConflicts = 0
 } = {}) {
   const projects = new Map();
   const trust = new Set();
@@ -49,12 +48,13 @@ export function createFakeIbmCloud({
   const summary = (c) => ({
     id: c.id, version: c.version, state: c.state, ...(c.stateCode ? { state_code: c.stateCode } : {}), created_at: c.at, modified_at: c.at, href: 'https://projects.api.cloud.ibm.com/x', deployment_model: 'project_deployed',
     definition: { name: c.definition.name, description: '', locator_id: c.definition.locator_id }, project: { id: c.projectId },
-    ...(c.deployed || (keepsDeployedVersion && c.holds !== undefined) ? { deployed_version: { state: 'deployed', version: c.version, definition: {}, href: 'x' } } : {})
+    ...(c.deployed ? { deployed_version: { state: c.state === 'undeploying_failed' ? c.state : 'deployed', version: c.version, definition: {}, href: 'x' } } : {})
   });
   const full = (c) => ({
     ...summary(c), is_draft: c.state === 'draft', references: {}, definition: structuredClone(c.definition),
     needs_attention_state: c.attention.map((event, i) => ({ event_id: `6f1c0000-0000-4000-8000-00000000000${i}`, event, severity: 'ERROR', timestamp: c.at })),
-    outputs: c.deployed ? versions[c.definition.locator_id].outputs || [{ name: 'app_url', value: 'https://app.workplane.example', sensitive: false }] : [],
+    // As seen live: the outputs are still listed after an undeploy.
+    outputs: c.holds !== undefined ? versions[c.definition.locator_id].outputs || [{ name: 'app_url', value: 'https://app.workplane.example', sensitive: false }] : [],
     ...(c.workspace ? { schematics: { workspace_crn: c.workspace } } : {}), ...(c.validated ? { last_validated: c.validated } : {}), ...(c.applied ? { last_deployed: c.applied } : {}), ...(c.destroyed ? { last_undeployed: c.destroyed } : {}), ...(c.configError ? { config_error: { message: c.configError } } : {})
   });
   const run = (result, messages, error) => ({ href: 'x', result, job: { id: `us-south.JOB.${(seq += 1)}`, summary: { version: '1', [messages]: error ? { error_messages: [{ message: error }] } : {} } } });
@@ -93,9 +93,16 @@ export function createFakeIbmCloud({
       c.holds = true; // a failed deploy leaves what it made
       c.attention = v.applyError ? ['config.install-job.failed'] : [];
     } else {
+      // As seen live (December 2026). Failed: state and deployed_version say undeploying_failed, last_deployed stays.
+      // Succeeded: state "approved", no deployed_version, and last_deployed is gone. The undeploy's job ID looks unlike
+      // the others, and differs from run to run.
       c.destroyed = run(v.destroyError ? 'failed' : 'succeeded', 'destroy_messages', v.destroyError);
-      c.state = v.destroyError ? 'undeploying_failed' : 'draft';
-      if (!v.destroyError) c.deployed = c.holds = false;
+      c.destroyed.job.id = `.ACTIVITY.${(seq += 1).toString(16).padStart(8, '0')}`;
+      c.state = v.destroyError ? 'undeploying_failed' : 'approved';
+      if (!v.destroyError) {
+        c.deployed = c.holds = false;
+        c.applied = null;
+      }
     }
   }
 
@@ -192,6 +199,8 @@ export function createFakeIbmCloud({
         if (c.state !== 'approved') return problem(400, 'not_approved', 'Only an approved configuration can be deployed.');
         return start('deploy', 'deploying');
       case 'POST undeploy':
+        // Also seen live: 409 while a Schematics action is still running, whatever the configuration's state says.
+        if (c.pending || c.schematicsBusy) return problem(409, 'conflict', 'The config is already in the requested state.');
         if (!c.holds) return reply(304, null);
         return start('undeploy', 'undeploying');
       default:
@@ -200,6 +209,7 @@ export function createFakeIbmCloud({
   }
 
   function iamApi(method, path, body) {
+    if (method === 'GET' && path === `/v1/profiles/${deployProfileId}/identities`) return reply(200, { entity_tag: '1', identities: [...trust].map((identifier) => ({ iam_id: `crn-${identifier}`, identifier, type: 'crn' })) });
     const m = path.match(/^\/v1\/profiles\/([^/]+)\/identities\/crn(?:\/(.+))?$/);
     if (!m || m[1] !== deployProfileId) return problem(404, 'not_found', 'Profile not found.');
     if (!can(access, 'deploy-profile', 'Editor', 'Administrator')) return problem(403, 'forbidden', 'You are not allowed to perform the requested action.');

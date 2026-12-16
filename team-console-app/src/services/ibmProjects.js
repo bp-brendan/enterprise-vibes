@@ -5,7 +5,7 @@ import { sanitizeState } from '../architecture.js';
 import { SCHEMATICS_REGIONS } from './ibmClient.js';
 import { isEmail, OWNER_EMAIL_KEY } from '../../public/ownerEmail.js';
 import { declaredSensitivity, needsDeclaration, shownOutput } from '../outputs.js';
-import { attentionText } from './projectEvents.js';
+import { attentionText, runError } from './projectEvents.js';
 import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
 
 const DEMO_PROJECTS = [
@@ -191,6 +191,22 @@ export function stateLabel(state) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * Undeployed: IBM Cloud then has no deployed version and no last deploy on record, and the last undeploy succeeded. The
+ * configuration reads "approved", and its outputs are still listed although nothing is behind them.
+ */
+const isUndeployed = (c) => !c?.deployed_version && !c?.last_deployed && lastUndeploy(c) === 'succeeded' && !/ing$|fail/i.test(String(c?.state || ''));
+
+/** What an undeploy that failed says: IBM Cloud's reason, what's left as far as it knows, and what to do. */
+function undeployFailure(c) {
+  const job = c?.last_undeployed?.job?.summary?.destroy_summary || {};
+  const names = (Array.isArray(job.resources?.failed) ? job.resources.failed : []).map((n) => plainText(String(n), 120)).filter(Boolean);
+  const count = Math.max(names.length, Number(job.failed) || 0);
+  const reason = (runError({ ...c, config_error: undefined, needs_attention_state: [] }) || runError({ ...c, needs_attention_state: [] })).replace(/[.\s]+$/, '');
+  const left = count ? `${count} ${count === 1 ? 'resource is' : 'resources are'} left${names.length ? ` (${names.slice(0, 2).join(', ')}${names.length > 2 ? '…' : ''})` : ''}` : 'Some resources may be left';
+  return `Undeploying didn't finish${reason ? `: ${reason}` : ''}. ${left}. An Admin checks it in IBM Cloud Projects and undeploys it again there.`;
+}
+
 function classifyProjectState(configs = []) {
   const states = configs.map((c) => String(c?.state || '').toLowerCase());
   const attention = [];
@@ -202,7 +218,11 @@ function classifyProjectState(configs = []) {
       }
     }
   }
-  const failed = states.find((s) => ['deploy_failed', 'deploying_failed', 'validating_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed', 'undeploying_failed', 'apply_failed'].includes(s));
+  const failed = states.find((s) => ['deploy_failed', 'deploying_failed', 'validating_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed', 'undeploying_failed', 'undeploy_failed', 'apply_failed'].includes(s));
+  if (/^un(deploy|install)/.test(failed || '')) {
+    const c = configs.find((x) => String(x?.state || '').toLowerCase() === failed);
+    return { status: failed, statusLabel: 'Undeploy failed', statusTone: 'red', needsAttentionState: [{ configName: c.definition?.name || c.name || c.id, event_id: 'undeploy-failed', message: undeployFailure(c) }] };
+  }
   if (failed) {
     return { status: failed, statusLabel: stateLabel(failed), statusTone: 'red', needsAttentionState: attention };
   }
@@ -217,6 +237,7 @@ function classifyProjectState(configs = []) {
   if (states.some((s) => s === 'deployed' || s === 'installed' || s === 'applied')) {
     return { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', needsAttentionState: [] };
   }
+  if (configs.some(isUndeployed)) return { status: 'undeployed', statusLabel: 'Undeployed', statusTone: 'neutral', needsAttentionState: [] };
   return { status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [] };
 }
 
@@ -225,6 +246,7 @@ const MAX_RESOURCES_PER_CONFIG = 25;
 const RESOURCE_CACHE_MS = 60 * 1000;
 const TRUST_ATTEMPTS = 4;
 const TRUST_RETRY_MS = 3000;
+const GONE_CHECK_MS = 60 * 1000;
 const NEW_PROJECT_ATTEMPTS = 4;
 const NEW_PROJECT_RETRY_MS = 2000;
 
@@ -386,7 +408,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return Object.defineProperty(body && typeof body === 'object' ? body : {}, '__transactionId', { value: transactionId, enumerable: false });
   }
 
-  /** `alreadyOk`: a 304 or 409 ("the entity is already in the requested state") is an answer, not a failure. */
+  /**
+   * `alreadyOk`: a 304 or 409 ("the entity is already in the requested state") is an answer, not a failure. A 409 is
+   * `busy` too: IBM Cloud also answers it while another run on the configuration hasn't finished.
+   */
   async function apiSend(method, path, payload, { alreadyOk = false } = {}) {
     const token = await iamClient.getAccessToken();
     const res = await fetchImpl(`${config.projectsApiUrl}${path}`, {
@@ -399,7 +424,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) })
     });
     const text = await res.text().catch(() => '');
-    if (alreadyOk && (res.status === 304 || res.status === 409)) return { already: true };
+    if (alreadyOk && (res.status === 304 || res.status === 409)) return { already: true, ...(res.status === 409 ? { busy: true } : {}) };
     if (!res.ok) {
       const err = upstreamError('IBM Cloud Projects', res, { bodyText: text, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502 });
       err.ibmMessage = ibmErrorMessage(text);
@@ -449,10 +474,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         budget -= 1;
         const full = await apiGet(`${base}/${encodeURIComponent(c.id)}`).catch(() => null);
         if (!full) return { ...c, unread: true };
-        const outputs = Array.isArray(full.outputs) ? full.outputs : [];
+        const outputs = Array.isArray(full.outputs) && !isUndeployed({ ...c, ...full }) ? full.outputs : [];
         // IBM left the sensitive flag off some outputs: ask what the template declares before showing them.
         const declared = outputs.some(needsDeclaration) ? await outputDeclarations(full.schematics?.workspace_crn) : {};
-        return { ...c, outputs, declared, inputs: full.definition?.inputs || {}, needs_attention_state: full.needs_attention_state, last_deployed: full.last_deployed, last_undeployed: full.last_undeployed };
+        return { ...c, outputs, declared, inputs: full.definition?.inputs || {}, needs_attention_state: full.needs_attention_state, last_deployed: full.last_deployed, last_undeployed: full.last_undeployed, config_error: full.config_error };
       })
     );
   }
@@ -618,7 +643,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         // No state in the answer is no answer.
         if (!full?.state) return { id: String(c.id), state: String(c.state || ''), unread: true };
         const now = { ...c, ...full };
-        return { id: String(c.id), state: String(full.state), heldState: heldState(now), lastUndeploy: lastUndeploy(now), deployRun: run(now.last_deployed), undeployRun: run(now.last_undeployed) };
+        return { id: String(c.id), state: String(full.state), heldState: heldState(now), deployedVersion: Boolean(now.deployed_version), lastUndeploy: lastUndeploy(now), deployRun: run(now.last_deployed), undeployRun: run(now.last_undeployed) };
       })
     );
   }
@@ -712,10 +737,14 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return apiPost(`${configPath(projectId, configId)}/deploy`, undefined, { alreadyOk: true });
   }
 
-  /** Undeploy one configuration through IBM Cloud Projects (which runs the Schematics destroy for it). */
+  /**
+   * Undeploy one configuration through IBM Cloud Projects (which runs the Schematics destroy for it). `already`: there's
+   * nothing to undeploy. `busy`: it wasn't started, because another run is still going.
+   */
   async function undeployConfig(projectId, configId) {
     if (config.demoMode) return { state: 'undeploying' };
-    return apiPost(`${configPath(projectId, configId)}/undeploy`, undefined, { alreadyOk: true });
+    const answer = await apiPost(`${configPath(projectId, configId)}/undeploy`, undefined, { alreadyOk: true });
+    return answer.busy ? { busy: true } : answer;
   }
 
   async function schematicsGet(region, path) {
@@ -925,6 +954,32 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     if (!found) return null;
     const configs = await apiList(`/v1/projects/${encodeURIComponent(found.id)}/configs`, 'configs', 5, { complete: true });
     return configs.length ? null : found;
+  }
+
+  /**
+   * Take projects that no longer exist off the deploy profile's trust: deleting a project in IBM Cloud leaves its CRN
+   * there. A project counts as gone only when it's missing from a complete list of Workplane's group, read after the
+   * trust was, and still can't be found a minute later: one created this moment may not be listed yet. Returns how many.
+   */
+  async function pruneDeployTrust() {
+    if (config.demoMode || !config.projectDeployTrustedProfileId || !config.resourceGroupId || !iamClient?.isConfigured?.()) return 0;
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(trustUrl().replace(/\/crn$/, ''), { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, ibmFresh: true });
+    if (!res.ok) throw upstreamError('IBM Cloud IAM', res, { bodyText: await res.text().catch(() => ''), expose: false });
+    const body = await res.json();
+    const trusted = (Array.isArray(body?.identities) ? body.identities : []).map((i) => String(i?.identifier || '')).filter((crn) => /^crn:v1:[^:]+:[^:]+:project:/.test(crn));
+    if (!trusted.length) return 0;
+    const listed = new Set((await apiList('/v1/projects', 'projects', 10, { complete: true })).map((p) => String(p.crn || '')));
+    const missing = trusted.filter((crn) => !listed.has(crn));
+    if (!missing.length) return 0;
+    await sleep(GONE_CHECK_MS);
+    let gone = 0;
+    for (const crn of missing) {
+      // Without access to a project that's gone, IBM Cloud may say "not authorized" instead of "not found".
+      const status = await apiGetFresh(`/v1/projects/${encodeURIComponent(crn.split(':')[7] || '-')}`).then(() => 200, (err) => err?.upstream?.status || 0);
+      if ([401, 403, 404].includes(status) && (await removeDeployTrust(crn))) gone += 1;
+    }
+    return gone;
   }
 
   /** Why a create call failed, in words for everyone; the IDs stay on `err.upstream`. */
@@ -1165,6 +1220,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     readTimerTags,
     readTeardownConfigs,
     undeployConfig,
+    pruneDeployTrust,
     getConfigDetail,
     setConfigInput,
     ensureDeployTrust,

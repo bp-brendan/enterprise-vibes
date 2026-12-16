@@ -43,7 +43,8 @@ export async function runTeardown({ config, projectsService, now = () => new Dat
     log({ level: 'info', msg: 'Self-destruct teardown is off', ...summary });
     return summary;
   }
-  for (const p of await projectsService.listProjects()) {
+  const projects = await projectsService.listProjects();
+  for (const p of projects) {
     const sd = p.selfDestruct;
     if (!sd) continue;
     summary.checked += 1;
@@ -64,6 +65,9 @@ export async function runTeardown({ config, projectsService, now = () => new Dat
       log({ level: 'warn', msg: 'Could not check an expired project; trying again next pass', projectId: p.id, ...(err?.upstream ? { upstream: err.upstream } : { error: message(err) }) });
     }
   }
+  // Projects deleted in IBM Cloud stay on the deploy profile's trust until someone takes them off.
+  const pruned = mode === 'on' && projectsService.pruneDeployTrust ? await projectsService.pruneDeployTrust().catch((err) => (log({ level: 'warn', msg: 'Could not check the deploy profile trust', error: message(err) }), 0)) : 0;
+  if (pruned) log({ level: 'info', msg: 'Deleted projects removed from the deploy profile trust', count: pruned });
   log({ level: 'info', msg: 'Self-destruct teardown pass done', ...summary });
   return summary;
 }
@@ -83,8 +87,9 @@ async function timerStillDue({ p, projectsService, now, log }, { tornDown = fals
   return null;
 }
 
-/** A run's job as a short hash; '0' for no run, '' when IBM Cloud lists a run without saying which. */
-const runId = (run) => (run === '' || run === undefined ? '0' : run === '?' ? '' : crypto.createHash('sha256').update(String(run)).digest('hex').slice(0, 8));
+/** A run's job as a short hash; NO_RUN for no run, '' when IBM Cloud lists a run without saying which. */
+const NO_RUN = '0';
+const runId = (run) => (run === '' || run === undefined ? NO_RUN : run === '?' ? '' : crypto.createHash('sha256').update(String(run)).digest('hex').slice(0, 8));
 const configKey = (id) => crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 8);
 const expiryValue = (sd) => lower(String(sd.expiresTag || '').split(':').slice(1).join(':'));
 
@@ -97,6 +102,9 @@ function askOf(sd, c) {
     .map(([, at, , deploy, undeploy]) => ({ at: Number.parseInt(at, 36) * 1000, deploy, undeploy }))
     .sort((a, b) => b.at - a.at)[0] || null;
 }
+
+/** Whether another deploy ran after Workplane asked: there is one on record, and it isn't the one from then. */
+const deployedSince = (c, ask) => ![NO_RUN, ''].includes(runId(c.deployRun)) && ask.deploy !== 'x' && runId(c.deployRun) !== ask.deploy;
 
 /**
  * Where one configuration stands: clean, busy, held (ask for its undeploy), waiting (asked, no result yet), unanswered
@@ -112,10 +120,11 @@ function standing(c, ask, at) {
   const deploy = runId(c.deployRun);
   const undeploy = runId(c.undeployRun);
   // A run without an ID, now or then, can't be told from the one before, so it proves nothing.
-  const sameDeploy = Boolean(deploy) && deploy === ask.deploy;
-  if (deploy && ask.deploy !== 'x' && !sameDeploy) return 'redeployed';
+  if (deployedSince(c, ask)) return 'redeployed';
+  // IBM Cloud takes the deploy's record away once its undeploy succeeded, so no record is as good as the same one.
+  const sameDeploy = Boolean(deploy) && (deploy === ask.deploy || deploy === NO_RUN);
   const ranSince = Boolean(undeploy) && ask.undeploy !== 'x' && undeploy !== ask.undeploy;
-  if (ranSince && sameDeploy && c.lastUndeploy === 'succeeded' && AT_REST.has(state)) return 'clean';
+  if (ranSince && sameDeploy && c.lastUndeploy === 'succeeded' && !c.deployedVersion && AT_REST.has(state)) return 'clean';
   if (ranSince && (UNDEPLOY_FAILED.has(state) || c.lastUndeploy === 'failed')) return 'failed';
   if (IN_PROGRESS.has(lower(c.heldState))) return 'busy';
   if (at.getTime() - ask.at < RESULT_WAIT_MS) return 'waiting';
@@ -149,6 +158,7 @@ async function teardownProject(ctx) {
     if (is[n] !== 'unanswered') continue;
     if (!(await timerStillDue(ctx))) return 'waiting';
     const answer = await projectsService.undeployConfig(p.id, c.id).catch(() => null);
+    if (answer?.busy) return 'waiting';
     if (answer?.already !== true) return report(ctx, REPORTS.overdue);
     is[n] = 'clean';
   }
@@ -165,10 +175,19 @@ async function teardownProject(ctx) {
       await projectsService.detachTags(p.id, [ask], { crn: p.crn }).catch(() => {}); // nothing was asked after all
       return 'waiting';
     }
+    let answer;
     try {
-      await projectsService.undeployConfig(p.id, c.id);
+      answer = await projectsService.undeployConfig(p.id, c.id);
     } catch (err) {
       return report(ctx, REPORTS.failed, err);
+    }
+    // IBM Cloud is busy with this configuration. Already undeploying (another pass asked): that's the one to wait for.
+    // Otherwise nothing was started, so the next pass asks again.
+    if (answer?.busy) {
+      const now2 = (await projectsService.readTeardownConfigs(p.id).catch(() => [])).find((x) => x.id === c.id);
+      if (now2 && !now2.unread && !IN_PROGRESS.has(lower(now2.state))) await projectsService.detachTags(p.id, [ask], { crn: p.crn });
+      log({ level: 'info', msg: 'IBM Cloud is busy with this configuration; trying again next pass', projectId: p.id, configId: c.id });
+      return 'waiting';
     }
     summary.undeployRequested += 1;
     log({ level: 'info', msg: 'Undeploy requested', projectId: p.id, configId: c.id });
@@ -204,12 +223,11 @@ async function checkTornDown(ctx) {
     if (c.unread) return false;
     const state = lower(c.state);
     const ask = askOf(sd, c);
-    const deploy = runId(c.deployRun);
     if (IN_PROGRESS.has(state)) return false;
-    if (!AT_REST.has(state)) return true;
-    // Edited or failing validation since: the last deploy isn't the one that was undeployed.
-    if (ask) return Boolean(deploy) && ask.deploy !== 'x' && deploy !== ask.deploy;
-    return Boolean(c.heldState) && c.lastUndeploy !== 'succeeded';
+    // A deployed version goes away with a successful undeploy, so one that's there is a new one, also under an edited
+    // draft or a failed validation. Outputs say nothing: IBM Cloud still lists them after an undeploy.
+    if (!AT_REST.has(state) || c.deployedVersion) return true;
+    return ask ? deployedSince(c, ask) : Boolean(c.heldState) && c.lastUndeploy !== 'succeeded';
   });
   if (!live) return '';
   log({ level: 'warn', msg: 'A torn down project was deployed again', projectId: p.id });
