@@ -111,6 +111,10 @@ test('the owner becomes an Admin by email alone; if watsonx refuses, the Join as
   clock += 25 * 3600_000;
   await app.status(OWNER);
   assert.equal(writes(no).length, 2);
+  const early = fakeWatsonx();
+  early.add();
+  for (const email of ['deployer@ibm-cloud', 'developer@local.enterprise-vibes', '']) assert.equal((await early.app().status({ email })).youAreAdmin, false);
+  assert.deepEqual(writes(early), [], 'a launch-link session without a known owner invites nobody');
   // Workplane knows the Admin's IAM ID.
   const ids = fakeWatsonx({ pending: false });
   const p = ids.add();

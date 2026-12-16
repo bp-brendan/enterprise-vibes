@@ -12,6 +12,7 @@ const DELETE_MS = 90_000;
 const RECHECK_MS = 60_000;
 const ADD_AGAIN_MS = 24 * 60 * 60 * 1000;
 const MAX_PAGES = 10;
+const REAL_EMAIL = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 const same = (a, b) => Boolean(a) && String(a).toLowerCase() === String(b || '').toLowerCase();
 const unreadable = (status = 0) => Object.assign(httpError(503, "The AI assistant can't reach its watsonx.ai project right now: watsonx didn't answer as expected. Try again in a few minutes.", { expose: true }), { code: 'watsonx_project_unreadable', watsonxStatus: status });
 
@@ -130,7 +131,8 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
       const mine = (list) => list.find((m) => (m.type || 'user') === 'user' && (same(m.user_name, person?.email) || same(m.id, person?.iamId)));
       const appIsAdmin = me?.role === 'admin';
       let you = person ? mine(members) : null;
-      if (person?.email && appIsAdmin && you?.role !== 'admin') {
+      // Never the placeholder address of a launch-link session ("deployer@ibm-cloud").
+      if (REAL_EMAIL.test(person?.email || '') && appIsAdmin && you?.role !== 'admin') {
         const tried = (await record()).ownerTried;
         if (!tried || !same(tried.email, person.email) || now() - Date.parse(tried.at) > ADD_AGAIN_MS) {
           await remember({ ownerTried: { email: person.email, at: new Date(now()).toISOString() } });
