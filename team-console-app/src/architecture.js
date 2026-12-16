@@ -5,6 +5,7 @@
 import { keywordsForResourceType } from './services/statusMatch.js';
 import { projectNotices } from '../public/projectNotices.js';
 import { DEFAULT_DIAGRAM_STYLE, edgeKind, laneOverride, layoutGraph, parseDiagramStyle, reduceEdges, renderSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { connectionsFrom } from './connections.js';
 import { httpError, logError } from './errors.js';
 import { retailPlatformState } from './sampleRetailPlatform.js';
 
@@ -445,13 +446,15 @@ function moduleKeyPolicy(addresses) {
  * module, instance count, id (IBM types only, never when sensitive), CRN, region, dependencies and status (tainted).
  * Data sources, outputs, attribute values and sensitive attributes are dropped. Module instances (a module called
  * with for_each or count) stay separate resources, labelled by `instance` (see moduleKeyPolicy); resources that end
- * up with the same address are merged (instances added up), never dropped.
+ * up with the same address are merged (instances added up), never dropped. `connects` lists what a resource is set up to
+ * connect to, as addresses and reason codes (see connections.js).
  */
 export function sanitizeState(state) {
   const list = (Array.isArray(state?.resources) ? state.resources : []).filter((r) => r && (!r.mode || r.mode === 'managed'));
   const rewrite = moduleKeyPolicy(list.map((r) => (typeof r.module === 'string' ? `${r.module}.x.y` : '')));
   const byAddress = new Map();
   const out = [];
+  const read = [];
   for (const r of list) {
     const type = String(r.type || '');
     const name = String(r.name || '');
@@ -469,6 +472,7 @@ export function sanitizeState(state) {
         if (dep !== address && SAFE_DEP.test(dep)) deps.add(dep);
       }
     }
+    read.push({ type, address, instances, deps: [...deps] });
     const prev = byAddress.get(address);
     if (prev) {
       prev.count += Math.max(1, instances.length);
@@ -498,6 +502,14 @@ export function sanitizeState(state) {
     byAddress.set(address, entry);
     out.push(entry);
   }
+  // The diagram never depends on this: unexpected state gives no connections. The message says nothing about the values.
+  let found = [];
+  try {
+    found = connectionsFrom(read);
+  } catch {
+    logError('Connections', new Error('couldn’t be read from this Terraform state'));
+  }
+  for (const { from, ...c } of found) (byAddress.get(from).connects ||= []).push(c);
   return out;
 }
 
@@ -739,9 +751,23 @@ export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId
   disambiguate(kept);
   const shown = kept.slice(0, MAX_NODES);
   const shownIds = new Set(shown.map((n) => n.id));
+  // Connections: the same folding, one entry per pair with every reason found.
+  const labelOf = new Map(list.map((r) => [`${prefix}${r.address}`, { name: resourceLabel(r), what: classifyResource(r.type, { crn: r.crn, module: r.module, name: r.name, style }).product || r.type }]));
+  const links = new Map();
+  for (const r of list) {
+    for (const c of r.connects || []) {
+      const [from, to] = [rootOf(`${prefix}${r.address}`), rootOf(`${prefix}${c.to}`)];
+      if (from === to || !shownIds.has(from) || !shownIds.has(to)) continue;
+      const k = `${from}>${to}`;
+      if (!links.has(k)) links.set(k, { from, to, why: [] });
+      const why = links.get(k).why;
+      if (why.length < 20) why.push({ kind: c.kind, how: c.how, from: labelOf.get(`${prefix}${r.address}`), to: labelOf.get(`${prefix}${c.to}`), ...(c.port ? { port: c.port } : {}), ...(c.protocol ? { protocol: c.protocol } : {}) });
+    }
+  }
   return {
     nodes: shown,
     edges: reduceEdges([...edges.values()].filter((e) => shownIds.has(e.from) && shownIds.has(e.to))),
+    connections: [...links.values()],
     plumbing: { count: plumbingItems.length, groups: [...plumbing.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : 1)), items: plumbingItems.slice(0, 50).map(({ type, name }) => ({ type, name })) },
     ...(kept.length > MAX_NODES ? { truncated: kept.length - MAX_NODES } : {})
   };
@@ -803,23 +829,23 @@ export function annotate(graph, { project = null, needsAttention = [], notices =
 
 /* ---------- demo states (DEMO_MODE and sample projects): synthetic, no real values ---------- */
 
-const st = (type, name, deps = [], extra = {}) => ({ mode: 'managed', type, name, ...(extra.module ? { module: extra.module } : {}), instances: [{ attributes: { id: `${name}-id`, ...(extra.crn ? { crn: extra.crn } : {}), ...(extra.region ? { region: extra.region } : {}), secret_value: 'demo-secret-never-shown' }, sensitive_attributes: [[{ type: 'get_attr', value: 'secret_value' }]], dependencies: deps, ...(extra.status ? { status: extra.status } : {}) }] });
+const st = (type, name, deps = [], extra = {}) => ({ mode: 'managed', type, name, ...(extra.module ? { module: extra.module } : {}), instances: [{ attributes: { id: `${name}-id`, ...(extra.crn ? { crn: extra.crn } : {}), ...(extra.region ? { region: extra.region } : {}), ...(extra.attrs || {}), secret_value: 'demo-secret-never-shown' }, sensitive_attributes: [[{ type: 'get_attr', value: 'secret_value' }]], dependencies: deps, ...(extra.status ? { status: extra.status } : {}) }] });
 const dcrn = (svc, region, id) => `crn:v1:bluemix:public:${svc}:${region}:a/demo::${id}::`;
 export const DEMO_STATES = {
   'prod-internal-radio': (r) => ({
     serial: 42,
     resources: [
       st('ibm_resource_instance', 'cos', [], { crn: dcrn('cloud-object-storage', 'global', 'cos'), region: 'global' }),
-      st('ibm_cos_bucket', 'media', ['ibm_resource_instance.cos'], { crn: dcrn('cloud-object-storage', r, 'bucket'), region: r }),
+      st('ibm_cos_bucket', 'media', ['ibm_resource_instance.cos'], { crn: dcrn('cloud-object-storage', r, 'bucket'), region: r, attrs: { bucket_name: 'radio-media-demo' } }),
       st('ibm_code_engine_project', 'radio', [], { crn: dcrn('codeengine', r, 'proj'), region: r }),
-      st('ibm_code_engine_app', 'radio_app', ['ibm_code_engine_project.radio', 'ibm_iam_authorization_policy.ce_to_cos', 'ibm_code_engine_secret.cos'], { region: r, status: 'tainted' }),
-      st('ibm_code_engine_secret', 'cos', ['ibm_code_engine_project.radio', 'ibm_resource_key.cos']),
-      st('ibm_resource_key', 'cos', ['ibm_resource_instance.cos']),
+      st('ibm_code_engine_app', 'radio_app', ['ibm_code_engine_project.radio', 'ibm_iam_authorization_policy.ce_to_cos', 'ibm_code_engine_secret.cos'], { region: r, status: 'tainted', attrs: { project_id: 'radio', name: 'radio-app', run_env_variables: [{ type: 'literal', name: 'MEDIA_BUCKET', value: 'radio-media-demo' }, { type: 'secret_full_reference', reference: 'cos' }, { type: 'literal', name: 'WATSONX', value: dcrn('pm-20', r, 'wx') }] } }),
+      st('ibm_code_engine_secret', 'cos', ['ibm_code_engine_project.radio', 'ibm_resource_key.cos'], { attrs: { project_id: 'radio', name: 'cos' } }),
+      st('ibm_resource_key', 'cos', ['ibm_resource_instance.cos'], { attrs: { source_crn: dcrn('cloud-object-storage', 'global', 'cos') } }),
       st('ibm_iam_authorization_policy', 'ce_to_cos', ['ibm_code_engine_project.radio', 'ibm_cos_bucket.media']),
       st('ibm_iam_trusted_profile', 'radio', []),
       st('ibm_iam_trusted_profile_policy', 'radio_cos', ['ibm_iam_trusted_profile.radio', 'ibm_resource_instance.cos']),
       st('ibm_resource_instance', 'logs', [], { crn: dcrn('logs', r, 'logs'), region: r }),
-      st('ibm_atracker_target', 'radio', ['ibm_cos_bucket.media']),
+      st('ibm_atracker_target', 'radio', ['ibm_cos_bucket.media'], { attrs: { cos_endpoint: [{ bucket: 'radio-media-demo' }] } }),
       st('ibm_resource_instance', 'watsonx', [], { crn: dcrn('pm-20', r, 'wx'), region: r }),
       st('ibm_kms_key', 'root', [], { module: 'module.kms' }),
       st('random_string', 'suffix', [])
@@ -854,7 +880,7 @@ export const DEMO_STATES = {
     serial: 11,
     resources: [
       st('ibm_code_engine_project', 'gw', [], { region: r }),
-      st('ibm_code_engine_app', 'gateway', ['ibm_code_engine_project.gw', 'ibm_resource_instance.watsonx'], { region: r }),
+      st('ibm_code_engine_app', 'gateway', ['ibm_code_engine_project.gw', 'ibm_resource_instance.watsonx'], { region: r, attrs: { name: 'gateway', run_env_variables: [{ type: 'literal', name: 'WATSONX', value: dcrn('pm-20', r, 'wx') }] } }),
       st('ibm_resource_instance', 'watsonx', [], { crn: dcrn('pm-20', r, 'wx'), region: r }),
       st('ibm_cos_bucket', 'audit', [], { region: r }),
       st('ibm_atracker_route', 'audit', ['ibm_cos_bucket.audit'])
@@ -926,9 +952,12 @@ export function createArchitectureService({ config, projectsService, store, stat
     const multi = usable.length > 1;
     if (usable.length) {
       const parts = usable.map((c) => buildGraph(c.resources, { style, projectId: proj.id, configName: multi ? c.name : '' }));
+      const nodes = disambiguate(parts.flatMap((p) => p.nodes)).slice(0, MAX_NODES);
+      const drawn = new Set(nodes.map((n) => n.id));
       graph = {
-        nodes: disambiguate(parts.flatMap((p) => p.nodes)).slice(0, MAX_NODES),
+        nodes,
         edges: parts.flatMap((p) => p.edges),
+        connections: parts.flatMap((p) => p.connections).filter((c) => drawn.has(c.from) && drawn.has(c.to)),
         plumbing: {
           count: parts.reduce((a, p) => a + p.plumbing.count, 0),
           groups: Object.entries(parts.flatMap((p) => p.plumbing.groups).reduce((m, g) => ({ ...m, [g.label]: (m[g.label] || 0) + g.count }), {})).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : 1)),
