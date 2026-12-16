@@ -2,7 +2,7 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## v2.8.5
 
 - **New access when you update: Workplane can create projects in your account.** IBM Cloud checks that permission against the whole account, so **Deploy** was refused before.
   - **What it gets:** a custom IAM role, **Workplane Project Creator**, for IBM Cloud Projects in the whole account. All Workplanes in the account share it.
