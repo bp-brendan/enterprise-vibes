@@ -2587,12 +2587,13 @@ async function deployFromWorkplane(projectId, control, ownerEmail) {
 
 /**
  * Deploy on a project: when the template asks for an owner nobody set, the person deploying sees whose it will be
- * (the project's owner, also when an Admin deploys it for them) and can change it first. Otherwise it deploys at once.
+ * (the project's owner, also when an Admin deploys it for them) and can change it first. When its self-destruct timer
+ * ran out, they see when the new one ends. Otherwise it deploys at once.
  */
 async function askOwnerThenDeploy(proj, control) {
   const group = control.closest('.tc-btn-group, .tc-error-note-actions') || control;
   const shown = group.nextElementSibling;
-  if (shown?.classList.contains('tc-owner-confirm')) return shown.querySelector('input')?.focus();
+  if (shown?.classList.contains('tc-owner-confirm')) return shown.querySelector('input, button')?.focus();
   deployErrors.delete(proj.id);
   control.disabled = true;
   let owner;
@@ -2605,7 +2606,7 @@ async function askOwnerThenDeploy(proj, control) {
   } finally {
     control.disabled = false;
   }
-  if (!owner?.needed) return deployFromWorkplane(proj.id, control);
+  if (!owner?.needed && !owner?.timer) return deployFromWorkplane(proj.id, control);
   const input = el('input', { type: 'email', id: 'tc-draft-owner', class: 'tc-input', value: owner.email || '', readonly: owner.canChange ? undefined : true, autocomplete: 'off', 'aria-describedby': 'tc-draft-owner-help' });
   const close = () => {
     box.remove();
@@ -2617,7 +2618,7 @@ async function askOwnerThenDeploy(proj, control) {
     'aria-label': `Deploy ${proj.name}`,
     onSubmit: (ev) => {
       ev.preventDefault();
-      deployFromWorkplane(proj.id, ev.submitter || control, owner.canChange ? input.value.trim() : undefined);
+      deployFromWorkplane(proj.id, ev.submitter || control, owner.needed && owner.canChange ? input.value.trim() : undefined);
     },
     onKeydown: (ev) => {
       if (ev.key !== 'Escape') return;
@@ -2625,9 +2626,12 @@ async function askOwnerThenDeploy(proj, control) {
       close();
     }
   }, [
-    el('label', { class: 'tc-label', for: 'tc-draft-owner', text: 'Owner email' }),
-    input,
-    el('p', { id: 'tc-draft-owner-help', class: 'tc-muted-sm', text: owner.canChange ? 'Who signs in first as the owner of what this deploys. People with access to the project in IBM Cloud Projects can see it.' : 'Who owns what this deploys. Set by your team catalog.' }),
+    ...(owner.needed ? [
+      el('label', { class: 'tc-label', for: 'tc-draft-owner', text: 'Owner email' }),
+      input,
+      el('p', { id: 'tc-draft-owner-help', class: 'tc-muted-sm', text: owner.canChange ? 'Who signs in first as the owner of what this deploys. People with access to the project in IBM Cloud Projects can see it.' : 'Who owns what this deploys. Set by your team catalog.' })
+    ] : []),
+    owner.timer ? el('p', { class: 'tc-deploy-summary', text: `Its self-destruct timer ran out, so a new one starts. It self-destructs ${new Date(owner.timer.expiresAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` }) : null,
     el('div', { class: 'tc-btn-group' }, [
       el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-xs', text: 'Deploy' }),
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: close })
@@ -2637,7 +2641,7 @@ async function askOwnerThenDeploy(proj, control) {
   group.hidden = true; // one Deploy at a time
   if (activeStatusPopover?.node.contains(box)) activeStatusPopover.place();
   else box.scrollIntoView?.({ block: 'nearest' });
-  input.focus({ preventScroll: true });
+  (owner.needed ? input : box.querySelector('button')).focus({ preventScroll: true });
 }
 
 /** The last refused Deploy per project or template, shown next to its Deploy button until the next try. */

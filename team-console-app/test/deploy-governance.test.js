@@ -418,11 +418,14 @@ test('trust: a failed add is shown on the tile and in the reply; teardown remove
   }
 
   const removed = [];
+  const timer = { expiresAt: '2026-01-01T00:00:00Z', expiresTag: 'workplane-expires-at:2026-01-01t00:00z' };
   const summary = await runTeardown({
     config: { ephemeralTeardownMode: 'on' },
     projectsService: {
-      listProjects: async () => [{ id: 'done', crn: 'crn:done', configs: [{ id: 'x', state: 'undeployed' }], selfDestruct: { expiresAt: '2026-01-01T00:00:00Z' } }],
-      attachTags: async () => {},
+      listProjects: async () => [{ id: 'done', crn: 'crn:done', configs: [{ id: 'x', state: 'undeployed' }], selfDestruct: timer }],
+      readTimer: async () => timer,
+      readTeardownConfigs: async () => [{ id: 'x', state: 'undeployed', heldState: '', lastUndeploy: '', deployRun: '', undeployRun: '' }],
+      attachTags: async (_, [tag]) => { if (tag.startsWith('workplane-torn-down')) timer.tornDownAt = '2026-01-01T01:00:00Z'; },
       removeDeployTrust: async (crn) => (removed.push(crn), true)
     },
     log: () => {}

@@ -16,7 +16,7 @@ import { createIamClient } from './iam.js';
 import { createIbmClient, ibmEndpoints } from './services/ibmClient.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from '../public/ownerEmail.js';
-import { errorPayload, shownMessage } from './upstream.js';
+import { errorPayload, keepUpstream, shownMessage } from './upstream.js';
 import { MCP_ACTIVE_KEY_LIMIT, MEMBER_KEY_LIMIT, OAUTH_SIGNINS_PER_PERSON, limitMessages } from './platformLimits.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { buildLlmsTxt, createMcpHandler, mcpScopeOf, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
@@ -62,15 +62,20 @@ import { allowedResourceGroups, availableResourceGroups, checkConfigResourceGrou
 import {
   EXPIRES_TAG,
   OWNER_TAG,
+  TORN_DOWN_TAG,
   WARN_BEFORE_MS,
   ephemeralPolicy,
+  expiryTags,
   extendedExpiry,
   formatExpiry,
   isActiveSandbox,
   isEphemeralEligible,
   ownerHash,
+  parseExpiry,
   resolveTtl,
+  selfDestructFromTags,
   selfDestructPulseBlocks,
+  teardownMarks,
   ttlChoices
 } from './ephemeral.js';
 
@@ -672,19 +677,25 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return '';
   }
 
-  /** GET /api/projects/:id/deploy-owner, for the confirm: { needed, email?, canChange? }, to whoever may deploy it. */
+  /**
+   * GET /api/projects/:id/deploy-owner, for the confirm, to whoever may deploy it: whose the project will be
+   * ({ needed, email?, canChange? }) and, when its self-destruct timer ran out, the new one ({ timer: { hours, expiresAt } }).
+   */
   async function deployOwner(projectId, session) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj) throw httpError(404, 'That project is not on the team list.');
     if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can deploy it.");
-    const configs = Array.isArray(proj.configs) ? proj.configs : [];
-    if (config.demoMode || configs.length !== 1) return { needed: false };
+    const configs = Array.isArray(proj.configs) ? proj.configs : proj.configId ? [{ id: proj.configId }] : [];
+    if (configs.length !== 1) return { needed: false };
+    const next = await restartedTimer(proj);
+    const timer = next?.expiry ? { timer: { hours: next.hours, expiresAt: next.expiresAt } } : {};
+    if (config.demoMode) return { needed: false, ...timer };
     const detail = await projectsService.getConfigDetail(proj.id, configs[0].id);
     const def = detail?.definition && typeof detail.definition === 'object' ? detail.definition : detail || {};
     const draft = await draftOwnerInput(def, detail, await catalogItemForLocator(def.locator_id, await store.getConfig()));
-    if (!draft || draft.secrets) return { needed: false };
-    return { needed: true, email: await draftOwnerEmail(proj, session), canChange: draft.canChange };
+    if (!draft || draft.secrets) return { needed: false, ...timer };
+    return { ...timer, needed: true, email: await draftOwnerEmail(proj, session), canChange: draft.canChange };
   }
 
   /** A project's trust problem for the tile (Workplane couldn't add it to the deploy profile's trust), or cleared. */
@@ -837,7 +848,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const tag = `${EXPIRES_TAG}:${formatExpiry(next)}`;
     if (tag.toLowerCase() === proj.selfDestruct.expiresTag.toLowerCase()) throw httpError(409, `The timer is already at the team's maximum of ${policy.maxTtlHours} hours.`);
     // Old tag off first: if adding the new one fails, the project has no timer (never torn down) rather than two.
-    await projectsService.detachTags(proj.id, [proj.selfDestruct.expiresTag], { crn: proj.crn });
+    // A failed teardown's marks go with it: the new timer gets its own teardown.
+    const now = typeof projectsService.readTimerTags === 'function' ? await projectsService.readTimerTags(proj.id, { crn: proj.crn }) : [proj.selfDestruct.expiresTag];
+    if (now.some((t) => t.toLowerCase().startsWith(`${TORN_DOWN_TAG}:`))) throw httpError(409, `${proj.name} was just torn down, so there's no timer to extend. Deploy starts a new one.`);
+    await projectsService.detachTags(proj.id, [...new Set([...expiryTags(now), ...teardownMarks(now), proj.selfDestruct.expiresTag])], { crn: proj.crn });
     await projectsService.attachTags(proj.id, [tag], { crn: proj.crn });
     stickyCache.delete(proj.id);
     await recordEdit(session, `extended the self-destruct timer on ${proj.name}`);
@@ -907,6 +921,48 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     checkConfigNetworkRule(def.inputs, { hasInput, label: proj.name, consoleUrl: proj.consoleUrl });
   }
 
+  /** What the person reads is that nothing was deployed, also when IBM Cloud itself is down; its IDs come along. */
+  const timerProblem = (message, cause) => Object.assign(keepUpstream(httpError(503, message), cause), { friendly: { message, code: 'self-destruct-timer' } });
+
+  /**
+   * Deploy on a project whose timer ran out (torn down, failed or not): the new timer it gets, the team's default, or
+   * null when its timer is still running or it has none. Read from the tags as they are now: a stale expired timer
+   * would let the next teardown pass undeploy what's being deployed, so tags that can't be read stop the deploy.
+   */
+  async function restartedTimer(proj) {
+    if (!timersOn() || typeof projectsService.readTimerTags !== 'function') return null;
+    let tags;
+    try {
+      tags = await projectsService.readTimerTags(proj.id, { crn: proj.crn });
+    } catch (err) {
+      logError(`Self-destruct timer of project ${proj.id}`, err);
+      throw timerProblem(`Workplane couldn't check ${proj.name}'s self-destruct timer, so nothing was deployed. Try again in a minute.`, err);
+    }
+    const sd = selfDestructFromTags(tags);
+    if (!sd) return null;
+    const expired = new Date(sd.expiresAt).getTime() <= Date.now();
+    if (!expired && !teardownMarks(tags).length) return null;
+    const { hours } = resolveTtl({}, ephemeralPolicy(await store.getConfig()));
+    const expiry = expired || sd.tornDownAt ? formatExpiry(new Date(Date.now() + hours * 60 * 60 * 1000)) : '';
+    return { tags, sd, hours, expiry, expiresAt: expiry ? parseExpiry(expiry).toISOString() : sd.expiresAt };
+  }
+
+  /** Start that timer: the new end first, then the old one and the last teardown's marks off. Throws (503) if it can't. */
+  async function startTimerAgain(proj, next) {
+    const tag = next.expiry ? `${EXPIRES_TAG}:${next.expiry}` : '';
+    const old = [...(tag ? expiryTags(next.tags).filter((t) => t.toLowerCase() !== tag.toLowerCase()) : []), ...teardownMarks(next.tags)];
+    try {
+      if (tag) await projectsService.attachTags(proj.id, [tag], { crn: proj.crn });
+      if (old.length) await projectsService.detachTags(proj.id, old, { crn: proj.crn });
+    } catch (err) {
+      logError(`Self-destruct timer of project ${proj.id}`, err);
+      throw timerProblem(`Workplane couldn't start a new self-destruct timer for ${proj.name}, so nothing was deployed: with the old one it would be torn down again. Try again in a minute.`, err);
+    }
+    stickyCache.delete(proj.id);
+    const { sd } = next;
+    return { ...proj, expiresAt: next.expiresAt, selfDestruct: { expiresAt: next.expiresAt, expiresTag: tag || sd.expiresTag, owner: sd.owner, tornDownAt: '', teardownFailedAt: '', teardownTransactionId: '' } };
+  }
+
   async function startExistingDeploy(projectId, session, ownerEmail) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
@@ -921,6 +977,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (['deployed', 'deploying', 'validating', 'deleting', 'deleted', 'undeploying'].includes(state)) throw httpError(409, `${proj.name} can't be deployed now (IBM Cloud Projects says ${state}).`);
     // The configuration as IBM Cloud Projects has it now: its authorization and inputs decide, not what Workplane sent.
     const detail = config.demoMode ? null : await projectsService.getConfigDetail(proj.id, configs[0].id);
+    // The list can be a minute old: the teardown job, or someone in IBM Cloud Projects, may have started a run since.
+    if (['deploying', 'undeploying', 'deleting', 'deleted'].includes(String(detail?.state || '').toLowerCase())) throw httpError(409, `${proj.name} can't be deployed now (IBM Cloud Projects says ${detail.state}).`);
     const def = detail?.definition && typeof detail.definition === 'object' ? detail.definition : detail || {};
     const authz = def.authorizations || detail?.authorizations || {};
     const profileId = String(authz.trusted_profile_id || authz.trusted_profile?.id || '');
@@ -949,7 +1007,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (usesProfile && !config.demoMode) await requireNetworkRuleOff(def, proj);
     // Only a version the team catalog still offers: an old project's dropped version isn't published again.
     if (usesProfile && (item?.privateVersions || []).some((v) => v.locator === def.locator_id)) await catalogService.ensureVersionUsable?.(def.locator_id);
+    // Nothing above changed anything. From here on the project gets its owner, its timer and its trust, then deploys.
+    const nextTimer = await restartedTimer(proj);
     const ownerWarning = config.demoMode ? '' : await setDraftOwner(def, detail, item, proj, configs[0].id, session, ownerEmail);
+    // Before the trust: the teardown job takes a torn down project's trust off only while its timer is still the old one.
+    const timed = nextTimer ? await startTimerAgain(proj, nextTimer) : proj;
     // IBM Cloud Projects uses the profile only for projects it trusts: add this one again (no change when it's there).
     let trustIssue = null;
     if (usesProfile && typeof projectsService.ensureDeployTrust === 'function') {
@@ -959,8 +1021,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     }
     const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
     const record = await deployPipeline.start({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || usesProfile, locator: def.locator_id || '', estimate: publisherEstimate((item?.privateVersions || []).find((v) => v.locator === def.locator_id)), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
-    await recordEdit(session, `started deploying project ${proj.name} from Workplane`, { action: 'project-deploy' });
-    return { project: withDeployment(proj, record, { viewer: session?.email }), ...(ownerWarning ? { warning: ownerWarning } : {}) };
+    await recordEdit(session, `started deploying project ${proj.name} from Workplane${nextTimer?.expiry ? `, with a new ${nextTimer.hours}-hour self-destruct timer` : ''}`, { action: 'project-deploy' });
+    return { project: withDeployment(timed, record, { viewer: session?.email }), ...(ownerWarning ? { warning: ownerWarning } : {}) };
   }
 
   /* ---------- UI actions that agents may also take (see src/agentActions.js) ---------- */
