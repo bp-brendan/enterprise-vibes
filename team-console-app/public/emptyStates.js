@@ -63,6 +63,8 @@ export function emptyCopy(key, ctx = {}) {
       return admin
         ? { text: 'No apps set up yet. Add IBM Cloud or custom apps in Manage apps and they show here for everyone.', actionLabel: 'Manage apps' }
         : { text: 'Your Admins choose the team’s apps. They show here once an Admin adds them.' };
+    case 'cards':
+      return { text: 'Pin a card to see it here, such as failed deploys or timers ending soon. Pins are your own.', actionLabel: 'Choose cards' };
     case 'customApps':
       if (q) return { text: `No apps match “${q}”.` };
       return admin

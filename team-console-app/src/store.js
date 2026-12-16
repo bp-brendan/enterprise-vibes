@@ -16,7 +16,7 @@ import { createMutex } from './mutex.js';
 import { sniffImage } from './urlPreview.js';
 import { agentContext, agentMeta, sanitizeAgentsPolicy } from './agentActions.js';
 import { hasTeamSettings, normalizeCatalogConfigVars, sanitizeTeamSettings } from './services/ibmCatalog.js';
-import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
+import { APP_CATEGORIES, cardErrors, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const IMPORT_STATES = new Set(['importing', 'ready', 'failed', 'local']);
@@ -749,6 +749,8 @@ const MCP_TOKENS_KEY = '_meta/mcp-tokens.json';
 const OAUTH_KEY = '_meta/oauth.json';
 const USER_PREFS_KEY = '_meta/user-prefs.json';
 const CARDS_KEY = 'cards.json';
+/** Cards one person keeps for themselves (never in the repo): valid ones only, up to 6. */
+const cleanOwnCards = (list) => (Array.isArray(list) ? list : []).filter((c) => !cardErrors(c).length).slice(0, CARD_LIMITS.own);
 /** A copy with object keys in order, so two cards compare equal whatever order their files use. */
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
 const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
@@ -1368,7 +1370,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       projectOrder: Array.isArray(entry?.projectOrder) ? entry.projectOrder.filter((x) => typeof x === 'string' && x) : [],
       avatarDataUrl: typeof entry?.avatarDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(entry.avatarDataUrl) ? entry.avatarDataUrl : '',
       dismissedBroadcast: typeof entry?.dismissedBroadcast === 'string' ? entry.dismissedBroadcast : '',
-      cardPins: cleanPins(entry?.cardPins)
+      cardPins: cleanPins(entry?.cardPins),
+      ownCards: cleanOwnCards(entry?.ownCards)
     };
   }
 
@@ -1391,6 +1394,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         projectOrder: patch.projectOrder !== undefined ? cleanList(patch.projectOrder) : cleanList(prev.projectOrder),
         avatarDataUrl: nextAvatar,
         cardPins: cleanPins(patch.cardPins !== undefined ? patch.cardPins : prev.cardPins),
+        ownCards: cleanOwnCards(patch.ownCards !== undefined ? patch.ownCards : prev.ownCards),
         dismissedBroadcast: String(patch.dismissedBroadcast ?? prev.dismissedBroadcast ?? '').slice(0, 120),
         updatedAt: new Date().toISOString()
       };
@@ -1401,7 +1405,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         appOrder: nextEntry.appOrder,
         projectOrder: nextEntry.projectOrder,
         avatarDataUrl: nextEntry.avatarDataUrl,
-        cardPins: nextEntry.cardPins
+        cardPins: nextEntry.cardPins,
+        ownCards: nextEntry.ownCards
       };
     });
   }

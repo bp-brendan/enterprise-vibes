@@ -143,6 +143,7 @@ export const PEOPLE_ONLY = new Set([
   'DELETE /api/cards/:id',
   'POST /api/cards/preview',
   'PUT /api/me/card-pins',
+  'PUT /api/me/cards',
   'POST /api/projects/import',
   // Project owners: an Admin's call, never an agent's.
   'POST /api/projects/:id/owner',

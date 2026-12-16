@@ -55,7 +55,9 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     const team = await resultsFor(cfg.cards?.teamPins, session, cfg, cards, reader);
     const keys = new Set(team.map((t) => JSON.stringify(t.pin)));
     const mine = (await resultsFor(prefs.cardPins, session, cfg, cards, reader)).filter((m) => !keys.has(JSON.stringify(m.pin)));
-    return { enabled: featureOn(cfg), cards: [...team.map((t) => ({ ...t, team: true })), ...mine] };
+    // Cards a person made for themselves: only ever read as them.
+    const own = featureOn(cfg) ? await Promise.all(prefs.ownCards.filter((c) => c.visibility !== 'admins' || isAdmin(session)).map(async (card, i) => ({ own: i, card, pin: { card: '' }, result: await result(reader, '', card) }))) : [];
+    return { enabled: featureOn(cfg), cards: [...team.map((t) => ({ ...t, team: true })), ...mine, ...own] };
   }
 
   async function list(session, cfg) {
@@ -64,7 +66,8 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     return {
       enabled: featureOn(cfg),
       cards: shown.map(([name, e]) => ({ name, card: e.card, enabled: e.enabled, starter: e.starter, replaces: !e.starter && Boolean(STARTER_CARDS[name]) })),
-      pins: { mine: prefs.cardPins, team: cleanPins(cfg.cards?.teamPins) }
+      pins: { mine: prefs.cardPins, team: cleanPins(cfg.cards?.teamPins) },
+      own: prefs.ownCards
     };
   }
 
@@ -87,7 +90,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
 
   /** Returns the JSON to send, or undefined when the request isn't about cards. */
   async function handle({ pathname, method, url, session, readBody }) {
-    if (!/^\/api\/(?:cards(?:\/|$)|me\/card-pins$)/.test(pathname)) return undefined;
+    if (!/^\/api\/(?:cards(?:\/|$)|me\/(?:card-pins|cards)$)/.test(pathname)) return undefined;
     const cfg = await store.getConfig();
 
     if (pathname === '/api/cards' && method === 'GET') return list(session, cfg);
@@ -96,8 +99,9 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     // Try a card that isn't saved. It reads only what this person may see, so members can try one too.
     if (pathname === '/api/cards/preview' && method === 'POST') {
       if (!featureOn(cfg)) throw httpError(403, 'Cards are turned off in this Workplane.');
-      const card = cardFrom(await readBody());
-      return { result: await result(forViewer({ session, cfg }), '', card) };
+      const body = await readBody();
+      const card = cardFrom(body);
+      return { result: await result(forViewer({ session, cfg }), '', card, {}, { full: body.full === true }) };
     }
 
     // A person's own pins: their Home only, never the repo.
@@ -113,6 +117,13 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
         if (!cards[p.card] || !filtersFor(cards[p.card].card, p)) throw httpError(400, "That card can't be pinned: it isn't available to you, or its filters don't fit it.");
       }
       return { pins: (await store.updateUserPrefs(session.email, { cardPins: asked })).cardPins };
+    }
+
+    if (pathname === '/api/me/cards' && method === 'PUT') {
+      const asked = (await readBody())?.cards;
+      if (!Array.isArray(asked)) throw httpError(400, 'cards must be a list.');
+      if (asked.length > CARD_LIMITS.own) throw httpError(400, `You can keep up to ${CARD_LIMITS.own} cards of your own. Remove one first.`);
+      return { cards: (await store.updateUserPrefs(session.email, { ownCards: asked.map((card) => cardFrom({ card })) })).ownCards };
     }
 
     const dataMatch = pathname.match(/^\/api\/cards\/([^/]+)\/data$/);

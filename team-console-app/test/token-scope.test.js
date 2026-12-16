@@ -56,6 +56,7 @@ const API_ROUTES = [
   ['PUT', '/api/cards/x/enabled', { enabled: false }],
   ['DELETE', '/api/cards/x'],
   ['PUT', '/api/me/card-pins', { pins: [] }],
+  ['PUT', '/api/me/cards', { cards: [] }],
   ['GET', '/api/skills/team-da-architect'],
   ['PUT', '/api/skills/agent-skill', { content: '# x' }],
   ['PUT', '/api/skills/team-da-architect/enabled', { enabled: false }],

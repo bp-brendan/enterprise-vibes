@@ -19,6 +19,8 @@ import { deployTiming, estimateText, mergeProjects, pulseWork, settleProject, va
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
 import { ACTIVITY_TYPE_IDS, ACTIVITY_TYPES } from './activityTypes.js';
 import { createChoiceQueue } from './choiceQueue.js';
+import { initCards, loadCardList, loadHomeCards, renderHomeCards } from './cards.js';
+import { initCardsPanel, openCardsPanel } from './cardsPanel.js';
 import { ACCESS_GUIDE, docsUrl } from './docsLinks.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -4000,9 +4002,23 @@ function renderShortcuts() {
   });
 }
 
+const cardHelpers = {
+  el, ui, api, state, isAdmin, openDrawer, emptyView, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, repoReadOnlyNotice, afterRepoEdit, showToast, showError, openCardsPanel,
+  openActivity: openActivityDrawer,
+  canSeeActivity: () => isAdmin() || state.config?.activityAdminsOnly !== true,
+  openProject: (id) => {
+    if (!(state.projects || []).some((p) => p.id === id)) return false;
+    openProjectOutputsDrawer(id);
+    return true;
+  }
+};
+initCards(cardHelpers);
+initCardsPanel(cardHelpers);
+
 const HOME_SECTIONS = [
   { id: 'ask', label: 'Ask Workplane' },
   { id: 'glance', label: 'Team notes & status pulse' },
+  { id: 'cards', label: 'Cards' },
   { id: 'apps', label: 'Apps' },
   { id: 'projects', label: 'Projects' },
   { id: 'shortcuts', label: 'Shortcuts' }
@@ -4039,6 +4055,7 @@ function renderAll() {
   renderAiMeter();
   renderNotes();
   renderStatusPulse();
+  renderHomeCards();
   renderApps();
   renderProjects();
   renderShortcuts();
@@ -11257,6 +11274,8 @@ async function loadWorkspace() {
   state.status = status;
   state.catalog = catalog;
   renderAll();
+  loadCardList();
+  loadHomeCards();
   loadBroadcast();
   loadSeen();
   // Each project's own diagram link inside Workplane: #architecture=<project id>.
@@ -11431,6 +11450,7 @@ function wireEvents() {
   $('tc-user-avatar').addEventListener('click', openProfileDrawer);
   $('tc-btn-new-project').addEventListener('click', () => openNewProjectDrawer('team'));
   $('tc-btn-apps-picker').addEventListener('click', openAppsDrawer);
+  $('tc-btn-cards').addEventListener('click', () => openCardsPanel());
   $('tc-btn-edit-shortcuts').addEventListener('click', openEditShortcutsDrawer);
 
   $('tc-drawer-close').addEventListener('click', closeOverlays);

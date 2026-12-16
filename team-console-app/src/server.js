@@ -1759,7 +1759,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'cardTypes.js', 'cards.js', 'cardsPanel.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'cardTypes.js', 'cards.js', 'cards.css', 'cardsPanel.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1796,6 +1796,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           brandIndexHtml(content.toString('utf8'), cfg)
             .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
             .replace('href="styles.css"', `href="styles.css?v=${v}"`)
+            .replace('href="cards.css"', `href="cards.css?v=${v}"`)
             .replace('src="app.js"', `src="app.js?v=${v}"`)
             // The team's icon pack loads with the page (the app waits for it before drawing icons), so no Carbon flash.
             .replace('<style id="tc-dynamic-tokens">', normalizeIconPack(cfg?.iconPack) === DEFAULT_ICON_PACK ? '<style id="tc-dynamic-tokens">' : `<link rel="modulepreload" href="iconPacks/${normalizeIconPack(cfg.iconPack)}.js?v=${v}" />\n  <style id="tc-dynamic-tokens">`),

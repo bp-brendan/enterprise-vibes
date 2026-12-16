@@ -77,7 +77,7 @@ export const CARD_SOURCES = {
 };
 export const CARD_SOURCE_IDS = Object.keys(CARD_SOURCES);
 
-export const CARD_LIMITS = { title: 60, word: 24, empty: 120, value: 80, rows: 50, days: 90, rules: 6, cards: 40, pins: 12 };
+export const CARD_LIMITS = { title: 60, word: 24, empty: 120, value: 80, rows: 50, days: 90, rules: 6, cards: 40, pins: 12, own: 6 };
 export const CARD_NAME_PATTERN = '^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$';
 const NAME_RE = new RegExp(CARD_NAME_PATTERN);
 export const isCardName = (name) => NAME_RE.test(String(name || ''));
