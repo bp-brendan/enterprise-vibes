@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 1376" width="400" height="1376" role="img" aria-labelledby="t d">
+<title id="t">Who acts when, from spin up to spin down</title>
+<desc id="d">1: A person. Signs in and picks a template the Admins approved. 2: Workplane's profile. Checks the team's rules and creates the project. Whole account, create only. 3: Workplane's profile. Adds that one project to the deploy profile's trust. 4: Workplane's profile. Adds the template, then asks to validate, approve and deploy. 5: Deploy profile. IBM Cloud Projects uses it to get a service ID and a new key. 6: Service ID with a temporary key. Creates the resources in the allowed resource group. Can manage identities, whole account. The key ends with the operation. 7: The deployed app. Runs with the identity its template gives it, if any. The deploy profile still trusts the project. 8: Workplane's profile. Its timer asks for the undeploy, or an Admin does in IBM Cloud. 9: Service ID with a temporary key. Gets another new key and removes the resources. 10: Workplane's profile. After a self-destruct, takes the project off the trust. The project record stays.</desc>
+<defs><style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}.bg{fill:#fff}.h{font-size:18px;font-weight:700}.h,.ph,.b,.end{fill:#161616}.lead{font-size:14px;fill:#525252}.ph{font-size:16px;font-weight:700}.who{font-size:15px;font-weight:700}.b{font-size:15px}.end{font-size:14px;font-weight:600}.num{font-size:13px;font-weight:700;fill:#fff}.zone{fill:#f4f4f4;stroke:#8d8d8d}.card{fill:#fff;stroke:#c6c6c6}.ln{stroke:#161616;stroke-width:1.5;fill:none}.arr{fill:#161616}.wide{fill:#fff;stroke:#161616;stroke-dasharray:4 3}.w{font-size:13px;font-weight:600;fill:#161616}.f-person{fill:#8a3ffc}.t-person{fill:#8a3ffc}.f-workplane{fill:#0f62fe}.t-workplane{fill:#0f62fe}.f-deploy{fill:#007d79}.t-deploy{fill:#007d79}.f-key{fill:#198038}.t-key{fill:#198038}.f-app{fill:#6f6f6f}.t-app{fill:#6f6f6f}.t-app{fill:#525252}@media (prefers-color-scheme:dark){.bg{fill:#161616}.h,.ph,.b,.end,.w{fill:#f4f4f4}.lead{fill:#c6c6c6}.zone{fill:#262626;stroke:#6f6f6f}.card{fill:#393939;stroke:#6f6f6f}.ln{stroke:#f4f4f4}.arr{fill:#f4f4f4}.wide{fill:#393939;stroke:#f4f4f4}.f-person{fill:#be95ff}.t-person{fill:#be95ff}.f-workplane{fill:#78a9ff}.t-workplane{fill:#78a9ff}.f-deploy{fill:#08bdba}.t-deploy{fill:#08bdba}.f-key{fill:#42be65}.t-key{fill:#42be65}.f-app{fill:#a8a8a8}.t-app{fill:#a8a8a8}.num{fill:#161616}.t-app{fill:#c6c6c6}}</style>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" class="arr"/></marker></defs>
+<rect width="400" height="1376" class="bg"/>
+<text x="8" y="32" class="h">Who acts when, from spin up to spin down</text>
+<text x="8" y="56" class="lead">Each card names who acts. Dashed labels</text>
+<text x="8" y="74" class="lead">mark access to the whole account.</text>
+<rect x="8" y="88" width="384" height="712" class="zone"/>
+<text x="24" y="118" class="ph">Spin up</text>
+<rect x="24" y="136" width="352" height="80" class="card"/>
+<rect x="24" y="136" width="4" height="80" class="f-person"/>
+<circle cx="52" cy="160" r="12" class="f-person"/>
+<text x="52" y="165" text-anchor="middle" class="num">1</text>
+<text x="74" y="165" class="who t-person">A person</text>
+<text x="74" y="186" class="b">Signs in and picks a template</text>
+<text x="74" y="205" class="b">the Admins approved</text>
+<path d="M40 216 V229" class="ln" marker-end="url(#a)"/>
+<rect x="24" y="232" width="352" height="112" class="card"/>
+<rect x="24" y="232" width="4" height="112" class="f-workplane"/>
+<circle cx="52" cy="256" r="12" class="f-workplane"/>
+<text x="52" y="261" text-anchor="middle" class="num">2</text>
+<text x="74" y="261" class="who t-workplane">Workplane's profile</text>
+<text x="74" y="282" class="b">Checks the team's rules and</text>
+<text x="74" y="301" class="b">creates the project</text>
+<rect x="74" y="310" width="205" height="24" rx="12" class="wide"/>
+<text x="84" y="326" class="w">Whole account, create only</text>
+<path d="M40 344 V357" class="ln" marker-end="url(#a)"/>
+<rect x="24" y="360" width="352" height="80" class="card"/>
+<rect x="24" y="360" width="4" height="80" class="f-workplane"/>
+<circle cx="52" cy="384" r="12" class="f-workplane"/>
+<text x="52" y="389" text-anchor="middle" class="num">3</text>
+<text x="74" y="389" class="who t-workplane">Workplane's profile</text>
+<text x="74" y="410" class="b">Adds that one project to the</text>
+<text x="74" y="429" class="b">deploy profile's trust</text>
+<path d="M40 440 V453" class="ln" marker-end="url(#a)"/>
+<rect x="24" y="456" width="352" height="80" class="card"/>
+<rect x="24" y="456" width="4" height="80" class="f-workplane"/>
+<circle cx="52" cy="480" r="12" class="f-workplane"/>
+<text x="52" y="485" text-anchor="middle" class="num">4</text>
+<text x="74" y="485" class="who t-workplane">Workplane's profile</text>
+<text x="74" y="506" class="b">Adds the template, then asks to</text>
+<text x="74" y="525" class="b">validate, approve and deploy</text>
+<path d="M40 536 V549" class="ln" marker-end="url(#a)"/>
+<rect x="24" y="552" width="352" height="80" class="card"/>
+<rect x="24" y="552" width="4" height="80" class="f-deploy"/>
+<circle cx="52" cy="576" r="12" class="f-deploy"/>
+<text x="52" y="581" text-anchor="middle" class="num">5</text>
+<text x="74" y="581" class="who t-deploy">Deploy profile</text>
+<text x="74" y="602" class="b">IBM Cloud Projects uses it to get</text>
+<text x="74" y="621" class="b">a service ID and a new key</text>
+<path d="M40 632 V645" class="ln" marker-end="url(#a)"/>
+<rect x="24" y="648" width="352" height="112" class="card"/>
+<rect x="24" y="648" width="4" height="112" class="f-key"/>
+<circle cx="52" cy="672" r="12" class="f-key"/>
+<text x="52" y="677" text-anchor="middle" class="num">6</text>
+<text x="74" y="677" class="who t-key">Service ID with a temporary key</text>
+<text x="74" y="698" class="b">Creates the resources in the</text>
+<text x="74" y="717" class="b">allowed resource group</text>
+<rect x="74" y="726" width="276" height="24" rx="12" class="wide"/>
+<text x="84" y="742" class="w">Can manage identities, whole account</text>
+<text x="24" y="786" class="end">The key ends with the operation.</text>
+<rect x="8" y="816" width="384" height="168" class="zone"/>
+<text x="24" y="846" class="ph">Running</text>
+<rect x="24" y="864" width="352" height="80" class="card"/>
+<rect x="24" y="864" width="4" height="80" class="f-app"/>
+<circle cx="52" cy="888" r="12" class="f-app"/>
+<text x="52" y="893" text-anchor="middle" class="num">7</text>
+<text x="74" y="893" class="who t-app">The deployed app</text>
+<text x="74" y="914" class="b">Runs with the identity its</text>
+<text x="74" y="933" class="b">template gives it, if any</text>
+<text x="24" y="970" class="end">The deploy profile still trusts the project.</text>
+<rect x="8" y="1000" width="384" height="360" class="zone"/>
+<text x="24" y="1030" class="ph">Spin down</text>
+<rect x="24" y="1048" width="352" height="80" class="card"/>
+<rect x="24" y="1048" width="4" height="80" class="f-workplane"/>
+<circle cx="52" cy="1072" r="12" class="f-workplane"/>
+<text x="52" y="1077" text-anchor="middle" class="num">8</text>
+<text x="74" y="1077" class="who t-workplane">Workplane's profile</text>
+<text x="74" y="1098" class="b">Its timer asks for the undeploy,</text>
+<text x="74" y="1117" class="b">or an Admin does in IBM Cloud</text>
+<path d="M40 1128 V1141" class="ln" marker-end="url(#a)"/>
+<rect x="24" y="1144" width="352" height="80" class="card"/>
+<rect x="24" y="1144" width="4" height="80" class="f-key"/>
+<circle cx="52" cy="1168" r="12" class="f-key"/>
+<text x="52" y="1173" text-anchor="middle" class="num">9</text>
+<text x="74" y="1173" class="who t-key">Service ID with a temporary key</text>
+<text x="74" y="1194" class="b">Gets another new key and</text>
+<text x="74" y="1213" class="b">removes the resources</text>
+<path d="M40 1224 V1237" class="ln" marker-end="url(#a)"/>
+<rect x="24" y="1240" width="352" height="80" class="card"/>
+<rect x="24" y="1240" width="4" height="80" class="f-workplane"/>
+<circle cx="52" cy="1264" r="12" class="f-workplane"/>
+<text x="52" y="1269" text-anchor="middle" class="num">10</text>
+<text x="74" y="1269" class="who t-workplane">Workplane's profile</text>
+<text x="74" y="1290" class="b">After a self-destruct, takes the</text>
+<text x="74" y="1309" class="b">project off the trust</text>
+<text x="24" y="1346" class="end">The project record stays.</text>
+</svg>

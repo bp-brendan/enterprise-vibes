@@ -721,6 +721,8 @@ Set it back to `true` and deploy again to turn invites on.
 
 ## Security
 
+Reviewing Workplane's access? [Who can do what, from spin up to spin down](access-lifecycle.md) follows every identity through a deploy and its removal, with the exact roles, the switches that narrow them and what to check afterwards.
+
 - **Sign-in sessions last 12 hours.** After that, people sign in again. **Log out** ends only your own session (it needs a signed-in, same-origin request, so another site can't sign anyone out). Admins also have **Sign everyone out** (profile menu), which ends every session and is recorded in Activity.
 - **One-time launch link:** `workplane_launch_url` works once, for 7 days after it was issued. Opening it only shows a button, so link scanners and chat previews can't use it up. The server checks the age against its own clock, and a missing or invalid issue time counts as expired. A redeploy doesn't extend it; `rotate_bootstrap_token` issues a new one, and so does clearing that input once it was set. A new link doesn't end sessions the old one started: if a link may have been stolen, also choose **Sign everyone out** in the profile menu.
 - **Fail-closed sign-in:** every `/api/*` route needs a session whose email is in the team's `Users` or `Admins` access group. Anyone else gets `403`, and requests that aren't signed in get `401`. Without a users access group (`USERS_ACCESS_GROUP_ID` empty) sign-in is closed, except for Admins listed in `admin_emails`, instead of letting everyone in as a Member.

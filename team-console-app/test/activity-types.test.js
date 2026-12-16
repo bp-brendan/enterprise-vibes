@@ -48,6 +48,8 @@ test('activity types: the wording Workplane writes maps to one type, and names p
     [['agents', 'projects'], 'agent-action', 'update team notes: start project "x" from the team catalog template cos', { agent: { label: 'update team notes' } }],
     [['agents', 'skills'], 'agent-request', 'Bot asks to propose the triage skill. Waiting for an Admin.', { agent: { label: 'Bot' } }],
     [['agents', 'notes'], 'agent-request', 'Denied Bot (Bo): clear the broadcast banner', { agent: { label: 'Bot' } }],
+    [['agents', 'skills'], 'agent-request', 'Denied x): pin z (Bo): propose the triage skill', { agent: { label: 'x): pin z' } }],
+    [['agents', 'unknown'], 'agent-request', 'Denied Renamed (Bo): pin z', { agent: { label: 'Bot' } }],
     [['agents', 'look'], 'agent-undo', 'Undid Bot: reorder their apps (2 moved)', { agent: { label: 'Bot' } }],
     [['look', 'setup'], 'export', 'direct commit: update apps'],
     [['catalog', 'notes', 'setup'], 'background-sync', 'synced notes.md and catalog.json'],
