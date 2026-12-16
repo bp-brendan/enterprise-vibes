@@ -27,13 +27,13 @@ const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', m
 const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 export const isOld = (result, now = Date.now()) => now - Date.parse(result.asOf) > OLD_MS;
-/** The state, word and value a micro card shows now, and the one name a screen reader gets for all of it. */
+/** The state, word and value a micro card shows now, and the time it's from when that's too long ago. */
 export function microView(result, now = Date.now()) {
   const old = isOld(result, now);
   const state = old || !CARD_STATES[result.state] ? 'unknown' : result.state;
   const word = old ? 'Out of date' : result.word || 'Unknown';
   const value = result.showValue && result.value !== null && result.value !== undefined ? number(result.value, result.unit) : '';
-  return { state, word, value, label: result.showLabel ? result.title : '', name: `${result.title}: ${value ? `${value}, ` : ''}${word.charAt(0).toLowerCase()}${word.slice(1)}${old ? `, as of ${clock(result.asOf)}` : ''}` };
+  return { state, word, value, label: result.showLabel ? result.title : '', asOf: old ? clock(result.asOf) : '' };
 }
 
 function cellText(value, col) {
@@ -57,11 +57,16 @@ export function microCard(result, { onSelect = () => openCard(result) } = {}) {
   const v = microView(result);
   const icon = el('span', { class: 'tc-micro-icon' });
   icon.innerHTML = STATE_ICONS[v.state]; // fixed drawings from this file, never card content
-  return el('button', { type: 'button', class: `tc-micro is-${v.state}`, 'aria-label': v.name, title: v.label ? '' : result.title, onClick: onSelect }, [
+  // Its own text is its accessible name, so what's heard always matches what's seen. Spaces keep the words apart.
+  const hidden = (text) => el('span', { class: 'tc-sr-only', text });
+  return el('button', { type: 'button', class: `tc-micro is-${v.state}`, title: v.label ? '' : result.title, onClick: onSelect }, [
     icon,
-    v.label ? el('span', { class: 'tc-micro-label', text: v.label }) : null,
+    v.label ? el('span', { class: 'tc-micro-label', text: v.label }) : hidden(result.title),
+    ' ',
     v.value ? el('strong', { class: 'tc-micro-value', text: v.value }) : null,
-    el('span', { class: 'tc-micro-word', text: v.word })
+    ' ',
+    el('span', { class: 'tc-micro-word', text: v.word }),
+    v.asOf ? hidden(`, as of ${v.asOf}`) : null
   ]);
 }
 

@@ -129,7 +129,8 @@ test('on screen: Home is one row of chips that open the full card; Ask keeps eve
   renderHomeCards();
   const chips = section.querySelectorAll('button');
   assert.equal(chips.length, 1);
-  assert.match(chips[0].textContent, /Needs attention1Needs a look/, 'title, value and the state in words');
+  assert.match(chips[0].textContent, /Needs attention 1 Needs a look/, 'title, value and the state in words');
+  assert.equal(chips[0].getAttribute('aria-label'), null, 'the text itself is the accessible name');
   assert.ok(chips[0].querySelector('.tc-micro-icon'), 'and the state as a shape');
   chips[0].click();
   assert.deepEqual(opened, [['card', 'Needs attention']], 'even with one project behind it, the full card opens');
