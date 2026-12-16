@@ -11,6 +11,11 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Fix: a template's preview could show another version's diagram.** Catalog versions aren't listed in order, so the last one isn't always the newest. The preview now uses the newest version of the chosen variation, the one an import takes.
 - **Clearer catalog tiles.** **Cost: see estimate** shows only when the version a tile stands for has an estimate to see, and **Add to team catalog** lists each variation once, by its current name.
 - **Agents:** `list_team_catalog` takes `includeCostEstimates` for a short summary of each template's published estimate, marked as an estimate.
+- **Choose what members see in Activity** ([docs](../docs/team-console.md#activity-for-everyone)). Next to **Show Activity to everyone**, Admins tick the types members see: projects and deploys, apps and look, notes and broadcasts, skills and AI, the team catalog, people and access, agent activity, and repo and other settings. Everything is ticked to start with, so nothing changes until you untick one. Hidden types also stay out of Catch me up, Ask and members' agents, people always see their own actions, and the panel says when types are hidden. The Platform Team can set and lock it with `activity.hiddenTypes`.
+- **Members' agents and Catch me up now match the member's Activity.** Over MCP, `get_recent_activity` gives a member's agent what that person sees in the panel, and nothing when Activity is for Admins only. Members' Catch me up, Ask and agents no longer mention fleet policy or deployment settings, which the panel already kept to Admins. Keys owned by an Admin are unchanged.
+- **Agent actions line up.** In **Customize → AI**, each action has its name on the left and the same-width choice on the right, in three short groups, on phones too. A lock sits under the name instead of pushing the choice aside.
+- **Tidier agent cards** in **Work with AI → Access**: every card has the same lines in the same order, the expiry shows once, and Regenerate and Revoke are the same width.
+- **Customize → AI** points to **Style** once, at the end, for the assistant's name, icon and subtitle.
 
 ## v2.8.4
 

@@ -164,7 +164,7 @@ test('MCP: get_project_resources, get_recent_activity and get_ibm_cloud_status f
     await store.appendAudit({ action: 'broadcast-post', actor: 'Cy', detail: 'Posted a Warning broadcast' });
     const act = JSON.parse((await call('get_recent_activity', { limit: 5 })).content[0].text);
     assert.equal(act.available, true);
-    assert.deepEqual(act.entries.map((e) => e.action), ['broadcast-post', 'deploy-config'], 'member-level: no Admin-only entries');
+    assert.deepEqual(act.entries.map((e) => e.action), ['broadcast-post'], 'the member view: no Admin-only entries, deployment settings included');
     assert.doesNotMatch(JSON.stringify(act), /@corp\.example/);
 
     const ibm = JSON.parse((await call('get_ibm_cloud_status')).content[0].text);

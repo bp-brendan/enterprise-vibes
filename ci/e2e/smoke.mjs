@@ -8,7 +8,7 @@
 //
 //   node smoke.mjs [workplane|clubhouse ...]     (default: both)
 //   SCREENSHOT_DIR=shots  AXE_ALLOW=rule-id,rule-id (temporarily downgrade named axe rules to warnings)
-//   ONLY=start-form (just the start form checks)  THEMES=light,dark,high-contrast  VIEWPORTS=360,768,1440 (subsets for local runs)
+//   ONLY=start-form or agent-settings (just those checks)  THEMES=light,dark,high-contrast  VIEWPORTS=360,768,1440 (subsets for local runs)
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -771,6 +771,86 @@ async function diagramThemes(browser, srv) {
   }
 }
 
+/**
+ * Agent actions (one column of text, one of equal selects), agent cards (equal buttons, expiry once), the one Style
+ * link in Customize → AI, and what members see in Activity: the settings for Admins, then the panel as a member.
+ */
+async function agentAndActivitySettings(browser, srv) {
+  const put = async (body) => {
+    const res = await fetch(`${srv.base}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`config: HTTP ${res.status}`);
+  };
+  await put({ agents: { writeEnabled: true } });
+  for (const [label, access] of [['Laptop', 'read'], ['A connection with a name that is far too long for one line', 'write']]) {
+    const res = await fetch(`${srv.base}/api/mcp-tokens`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label, ttlDays: 7, access }) });
+    if (!res.ok) fail(`workplane agent cards: creating a key returned HTTP ${res.status}`);
+  }
+  const spread = (list) => Math.max(...list) - Math.min(...list);
+  for (const theme of TS_THEMES) {
+    await setWorkplaneTheme(srv.base, theme.theme);
+    for (const vp of VIEWPORTS) {
+      const at = `workplane ${vp.name} ${theme.name} agent-settings`;
+      await put({ activityHiddenTypes: [] });
+      const { context, page, errors } = await openPage(browser, vp, srv.base, { colorScheme: theme.colorScheme });
+      const tab = (name) => page.locator(`#tc-drawer [role="tab"]:has-text("${name}")`).first();
+      const look = async (name) => { await page.waitForTimeout(250); await shot(page, 'workplane', vp, `${theme.name}-${name}`); await axe(page, `${at} › ${name}`, '#tc-drawer', theme); };
+      const inside = async (name) => { const over = await page.locator('#tc-drawer-body').evaluate((n) => n.scrollWidth - n.clientWidth); if (over > 0) fail(`${at} › ${name}: scrolls sideways by ${over}px`); };
+      try {
+        await page.goto(srv.base, { waitUntil: 'networkidle' });
+        await page.locator('#tc-role-chip').click();
+        await page.locator('#tc-view-menu button:has-text("Customize")').first().click();
+        await tab('AI').click();
+        await page.locator('#tc-drawer button[aria-expanded]:has-text("Agent actions")').first().click();
+        await page.locator('.tc-agent-mode').first().waitFor({ state: 'visible', timeout: 5000 });
+        await page.locator('.tc-agent-modes').evaluate((n) => n.scrollIntoView({ block: 'start' }));
+        await look('agent-actions');
+        await inside('agent-actions');
+        const rows = await page.locator('.tc-agent-mode').evaluateAll((list) => list.map((n) => { const [t, sel] = [...n.children].map((c) => c.getBoundingClientRect()); return { left: sel.left, width: sel.width, textLeft: t.left, clear: sel.left - t.right }; }));
+        if (rows.length !== 8) fail(`${at}: ${rows.length} agent actions, expected 8`);
+        if (spread(rows.map((x) => x.left)) > 1 || spread(rows.map((x) => x.width)) > 1 || spread(rows.map((x) => x.textLeft)) > 1) fail(`${at}: agent action fields aren't aligned (${JSON.stringify(rows)})`);
+        if (rows.some((x) => x.clear < 0)) fail(`${at}: an agent action's text runs into its select`);
+        const style = page.locator('#tc-drawer .tc-ai-style-note a');
+        if ((await style.count()) !== 1) fail(`${at}: Customize → AI should link to Style once`);
+        await style.click();
+        await page.locator('#tc-settings-acc-assistant.is-open').waitFor({ state: 'visible', timeout: 5000 });
+        await tab('Content').click();
+        await page.locator('#tc-settings-acc-activity button').first().click();
+        await page.locator('.tc-activity-types').waitFor({ state: 'visible', timeout: 5000 });
+        await page.locator('#tc-settings-acc-activity').evaluate((n) => n.scrollIntoView({ block: 'start' }));
+        for (const id of ['notes', 'agents']) {
+          await page.locator(`#tc-activity-type-${id}`).uncheck();
+          await page.waitForTimeout(400);
+        }
+        await look('activity-types');
+        await inside('activity-types');
+        const saved = await (await fetch(`${srv.base}/api/config`)).json();
+        if (JSON.stringify(saved.activityHiddenTypes) !== '["notes","agents"]') fail(`${at}: hidden types not saved (${JSON.stringify(saved.activityHiddenTypes)})`);
+        await page.locator('#tc-drawer-close').click();
+        await page.locator('#tc-btn-connect-ai').click();
+        await tab('Access').click();
+        await page.locator('.tc-token-row').nth(1).waitFor({ state: 'visible', timeout: 5000 });
+        await look('agent-cards');
+        await inside('agent-cards');
+        const cards = await page.locator('.tc-token-row').evaluateAll((list) => list.map((n) => ({ widths: [...n.querySelectorAll('.tc-token-actions > button')].map((b) => b.getBoundingClientRect().width), expiries: (n.textContent.match(/Expires|Sign-in ends/g) || []).length })));
+        if (spread(cards.flatMap((c) => c.widths)) > 1) fail(`${at}: card buttons differ in width (${JSON.stringify(cards)})`);
+        if (cards.some((c) => c.expiries !== 1)) fail(`${at}: a card should show its expiry once`);
+        // The same page as a member.
+        await context.addCookies([{ name: 'tc_demo_role', value: 'user', url: srv.base }]);
+        await page.goto(srv.base, { waitUntil: 'networkidle' });
+        await page.locator('#tc-btn-activity').click();
+        await page.locator('#tc-drawer .tc-activity-hidden-note').waitFor({ state: 'visible', timeout: 5000 });
+        await look('activity-as-member');
+        checkErrors(errors, at);
+        summary.push(at);
+      } catch (e) {
+        fail(`${at}: ${e.message.split('\n')[0]}`);
+      }
+      await context.close();
+    }
+  }
+  await put({ activityHiddenTypes: [], agents: { writeEnabled: false } });
+}
+
 async function workplane(browser) {
   const srv = await startServer({ name: 'workplane', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
@@ -778,6 +858,7 @@ async function workplane(browser) {
       await templateStartForm(browser, srv);
       return await deployUnderViewer(browser, srv);
     }
+    if (process.env.ONLY === 'agent-settings') return await agentAndActivitySettings(browser, srv);
     for (const theme of TS_THEMES) {
       await setWorkplaneTheme(srv.base, theme.theme);
       for (const vp of VIEWPORTS) {
@@ -948,6 +1029,7 @@ async function workplane(browser) {
         await context.close();
       }
     }
+    await agentAndActivitySettings(browser, srv);
     if (VIEWPORTS.some((v) => v.name === '1440')) {
       await templateStartForm(browser, srv);
       await diagramThemes(browser, srv);

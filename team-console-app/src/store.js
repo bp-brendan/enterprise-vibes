@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { sanitizeNotifications } from '../public/notificationEvents.js';
+import { cleanActivityTypes } from '../public/activityTypes.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ICON_PACK_IDS, ICON_PACKS } from '../public/iconPacks.js';
@@ -406,6 +407,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.aiAttachments === 'boolean') next.aiAttachments = incoming.aiAttachments;
   if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
   if (typeof incoming.activityAdminsOnly === 'boolean') next.activityAdminsOnly = incoming.activityAdminsOnly;
+  if (Array.isArray(incoming.activityHiddenTypes)) next.activityHiddenTypes = cleanActivityTypes(incoming.activityHiddenTypes);
   if (incoming.notesMode === 'everyone' || incoming.notesMode === 'admins') next.notesMode = incoming.notesMode;
   if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
   if (typeof incoming.mcpUserTokensEnabled === 'boolean') next.mcpUserTokensEnabled = incoming.mcpUserTokensEnabled;
