@@ -62,6 +62,9 @@ const TABLE = [
   ['what regions are we in', card('chart', 'projects')],
   ['show failed projects as a table', card('table', 'projects', failed)],
   ['did anyone edit the notes today', card('list', 'activity', { kind: 'notes' })],
+  ['which projects are green', card('list', 'projects', { status: 'healthy' })],
+  ['which are the newest projects', NO_RULE],
+  ['do any projects run on openshift', /^Workplane sees no openshift in your projects’ resources or outputs, but it doesn’t read everything/],
   ['give me an overview of the workspace', /workspace summary across/]
 ];
 
@@ -176,6 +179,7 @@ test('reading a question: project names, and everyday words that aren’t one', 
   const q = readQuestion('which projects failed', { projects });
   assert.equal(fits({ source: 'projects', type: 'list', where: { status: 'failed' } }, q), true);
   assert.equal(fits({ source: 'projects', type: 'list' }, q), false, 'the whole list doesn’t answer which failed');
+  assert.equal(fits({ source: 'projects', type: 'list' }, readQuestion('which projects are green', { projects })), false);
   assert.equal(fits({ source: 'allowance', type: 'number', where: { whose: 'mine' } }, q), false);
   assert.match(wordsPrompt(readQuestion('who owns web', { projects }), [{ name: 'web', owner: { name: 'a@corp.example' } }]), /^(?!.*@)/s, 'never an email address');
 });

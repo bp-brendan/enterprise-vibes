@@ -19,7 +19,7 @@ const TOPICS = [
   { id: 'security', re: /\b(?:secure\w*|security|insecure|vulnerab\w+|complian\w+|encrypt\w+|exposed|safe|cves?)\b/, holds: never },
   { id: 'advice', re: /\b(?:should|compar\w+|vs|versus|differen\w+|priorit\w+|best|better|worst|recommend\w*|important|first|worry|worried|suggest\w*|worth)\b/, holds: never },
   { id: 'why', re: /\bwhy\b|\bhow come\b|\breasons?\b|\bcaus(?:e|ed|es|ing)\b/, holds: never },
-  { id: 'services', re: /\b(?:use|uses|using|services?|resources?|instances?|depends?|databases?|clusters?|buckets?|contains?)\b|\b(?:built|runs?|running) (?:on|with)\b/, holds: never },
+  { id: 'services', re: /\b(?:use|uses|using|services?|resources?|instances?|depends?|databases?|clusters?|buckets?|contains?)\b|\b(?:built|run|runs|running) (?:on|with)\b/, holds: never },
   { id: 'deployed', re: /\blast deploy\w*|\b(?:when|how long ago|how long since)\b.*\bdeploy\w*|\bdeployed (?:last|most recently)\b/, holds: (card) => card.source === 'deploys' },
   { id: 'outputs', re: /\boutputs?\b|\burls?\b|\blinks?\b|\bendpoints?\b|\baddress(?:es)?\b|\bhostnames?\b|\bpasswords?\b|\bip\b|\bwhere (?:is|are|can i find) (?:its|their)\b/, holds: isOutput },
   { id: 'owner', re: /\bown(?:s|er|ers|ed|ing)?\b|\bwho(?:'s| is) (?:responsible|in charge|looking after)\b|\bwho (?:runs|maintains|looks after)\b|\bwhose\b|\bbelongs? to\b|\bin charge of\b/, holds: (card) => card.group === 'owner' || (card.fields || []).includes('owner') || Boolean(card.where?.owner) },
@@ -45,6 +45,8 @@ const NEEDS = {
   activity: /\bchang\w+|\bactivity\b|\bhappen\w*|\bedit\w*|\bnew\b|\brecent\w*|\bupdated?\b|\badded\b|\bremoved\b|\bdid\b|\bdone\b|\blog\b|\bbeen\b/,
   timers: /\btimers?\b|\bend(?:s|ing)?\b|\bexpir\w+|\bdestruct\w*|\bsandbox(?:es)?\b|\btorn\b|\bdeleted?\b|\btime left\b|\bruns? out\b/
 };
+const COLOURS = { green: 'healthy', red: 'failed', yellow: 'attention' };
+const UNHELD = /\b(?:new|newest|latest|recent|recently|live|running|down|least|most)\b/;
 const FOLLOW_UP = /^(?:ok(?:ay)?,? |and |now |then |please |can you )*(?:only|just|as an?|by|last|without|make (?:it|that|them)|(?:show|give|see) (?:me )?(?:it|that|them|those)|what about|how about|in|for|from|sort(?:ed)?|narrow|same|the|failed|failing|healthy)\b/;
 const PRONOUN = /\b(?:it|its|it's|that project|this project|that one|this one)\b/;
 /** Parts of project names too common to name a project on their own. */
@@ -96,6 +98,10 @@ export function fits(card, q, last = null) {
   if (q.named.length) return q.named.length === 1 && plain(card.where?.project) === plain(q.named[0].name);
   if (q.followUp && last?.source === card.source) return true;
   if (NEEDS[card.source] && !NEEDS[card.source].test(q.text)) return false;
+  // Words that pick some projects, but by something a projects card can't filter on.
+  const unheld = card.source === 'projects' && UNHELD.test(q.text);
+  const colour = card.source === 'projects' && card.group !== 'status' && Object.entries(COLOURS).some(([word, value]) => hasWord(q.text, word) && ![card.where?.status].flat().includes(value));
+  if (unheld || colour) return false;
   const narrowed = Object.keys(card.where || {}).some((k) => k !== 'whose') || Boolean(card.within?.days);
   // Everything there is answers only a question about everything.
   // Where things are doesn't narrow what was asked about them.
@@ -145,7 +151,7 @@ const partsOf = (p, resources) => (resources?.[p.id]?.configs || []).flatMap((c)
 
 function servicesAnswer(q, projects, resources) {
   const known = projects.filter((p) => partsOf(p, resources).length);
-  const term = q.odd.find((w) => w.length > 2) || q.text.match(/\b(?:databases?|clusters?|buckets?)\b/)?.[0];
+  const term = q.odd.find((w) => w.length > 2 && !/^(?:runs?|built|use[sd]?|using)$/.test(w)) || q.text.match(/\b(?:databases?|clusters?|buckets?)\b/)?.[0];
   const where = 'The full list is in [Resource list](https://cloud.ibm.com/resources).';
   if (term) {
     const word = term.replace(/s$/, '');

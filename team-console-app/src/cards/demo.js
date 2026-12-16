@@ -57,7 +57,7 @@ function planned(prompt, last, follows = false) {
     return { title: kind ? `Changes to ${kind}` : 'Recent changes', ...shaped(type, 'activity', ['change', 'who', 'at'], p, { sort: { by: 'at', direction: 'desc' } }), where: kind ? { kind } : {}, days: span, phrase: kind ? words(`recent change to ${kind}`, `recent changes to ${kind}`, `No recent changes to ${kind}`) : words('recent change', 'recent changes', 'No recent changes') };
   }
   const asksIfFine = /\b(?:is|are) (?:everything|all|we|our|the|things)\b.*\b(?:healthy|ok|okay|fine|good|well)\b/.test(p);
-  const trouble = asksIfFine ? ['failed', 'attention'] : /\bfail\w*|\bbroken?\b/.test(p) ? ['failed'] : /\battention\b|\bproblems?\b|\bissues?\b|\btrouble\b|\bwrong\b|\bunhealthy\b/.test(p) ? ['failed', 'attention'] : /\bdrift\w*/.test(p) ? ['attention'] : /\bhealthy\b/.test(p) ? ['healthy'] : null;
+  const trouble = asksIfFine ? ['failed', 'attention'] : /\bfail\w*|\bbroken?\b|\bred\b/.test(p) ? ['failed'] : /\battention\b|\bproblems?\b|\bissues?\b|\btrouble\b|\bwrong\b|\bunhealthy\b/.test(p) ? ['failed', 'attention'] : /\bdrift\w*|\byellow\b/.test(p) ? ['attention'] : /\bhealthy\b|\bgreen\b/.test(p) ? ['healthy'] : null;
   if (/\bdeploys\b|\bdeployments\b|\bbeing deployed\b|\bdeploying\b/.test(p)) {
     const stage = /\bdeploying\b|\bbeing deployed\b|\brunning\b|\bin progress\b/.test(p) ? ['validating', 'approving', 'deploying'] : null;
     // What failed is about projects: Workplane only dates the deploys it started itself.
