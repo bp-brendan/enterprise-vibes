@@ -2,7 +2,9 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.5.2
+
+Released 2026-12-16.
 
 - **Undeploying through IBM Cloud Projects works.** It failed on the watsonx.ai project ("Cannot delete the project due to failure retrieving active jobs and runtimes"): watsonx refused a check it makes before deleting, for a reason we don't know. The studio now looks after its AI project itself, and neither an update nor an undeploy depends on it.
 - **Your AI project stays when you undeploy, unless you delete it first.** It costs nothing by itself. Open **⋯ → Security Posture → AI project → Delete AI project** before you undeploy. watsonx may refuse, as it did for the undeploy; then the studio says so and who can delete it, and you can undeploy all the same. [What stays behind](docs/undeploy.md#what-stays-behind).
