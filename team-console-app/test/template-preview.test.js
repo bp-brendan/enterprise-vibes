@@ -308,3 +308,15 @@ test('an updated template is asked for again: the answer is kept per version and
   assert.equal(asked.length, 3, 'so does a new copy of the same version');
   assert.equal(new Set([previewKey(twoVariations, { flavor: 'a' }), previewKey(twoVariations, { flavor: 'b' }), previewKey(twoVariations, { flavor: 'a', fromPublic: true })]).size, 3);
 });
+
+test('nothing typed on a covered or open start form is dropped without asking (the browser smoke drives both)', async () => {
+  const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const open = app.slice(app.indexOf('\nfunction openDrawer('), app.indexOf('\n/** A value as compared with its default'));
+  // Asked before the covered panel is let go.
+  assert.ok(open.indexOf('keptPanel?.dirty.section') > 0 && open.indexOf('ui.unsavedPrompt(') < open.indexOf('keptPanel = null'));
+  // Lists that finish loading, and a template's update, leave an open form in place.
+  assert.match(app, /const redrawList = \(\) => \{ if \(!\(selectedOffering && showTemplateUpdate\)\) renderTab\(\); \};/);
+  const follow = app.slice(app.indexOf('function followTemplate()'), app.indexOf('const importKey = ()'));
+  assert.match(follow, /previewKey\(fresh\) === previewKey\(selectedOffering\)/);
+  assert.doesNotMatch(follow, /renderTab\(/);
+});

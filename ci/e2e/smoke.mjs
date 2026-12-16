@@ -546,7 +546,8 @@ async function templatePreviews(page, { app, vp, theme, errors, close }) {
 /**
  * The start form with a template that holds several variations, its team catalog and create request stood in for here:
  * the preview is of the variation the form submits; an updated template shows its new version in an open panel; and a
- * project created while the viewer covers the panel comes back as created, never as a form to submit again.
+ * project created while the viewer covers the panel comes back as created, never as a form to submit again. A form left
+ * open follows its template's update, and what's typed in it is never dropped without asking.
  */
 async function templateStartForm(browser, srv) {
   const label = 'workplane 1440 start-form';
@@ -619,7 +620,27 @@ async function templateStartForm(browser, srv) {
       await page.locator('#tc-drawer-close').click();
       await root.locator('.tc-arch-canvas').waitFor({ state: 'hidden', timeout: 5000 });
     };
-    await form.locator('input[type="text"]').first().fill('smoke-project');
+    const nameField = form.locator('input[type="text"]').first();
+    await nameField.fill('smoke-project');
+    // The template finishes updating while the form is open.
+    version = '3.0.0';
+    await says(form, 'now version 3.0.0', 'the form does not say its template was updated');
+    await says(form, 'For Quickstart · version 3.0.0', 'the form still shows the old version’s preview after an update');
+    if ((await nameField.inputValue()) !== 'smoke-project') fail(`${label}: an update cleared what was typed`);
+    // Something else opens while the viewer covers the form (Open project in a toast, a link in the header): it asks.
+    const openElsewhere = () => page.evaluate(() => document.querySelector('#tc-btn-activity').click());
+    const prompt = page.locator('.tc-unsaved-prompt');
+    const coverForm = async () => {
+      await form.locator('.tc-arch-preview-btn').first().click();
+      await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 5000 });
+    };
+    await coverForm();
+    await openElsewhere();
+    if (await says(prompt, 'unsaved changes in the template inputs', 'opening another panel from the viewer drops the form without asking')) {
+      await prompt.locator('button:has-text("Keep editing")').click();
+      await nameField.waitFor({ state: 'visible', timeout: 5000 });
+      if ((await nameField.inputValue()) !== 'smoke-project') fail(`${label}: Keep editing lost what was typed`);
+    }
     await view(async () => {
       if (!(await warns())) fail(`${label}: leaving the page with the viewer open loses typed values without a warning`);
       await page.emulateMedia({ colorScheme: 'dark' });
@@ -639,6 +660,17 @@ async function templateStartForm(browser, srv) {
     if (await form.count()) fail(`${label}: the submitted form is still there`);
     if (creates !== 1) fail(`${label}: ${creates} create requests for one project`);
     if (await warns()) fail(`${label}: a submitted form still warns about unsaved edits`);
+    // Discard goes ahead, once.
+    await page.locator('#tc-drawer-close').click();
+    await page.locator('#tc-btn-new-project').first().click();
+    await card.locator('button:text-is("Configure & launch")').click();
+    await nameField.fill('dropped');
+    await form.locator('button:has-text("Diagram and cost")').first().click();
+    await coverForm();
+    await openElsewhere();
+    await prompt.locator('button:has-text("Discard")').click();
+    await page.locator('#tc-drawer-title:has-text("Activity")').waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail(`${label}: Discard did not open the other panel`));
+    if ((await prompt.count()) || (await warns())) fail(`${label}: it still asks after Discard`);
   } catch (err) {
     fail(`${label}: ${String(err.message).split('\n')[0]}`);
   }

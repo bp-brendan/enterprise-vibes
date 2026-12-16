@@ -5,7 +5,7 @@ import { createIconPicker } from './iconPicker.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
-import { previewTarget, templatePreview } from './templatePreview.js';
+import { previewKey, previewTarget, templatePreview } from './templatePreview.js';
 import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
 import * as ui from './components.js';
 import { band as uiBand } from './components.js';
@@ -4233,6 +4233,20 @@ function openDrawer(key, title, subtitle, widthPx, renderFn, { returnTo = null }
     guardUnsaved(() => openDrawer(key, title, subtitle, widthPx, renderFn, { returnTo }));
     return;
   }
+  // The same for edits in the panel under a viewer: opening something else drops that panel too.
+  if (!returnTo && keptPanel?.dirty.section) {
+    const kept = keptPanel;
+    ui.unsavedPrompt({
+      section: kept.dirty.section,
+      onDiscard: () => {
+        kept.dirty = { section: '', root: null };
+        openDrawer(key, title, subtitle, widthPx, renderFn);
+      },
+      // Back to what was typed, not to the viewer over it.
+      onKeep: () => { if (keptPanel === kept) closeOverlays(); }
+    });
+    return;
+  }
   if (returnTo) {
     if (!drawerReturn) history.pushState({ ...(history.state || {}), tcStacked: true }, '');
     drawerReturn = returnTo;
@@ -5410,7 +5424,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         if (seq === commSeq) {
           loadingCommunity = false;
           updateTabCounts();
-          renderTab();
+          redrawList();
         }
       }
     }
@@ -5439,7 +5453,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         if (seq === searchSeq) {
           loadingPublic = false;
           updateTabCounts();
-          renderTab();
+          redrawList();
         }
       }
     }
@@ -5462,6 +5476,21 @@ function openNewProjectDrawer(initialTab = 'team') {
           if (d.importState === 'failed') importWarn = true;
         }
       }
+    }
+
+    // The open start form's own way to show a newer version of its template, or null when no form is open.
+    let showTemplateUpdate = null;
+    /** Draw the lists again after they load. An open start form is left alone, with what's typed in it. */
+    const redrawList = () => { if (!(selectedOffering && showTemplateUpdate)) renderTab(); };
+    /** A start form left open while its template was updated: show the version that would deploy now, and say so. */
+    function followTemplate() {
+      const fresh = selectedOffering && (cat.privateOfferings || []).find((d) => d.id === selectedOffering.id);
+      if (!fresh || previewKey(fresh) === previewKey(selectedOffering)) return;
+      const inputs = (d) => JSON.stringify((d.variables || []).map((v) => [v.key, Boolean(v.required), v.default ?? null]).sort());
+      const inputsChanged = inputs(fresh) !== inputs(selectedOffering);
+      // The same object, so a create already running still knows its form.
+      Object.assign(selectedOffering, { version: fresh.version, privateVersions: fresh.privateVersions, deployFacts: fresh.deployFacts });
+      showTemplateUpdate?.({ inputsChanged });
     }
 
     /** Poll the team catalog every few seconds while something is importing; tiles update in place, forms are left alone. */
@@ -5487,6 +5516,7 @@ function openNewProjectDrawer(initialTab = 'team') {
           updateTabCounts();
           setWorkStale(false);
           renderPulseWork();
+          followTemplate();
           if (!selectedOffering && !settingsOffering && !reviewOffering && !importOpen && (activeTab === 'team' || changed)) renderTab();
           else scheduleImportPoll();
         } catch {
@@ -5504,7 +5534,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       cat.teamCatalogUrl = nextCat.teamCatalogUrl || cat.teamCatalogUrl;
       cat.selfDestruct = nextCat.selfDestruct || null;
       updateTabCounts();
-      renderTab();
+      followTemplate();
+      redrawList();
       if (isAdmin()) await loadPublic();
       if (isAdmin() && commTotal !== null) await loadCommunity();
     }
@@ -5544,9 +5575,11 @@ function openNewProjectDrawer(initialTab = 'team') {
     }
 
     /** The same preview on the start form, loaded when it's opened. */
-    function templatePreviewSection(item) {
+    function templatePreviewSection(item, { open = false, onToggle = () => {} } = {}) {
       const holder = el('div');
-      return ui.collapsibleSection({ title: 'Diagram and cost', subtitle: 'What this template sets up, before you start', children: [holder], onToggle: (open) => { if (open && !holder.childElementCount) holder.appendChild(previewBox(item, { form: true })); } });
+      const fill = () => { if (!holder.childElementCount) holder.appendChild(previewBox(item, { form: true })); };
+      if (open) fill();
+      return ui.collapsibleSection({ title: 'Diagram and cost', subtitle: 'What this template sets up, before you start', open, children: [holder], onToggle: (on) => { if (on) fill(); onToggle(on); } });
     }
 
     /** A template's preview: the publisher's diagram and what it costs, for one variation (templatePreview.js). */
@@ -5745,6 +5778,7 @@ function openNewProjectDrawer(initialTab = 'team') {
     refreshCatalogData().catch(() => {});
 
     function renderTab() {
+      showTemplateUpdate = null;
       tabs.select(activeTab, { silent: true });
       updateTabMark();
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
@@ -5779,16 +5813,33 @@ function openNewProjectDrawer(initialTab = 'team') {
         const form = el('form', { style: 'display:flex;flex-direction:column;gap:0.75rem;', 'data-dirty-section': 'the template inputs' });
         const nameIn = el('input', { type: 'text', class: 'tc-input', required: true, value: `${selectedOffering.name}-dev` });
         const regIn = el('input', { type: 'text', class: 'tc-input', value: selectedOffering.region || state.me?.region || 'us-south' });
+        // What depends on the template's version: drawn again if it's updated while this form is open. The rest stays,
+        // with what's typed in it.
+        const offeringShown = selectedOffering;
+        const facts = el('div', { class: 'tc-cat-facts' });
+        const about = el('div', { class: 'tc-cat-about' });
+        let previewShown = false;
+        const drawAbout = (note = null) => {
+          facts.replaceChildren(...[factsLine(offeringShown)].filter(Boolean));
+          about.replaceChildren(...[note, variationLine(offeringShown), templatePreviewSection(offeringShown, { open: previewShown, onToggle: (open) => { previewShown = open; } })].filter(Boolean));
+        };
+        drawAbout();
+        showTemplateUpdate = ({ inputsChanged }) => {
+          const text = `It’s now version ${offeringShown.version || 'unknown'}, and Start project uses that version. What you typed is kept.${inputsChanged ? ' Its settings changed too: go back and open it again to see them.' : ''}`;
+          const hadFocus = about.contains(document.activeElement);
+          drawAbout(ui.notice({ title: 'This template was updated while you were here', text }));
+          if (hadFocus) about.querySelector('button')?.focus({ preventScroll: true });
+          ui.announce(`${offeringShown.label} was updated. ${text}`);
+        };
         form.append(
           el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back', onClick: () => { selectedOffering = null; renderTab(); } }),
           el('div', { class: 'tc-list-box' }, [
             el('strong', { text: selectedOffering.label }),
             el('span', { class: 'tc-muted-sm', text: selectedOffering.description }),
-            factsLine(selectedOffering)
+            facts
           ]),
           selectedOffering.teamNote ? ui.notice({ title: 'Team note', text: selectedOffering.teamNote }) : '',
-          variationLine(selectedOffering),
-          templatePreviewSection(selectedOffering),
+          about,
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );

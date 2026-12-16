@@ -4659,6 +4659,8 @@ html { scroll-padding-bottom: 4.5rem; }
    published cost estimate in our style. */
 .tc-da-preview > * { flex: none; min-width: 0; }
 .tc-da-preview > p, .tc-est-summary p, .tc-pub-failed p, .tc-pub-status p { margin: 0; }
+.tc-cat-about { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.tc-cat-facts:empty { display: none; }
 .tc-cat-variation { margin: 0; font-size: 0.86rem; }
 .tc-pub-img { display: block; max-width: none; background: #ffffff; color-scheme: light; user-select: none; -webkit-user-drag: none; }
 .tc-pub-thumb { background: #ffffff; }
