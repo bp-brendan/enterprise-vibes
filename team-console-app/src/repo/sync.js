@@ -55,6 +55,9 @@ export function displayName(actor) {
   return clean.replace(/[\r\n<>]/g, ' ').slice(0, 60) || 'Someone';
 }
 
+/** The signed-in person's email for an Activity entry, so people find their own actions (never in commits). */
+const emailOf = (actor) => String(actor?.email || '');
+
 function slugify(text) {
   return String(text || 'change')
     .toLowerCase()
@@ -510,7 +513,7 @@ export function createRepoSync({
         return out;
       });
       if (categories.length) await markSynced(categories);
-      await store.appendAudit({ action: 'export', actor: who, commitSha: sha, detail: `direct commit: ${what}` });
+      await store.appendAudit({ action: 'export', actor: who, actorEmail: emailOf(actor), commitSha: sha, detail: `direct commit: ${what}` });
       return { mode: 'direct', commitSha: sha, result };
     }
     const { record, sha } = await openPullRequest({
@@ -524,7 +527,7 @@ export function createRepoSync({
       sections,
       who
     });
-    await store.appendAudit({ action: 'export-pr', actor: who, commitSha: sha, pr: record.number, detail: what });
+    await store.appendAudit({ action: 'export-pr', actor: who, actorEmail: emailOf(actor), commitSha: sha, pr: record.number, detail: what });
     return { mode: 'pull-request', pendingReview: { number: record.number, url: record.url, title: record.title, sections } };
   }
 
@@ -688,7 +691,7 @@ export function createRepoSync({
           return out;
         });
         await markSynced([...touched], model);
-        await store.appendAudit({ action: 'background-sync', actor: who, commitSha: sha, detail: `synced ${changes.map((c) => c.path.slice(conn.path.length + 1)).join(' and ')}` });
+        await store.appendAudit({ action: 'background-sync', actor: who, actorEmail: emailOf(actor), commitSha: sha, detail: `synced ${changes.map((c) => c.path.slice(conn.path.length + 1)).join(' and ')}` });
         return record({ ok: true, commitSha: sha });
       } catch (err) {
         lastErr = err; // Most likely the branch moved under us: read it again once.
@@ -756,7 +759,7 @@ export function createRepoSync({
         sections: sectionsForChanges(rel),
         who
       });
-      await store.appendAudit({ action: 'export-pr', actor: who, commitSha: sha, pr: record.number, detail: 'export the current console' });
+      await store.appendAudit({ action: 'export-pr', actor: who, actorEmail: emailOf(actor), commitSha: sha, pr: record.number, detail: 'export the current console' });
       return { mode: 'pull-request', pendingReview: { number: record.number, url: record.url, title: record.title, sections: record.sections } };
     });
   }
@@ -792,7 +795,7 @@ export function createRepoSync({
       if (!governedList(conn, await store.getRepoState()).includes('rollback')) {
         const newSha = await gh.createCommit({ parent: current.commit, changes, message });
         await gh.updateBranch(conn.branch, newSha);
-        await store.appendAudit({ action: 'rollback', actor: who, commitSha: newSha, detail: `restored ${conn.path}/ to ${short}` });
+        await store.appendAudit({ action: 'rollback', actor: who, actorEmail: emailOf(actor), commitSha: newSha, detail: `restored ${conn.path}/ to ${short}` });
         return { mode: 'direct', commitSha: newSha, restoredFrom: old.commit.sha };
       }
       const { record, sha: prSha } = await openPullRequest({
@@ -812,7 +815,7 @@ export function createRepoSync({
         sections: sectionsForChanges(rel),
         who
       });
-      await store.appendAudit({ action: 'rollback-pr', actor: who, commitSha: prSha, pr: record.number, detail: `restore ${conn.path}/ to ${short}` });
+      await store.appendAudit({ action: 'rollback-pr', actor: who, actorEmail: emailOf(actor), commitSha: prSha, pr: record.number, detail: `restore ${conn.path}/ to ${short}` });
       return { mode: 'pull-request', pendingReview: { number: record.number, url: record.url, title: record.title, sections: record.sections } };
     });
     if (outcome.mode === 'direct') {
@@ -825,7 +828,7 @@ export function createRepoSync({
     const who = displayName(actor);
     if (input?.disconnect === true) {
       await store.updateRepoState((s) => ({ ...s, connection: { disconnected: true }, pendingPrs: [], lastError: null, lastApplied: null, emptyFolder: false, synced: null, governance: null }));
-      await store.appendAudit({ action: 'disconnect', actor: who, detail: 'unlinked the repo' });
+      await store.appendAudit({ action: 'disconnect', actor: who, actorEmail: emailOf(actor), detail: 'unlinked the repo' });
       return { connected: false };
     }
     const repo = String(input?.repo || '').trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
@@ -844,7 +847,7 @@ export function createRepoSync({
       ...(sameRepo ? {} : { pendingPrs: [], lastApplied: null, lastError: null, emptyFolder: false, synced: null, governance: null })
     }));
     capabilityCache = null;
-    await store.appendAudit({ action: 'connect', actor: who, detail: `${repo}@${branch}:${path} (${mode})` });
+    await store.appendAudit({ action: 'connect', actor: who, actorEmail: emailOf(actor), detail: `${repo}@${branch}:${path} (${mode})` });
     return importNow({ actor: who, reason: 'connect', force: true });
   }
 

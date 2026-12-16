@@ -146,6 +146,9 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     aiAllowanceRequests: true,
     aiAttachments: true,
     notesMode: 'everyone',
+    // Who sees Activity (everyone) and which types members don't see (none).
+    activityAdminsOnly: false,
+    activityHiddenTypes: [],
     // Governed agent writes (Customize → AI → Agent actions): off until an Admin turns them on.
     agents: { writeEnabled: false, readOnly: false, actions: { ...DEFAULT_AGENTS_POLICY.actions } },
     notifications: { enabled: true, routes: defaultRoutes() },

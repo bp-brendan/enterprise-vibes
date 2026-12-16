@@ -26,6 +26,7 @@ import { cleanGroupList } from '../resourceGroups.js';
 import { agentsJsonFromConfig, sanitizeAgentsPolicy } from '../agentActions.js';
 import { sanitizeNotifications } from '../../public/notificationEvents.js';
 import { isFoundByName } from '../services/ibmCatalog.js';
+import { cleanActivityTypes } from '../../public/activityTypes.js';
 
 export const REPO_FILES = ['console.json', 'notes.md', 'catalog.json', 'README.md'];
 
@@ -135,8 +136,11 @@ export function consoleJsonFromConfig(cfg) {
   };
   // Written only when off, so repos that never mention broadcasts don't change.
   if (cfg.broadcastsEnabled === false) out.broadcasts = { enabled: false };
-  // Activity is for everyone unless restricted: written only when Admins-only.
-  if (cfg.activityAdminsOnly === true) out.activity = { adminsOnly: true };
+  // Activity is for everyone, with every type, unless an Admin narrowed it: written only then.
+  const hiddenTypes = cleanActivityTypes(cfg.activityHiddenTypes);
+  if (cfg.activityAdminsOnly === true || hiddenTypes.length) {
+    out.activity = { ...(cfg.activityAdminsOnly === true ? { adminsOnly: true } : {}), ...(hiddenTypes.length ? { hiddenTypes } : {}) };
+  }
   // Live architecture links in IBM Cloud project descriptions: written only when an Admin turned them on.
   // The self-destruct timer policy: written only when it differs from the defaults.
   const eph = ephemeralPolicy(cfg);
@@ -197,6 +201,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   patch.notesMode = json.notesMode === 'admins' ? 'admins' : 'everyone';
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
   patch.activityAdminsOnly = json.activity?.adminsOnly === true;
+  patch.activityHiddenTypes = cleanActivityTypes(json.activity?.hiddenTypes);
   patch.agents = sanitizeAgentsPolicy(json.agents || {}, {});
   patch.notifications = sanitizeNotifications(json.notifications || {});
   patch.mcpEnabled = json.mcp?.enabled !== false;

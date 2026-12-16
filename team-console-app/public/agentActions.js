@@ -11,6 +11,12 @@ export const AGENT_ACTION_LABELS = {
   post_broadcast: 'Post a broadcast banner (Admin-owned keys only)',
   clear_broadcast: 'Clear the broadcast banner (Admin-owned keys only)'
 };
+// How the settings list them: short groups, in the order people meet them.
+export const AGENT_ACTION_GROUPS = [
+  ['Projects', ['start_project_from_team_catalog', 'extend_self_destruct', 'pin_project_output']],
+  ['Notes and skills', ['add_team_note', 'propose_skill']],
+  ['Apps and broadcasts', ['reorder_apps', 'post_broadcast', 'clear_broadcast']]
+];
 const MODES = [
   ['allowed', 'Allowed'],
   ['approval', 'Needs approval'],
@@ -68,14 +74,25 @@ export function agentActionsSettings(cfg, { settingsAccordion }) {
       )
     ])
   );
-  const rows = el('div', { style: 'display:flex;flex-direction:column;gap:0.4rem;', hidden: !enabledChk.checked }, [
-    ...Object.entries(AGENT_ACTION_LABELS).map(([k, label]) =>
-      el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;' }, [
-        el('span', { style: 'font-size:0.84rem;', text: label }),
-        el('span', { style: 'display:flex;align-items:center;gap:0.35rem;' }, [selects[k], policyLockBadge(`agents.actions.${k}`)])
-      ])
-    )
-  ]);
+  // One grid for every group: text left, equal selects in one column on the right. What a label adds in brackets, and the
+  // lock, sit under the text, so nothing ever moves a select.
+  const rows = el('div', { class: 'tc-agent-modes', hidden: !enabledChk.checked }, AGENT_ACTION_GROUPS.map(([title, keys]) =>
+    el('div', { class: 'tc-agent-mode-group', role: 'group', 'aria-label': title }, [
+      el('div', { class: 'tc-agent-mode-title', text: title }),
+      ...keys.map((k) => {
+        const [, name, note] = AGENT_ACTION_LABELS[k].match(/^(.*?)(?: \((.+)\))?$/);
+        const lock = policyLockBadge(`agents.actions.${k}`);
+        return el('div', { class: 'tc-agent-mode' }, [
+          el('div', { class: 'tc-agent-mode-text' }, [
+            el('span', { text: name }),
+            note ? el('span', { class: 'tc-muted-sm', text: note.charAt(0).toUpperCase() + note.slice(1) }) : null,
+            lock ? el('span', { class: 'tc-agent-mode-lock' }, [lock]) : null
+          ]),
+          selects[k]
+        ]);
+      })
+    ])
+  ));
   enabledChk.addEventListener('change', () => { rows.hidden = !enabledChk.checked; });
 
   // Next steps: shown when an Admin turns writes on or changes a mode; dismissible, back on the next change.
