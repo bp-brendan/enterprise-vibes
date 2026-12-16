@@ -5,10 +5,10 @@
 # undeploy has failed on it ("Cannot delete the project due to failure retrieving active jobs and runtimes", with a 403
 # inside) although the identity was the one that made it. The cause of that 403 isn't known. So a script makes the project
 # when there is none yet, with the app's trusted profile as its Admin (on an older project too, when the deploying identity
-# may), and from then on the app looks after it (finds it among its own projects, adds the owner, deletes it when asked). Terraform never reads, changes or deletes it,
-# and an undeploy leaves it unless it was deleted in the app first.
+# may), and from then on the app looks after it (finds it among its own projects, adds the owner, deletes it when asked).
+# Terraform never reads, changes or deletes it, and an undeploy leaves it unless it was deleted in the app first.
 resource "terraform_data" "this" {
-  # On a first deploy, or when one of these changes. Not on an app update, which must leave the project alone: watsonx can
+  # On a first deploy, or when one of these changes. Not on an app update, which must leave the project alone: watsonx may
   # take a second project with the same name, and the app then can't tell which is its own. So neither the release nor the
   # script belongs here. A project someone deleted comes back with a new `renew` value.
   triggers_replace = {
