@@ -1794,6 +1794,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (pathname === AWAKE_PATH && method === 'POST') {
         if (!timingSafeEqualStr(String(req.headers[AWAKE_HEADER] || ''), stayAwake.proof)) return sendText(res, 404, 'Not found');
         await stayAwake.hold();
+        res.setHeader('Connection', 'close'); // else a closing app waits for this idle connection
         return sendText(res, 200, 'ok');
       }
       if (pathname === '/healthz' && method === 'GET') {
