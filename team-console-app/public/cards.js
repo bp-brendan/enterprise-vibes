@@ -57,7 +57,9 @@ export function microCard(result, { onSelect = () => openCard(result) } = {}) {
   const v = microView(result);
   const icon = el('span', { class: 'tc-micro-icon' });
   icon.innerHTML = STATE_ICONS[v.state]; // fixed drawings from this file, never card content
-  // Its own text is its accessible name, so what's heard always matches what's seen. Spaces keep the words apart.
+  // Its own text is its accessible name, so what's heard starts with what's seen. Spaces keep the words apart.
+  // Next to a value the icon's shape shows the state, and the word is only heard. It's seen when nothing else says it.
+  const quiet = Boolean(v.value) && v.state !== 'unknown';
   const hidden = (text) => el('span', { class: 'tc-sr-only', text });
   return el('button', { type: 'button', class: `tc-micro is-${v.state}`, title: v.label ? '' : result.title, onClick: onSelect }, [
     icon,
@@ -65,7 +67,7 @@ export function microCard(result, { onSelect = () => openCard(result) } = {}) {
     ' ',
     v.value ? el('strong', { class: 'tc-micro-value', text: v.value }) : null,
     ' ',
-    el('span', { class: 'tc-micro-word', text: v.word }),
+    quiet ? hidden(v.word) : el('span', { class: 'tc-micro-word', text: v.word }),
     v.asOf ? hidden(`, as of ${v.asOf}`) : null
   ]);
 }
@@ -242,7 +244,7 @@ export function openFullCard(result, filters = null) {
 /** The micro card at the top of its own full view: the same look, but not a button. */
 function microStatic(result) {
   const btn = microCard(result);
-  const span = h.el('span', { class: btn.className, role: 'img', 'aria-label': btn.getAttribute('aria-label') });
+  const span = h.el('span', { class: btn.className });
   span.append(...btn.childNodes);
   return span;
 }
@@ -277,21 +279,20 @@ export async function loadHomeCards() {
   renderHomeCards();
 }
 
-/** Home's cards: chips only, in one row that wraps. Selecting one opens the full card. */
+/** Home's cards: chips only, in one row that wraps. Selecting one opens the full card. With no chips there's no row and
+ * no heading: cards are still in Ask, and Choose cards is in its / menu. */
 export function renderHomeCards() {
   const host = document.getElementById('tc-cards');
   const section = host?.closest('[data-home-section]');
   if (!host) return;
   const { el, ui } = h;
   const home = cardState.home;
-  section.hidden = home?.enabled === false;
-  if (section.hidden) return;
+  const config = h.state.config || {};
+  const expected = config.cards?.enabled !== false && (config.cards?.teamPins?.length > 0 || config.userHasChips === true);
+  section.hidden = home ? !home.enabled || !home.cards.length : !expected;
+  if (section.hidden) return host.replaceChildren();
   if (!home) {
     host.replaceChildren(cardState.homeError ? ui.errorState({ compact: true, title: 'Couldn’t load your cards', text: 'The rest of Home is fine.', onRetry: loadHomeCards }) : ui.skeletonChips({ count: 3, height: 44 }));
-    return;
-  }
-  if (!home.cards.length) {
-    host.replaceChildren(h.emptyView('cards', {}, () => h.openCardsPanel()));
     return;
   }
   const focused = host.contains(document.activeElement) ? document.activeElement.getAttribute('data-card-focus') : null;
@@ -311,10 +312,15 @@ export function chatCards(results) {
   return el('div', { class: 'tc-chat-cards' }, results.map((r) => cardView(r, { actions: [pinButton(r, r.asked)] })));
 }
 
-/** The / menu's cards for what's typed: cards this person can use. */
-export function cardMenuItems(query, onPick) {
+/**
+ * The / menu's cards for what's typed: cards this person can use, then Choose cards. Admins get that one with cards
+ * turned off too, as it's where they turn them back on.
+ */
+export function cardMenuItems(query, onPick, onChoose) {
   const list = cardState.list;
-  if (!list?.enabled) return [];
-  return list.cards.filter((c) => c.enabled && (c.name.includes(query) || c.card.title.toLowerCase().includes(query)))
+  const on = list?.enabled === true;
+  const items = (on ? list.cards : []).filter((c) => c.enabled && (c.name.includes(query) || c.card.title.toLowerCase().includes(query)))
     .map((c) => ({ text: c.card.title, tag: 'card', secondary: `${CARD_SOURCES[c.card.source].label}. No tokens used`, run: () => onPick(c.name) }));
+  if ((on || h.isAdmin()) && 'choose-cards'.includes(query)) items.push({ text: 'Choose cards', tag: '/choose-cards', secondary: 'Pin chips to Home, or add a card', run: onChoose });
+  return items;
 }

@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { installDom } from './dom-shim.js';
 
 const doc = installDom();
 const ui = await import('../public/components.js');
-const { cardState, cardView, chatCards, initCards, renderHomeCards } = await import('../public/cards.js');
+const { cardMenuItems, cardState, cardView, chatCards, initCards, microCard, renderHomeCards } = await import('../public/cards.js');
 const { fromCard, toCard } = await import('../public/cardsPanel.js');
 const { chipOf, isCardName, pinsWithoutChip } = await import('../public/cardTypes.js');
 const { runCard } = await import('../src/cards/run.js');
+const { buildDefaultConfig } = await import('../src/defaults.js');
 const { STARTER_CARDS } = await import('../src/cards/starters.js');
 const { cardErrors, cardFileText } = await import('../src/repo/schemas.js');
 const { modelFromFiles } = await import('../src/repo/export.js');
@@ -118,9 +120,12 @@ test('fleet policy: a pin without a chip is left off Home and named in Activity;
   }
 });
 
+/** A chip's text as people see it: without what's only there for screen readers. */
+const seen = (chip) => [...chip.childNodes].filter((n) => n.nodeType === 3 || !/tc-sr-only/.test(n.getAttribute?.('class') || '')).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim();
+
 test('on screen: Home is one row of chips that open the full card; Ask keeps every type and offers a pin only with a chip', () => {
   const opened = [];
-  initCards({ el: ui.el, ui, api: async () => ({}), state: {}, emptyView: () => ui.el('p'), openDrawer: (key, title) => opened.push([key, title]), openProject: () => true });
+  initCards({ el: ui.el, ui, api: async () => ({}), state: {}, openDrawer: (key, title) => opened.push([key, title]), openProject: () => true });
   const rows = [{ projectId: 'p1', project: 'web', status: 'attention', state: 'Drift', region: 'eu-de' }];
   const as = (name, card = STARTER_CARDS[name]) => ({ ...runCard(card, { rows }), name, pinnable: Boolean(chipOf(STARTER_CARDS[name])) });
   const section = ui.el('section', { 'data-home-section': 'cards' }, [ui.el('div', { id: 'tc-cards' })]);
@@ -129,7 +134,8 @@ test('on screen: Home is one row of chips that open the full card; Ask keeps eve
   renderHomeCards();
   const chips = section.querySelectorAll('button');
   assert.equal(chips.length, 1);
-  assert.match(chips[0].textContent, /Needs attention 1 Needs a look/, 'title, value and the state in words');
+  assert.deepEqual(seen(chips[0]), 'Needs attention 1', 'title and value, nothing said twice');
+  assert.match(chips[0].textContent, /^\s*Needs attention 1 Needs a look$/, 'heard: what’s seen, then the state in words');
   assert.equal(chips[0].getAttribute('aria-label'), null, 'the text itself is the accessible name');
   assert.ok(chips[0].querySelector('.tc-micro-icon'), 'and the state as a shape');
   chips[0].click();
@@ -140,6 +146,55 @@ test('on screen: Home is one row of chips that open the full card; Ask keeps eve
   assert.deepEqual([...ask.querySelectorAll('button')].map((b) => b.textContent).filter((t) => /Pin/.test(t)), ['Pin chip to Home']);
   const partial = cardView(runCard(STARTER_CARDS['needs-attention'], { rows: [], partial: true }));
   assert.match(partial.textContent, /Unknown: some of this couldn’t be read/);
+});
+
+test('a chip’s state word is seen only when nothing else says it, and always heard', () => {
+  initCards({ el: ui.el, ui, state: {} });
+  const chip = (over) => microCard({ title: 'Failed deploys', type: 'micro', value: 1, state: 'bad', word: 'Needs attention', showLabel: true, showValue: true, asOf: new Date().toISOString(), ...over });
+  const heard = (c) => c.textContent.replace(/\s+/g, ' ').trim();
+  for (const [over, see, hear] of [
+    [{}, 'Failed deploys 1', 'Failed deploys 1 Needs attention'],
+    [{ value: 0, state: 'good', word: 'None' }, 'Failed deploys 0', 'Failed deploys 0 None'],
+    [{ showValue: false }, 'Failed deploys Needs attention', 'Failed deploys Needs attention'],
+    [{ showLabel: false, showValue: false }, 'Needs attention', 'Failed deploys Needs attention'],
+    [{ value: null, state: 'unknown', word: 'Unknown' }, 'Failed deploys Unknown', 'Failed deploys Unknown']
+  ]) {
+    const c = chip(over);
+    assert.deepEqual([seen(c), heard(c), c.getAttribute('aria-label')], [see, hear, null]);
+  }
+  const old = chip({ asOf: '2026-12-01T00:00:00.000Z' });
+  assert.equal(seen(old), 'Failed deploys 1 Out of date');
+  assert.match(heard(old), /^Failed deploys 1 Out of date/);
+  const icons = ['good', 'warning', 'bad', 'neutral', 'unknown'].map((state) => chip({ state }).querySelector('.tc-micro-icon').innerHTML);
+  assert.equal(new Set(icons).size, 5, 'a shape of its own per state');
+});
+
+test('with no chips Home has no row and no heading; Choose cards is in the / menu', async () => {
+  // A new Workplane, the demo included, pins nothing for the team.
+  for (const demoMode of [true, false]) assert.deepEqual(buildDefaultConfig({ demoMode }).cards, { enabled: true, teamPins: [] });
+  const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /data-home-section="cards" aria-label="Cards" hidden>/, 'hidden until there is something to show');
+  assert.deepEqual([...html.matchAll(/data-home-section="(\w+)"/g)].map((m) => m[1]), ['ask', 'cards', 'glance', 'apps', 'projects', 'shortcuts']);
+
+  const h = { el: ui.el, ui, state: { config: { cards: { enabled: true, teamPins: [] } } }, admin: true, isAdmin: () => h.admin };
+  initCards(h);
+  const section = doc.getElementById('tc-cards').parentNode;
+  const shown = (home) => { cardState.home = home; renderHomeCards(); return !section.hidden; };
+  for (h.admin of [true, false]) assert.equal(shown({ enabled: true, cards: [] }), false);
+  assert.equal(shown(null), false, 'no placeholder while loading when nothing is pinned');
+  h.state.config.userHasChips = true;
+  assert.equal(shown(null), true, 'a place for the chips on their way');
+  assert.equal(shown({ enabled: false, cards: [] }), false);
+
+  const cards = [{ name: 'failed-deploys', enabled: true, card: STARTER_CARDS['failed-deploys'] }];
+  const menu = (query) => cardMenuItems(query, () => {}, () => {}).map((i) => i.text);
+  cardState.list = { enabled: true, cards };
+  for (h.admin of [true, false]) assert.deepEqual(menu(''), ['Failed deploys', 'Choose cards']);
+  assert.deepEqual([menu('failed'), menu('choose'), menu('cards')], [['Failed deploys'], ['Choose cards'], ['Choose cards']]);
+  // Cards turned off: only an Admin can do anything about it.
+  cardState.list = { enabled: false, cards };
+  assert.deepEqual((h.admin = true, menu('')), ['Choose cards']);
+  assert.deepEqual((h.admin = false, menu('')), []);
 });
 
 test('the form: every starter survives it, chip included', () => {

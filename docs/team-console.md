@@ -886,7 +886,7 @@ A Platform Team running many Workplanes can set Admin settings for all of them w
 | `assistant.subtitle` | Ask subtitle | string | `"How can I help your team today?"` | yes |
 | `assistant.icon` | Assistant icon | `spark` / `bot` / `brain` / `orbit` / `compass` / `custom` | `"spark"` | yes |
 | `assistant.customIconUrl` | Custom assistant icon URL | https URL or empty | none | yes |
-| `homeLayout.order` | Home section order | array | `["ask","glance","cards","apps","projects","shortcuts"]` | yes |
+| `homeLayout.order` | Home section order | array | `["ask","cards","glance","apps","projects","shortcuts"]` | yes |
 | `homeLayout.hidden` | Hidden Home sections | array | none | yes |
 | `apps` | Apps | array | bundled set | yes |
 | `shortcuts` | Shortcuts | array | bundled set | yes |

@@ -147,8 +147,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     aiAllowanceRequests: true,
     aiAttachments: true,
     notesMode: 'everyone',
-    // Nothing is pinned until someone pins it; the local demo shows a few.
-    cards: { enabled: true, teamPins: config.demoMode ? ['failed-deploys', 'needs-attention', 'timers-ending-soon', 'ai-allowance-left'].map((card) => ({ card })) : [] },
+    // No chips on Home until someone pins one. The cards themselves are in Ask and in Choose cards.
+    cards: { enabled: true, teamPins: [] },
     // Who sees Activity (everyone) and which types members don't see (none).
     activityAdminsOnly: false,
     activityHiddenTypes: [],
@@ -175,7 +175,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     deploy: { allowedResourceGroups: [] },
     skillLabels: { ...DEFAULT_SKILL_LABELS },
     skillOrder: [],
-    homeLayout: { order: ['ask', 'glance', 'cards', 'apps', 'projects', 'shortcuts'], hidden: [] },
+    homeLayout: { order: ['ask', 'cards', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },
     projectRepos: {},
     theme: DEFAULT_THEME,
     iconPack: DEFAULT_ICON_PACK,

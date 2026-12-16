@@ -1,5 +1,5 @@
 // The Cards panel: pick cards for Home, and, for Admins, switch them on or off, add the team's own and see their JSON.
-// It opens from Home like Manage apps, so members can use it and it works with AI turned off.
+// It opens from the / menu in Ask, and from Home while there are chips. Members can use it, and it works with AI turned off.
 import { CARD_LIMITS, CARD_SOURCES, CARD_STATES, CARD_TYPES, chipOf, cardNameFrom, cardProblems, fieldsOf, RULE_OPS } from './cardTypes.js';
 import { cardState, cardView, isPinned, isTeamPinned, loadCardList, loadHomeCards, setPin, setTeamPin } from './cards.js';
 

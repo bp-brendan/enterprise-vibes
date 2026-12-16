@@ -84,6 +84,17 @@
       </div>
     </section>
 
+    <!-- Cards: chips someone pinned; hidden while there are none (cards.js) -->
+    <section class="tc-section" data-home-section="cards" aria-label="Cards" hidden>
+      <div class="tc-section-head">
+        <h2 class="tc-section-title">Cards</h2>
+        <div class="tc-head-actions">
+          <button type="button" class="tc-head-btn" id="tc-btn-cards">Choose cards</button>
+        </div>
+      </div>
+      <div id="tc-cards"></div>
+    </section>
+
     <!-- 2. At a Glance: team notes (58%) + status pulse (42%) -->
     <section class="tc-glance-grid" data-home-section="glance" aria-label="At a Glance">
       <article class="tc-card tc-notes-card">
@@ -133,17 +144,6 @@
         </div>
         <div class="tc-status-stack" id="tc-status-stack"><span class="tc-skel tc-skel-status" aria-hidden="true"></span><span class="tc-skel tc-skel-status" aria-hidden="true"></span><span class="tc-skel tc-skel-status" aria-hidden="true"></span><span class="tc-skel tc-skel-status" aria-hidden="true"></span></div>
       </article>
-    </section>
-
-    <!-- Cards: small views of the team's work (cards.js) -->
-    <section class="tc-section" data-home-section="cards" aria-label="Cards">
-      <div class="tc-section-head">
-        <h2 class="tc-section-title">Cards</h2>
-        <div class="tc-head-actions">
-          <button type="button" class="tc-head-btn" id="tc-btn-cards">Choose cards</button>
-        </div>
-      </div>
-      <div id="tc-cards"></div>
     </section>
 
     <!-- 3. Apps Grid -->

@@ -2572,7 +2572,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             shortcuts: filteredShortcuts,
             userOptionalApps: userPrefs.optionalAppIds,
             userAppOrder: userPrefs.appOrder,
-            userProjectOrder: userPrefs.projectOrder
+            userProjectOrder: userPrefs.projectOrder,
+            // Home holds a place for the chips while they load only when there are some.
+            userHasChips: userPrefs.cardPins.length + userPrefs.ownCards.length > 0
           });
         }
 

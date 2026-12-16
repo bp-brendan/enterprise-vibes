@@ -1277,7 +1277,11 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
   function close() {
     const wasOpen = Boolean(key);
     key = null;
-    if (wasOpen && opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    if (wasOpen && opener) {
+      opener.focus({ preventScroll: true });
+      // What opened the panel can be gone or hidden by now (a chip taken off Home): stay on the page, not before it.
+      if (document.activeElement !== opener) document.getElementById('top')?.focus({ preventScroll: true });
+    }
     opener = null;
     drawer.classList.remove('is-open');
     backdrop.classList.remove('is-open');

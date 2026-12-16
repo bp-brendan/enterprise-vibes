@@ -8,10 +8,14 @@ import { startServer } from './helpers.js';
 
 test('home layout keeps known sections only and fills in the rest in default order', () => {
   assert.deepEqual(sanitizeHomeLayout({ order: ['projects', 'bogus', 'ask', 'projects'], hidden: ['glance', 'nope'] }), {
-    order: ['projects', 'ask', 'glance', 'cards', 'apps', 'shortcuts'],
+    order: ['projects', 'ask', 'cards', 'glance', 'apps', 'shortcuts'],
     hidden: ['glance']
   });
-  assert.deepEqual(sanitizeHomeLayout({}), { order: ['ask', 'glance', 'cards', 'apps', 'projects', 'shortcuts'], hidden: [] });
+  assert.deepEqual(sanitizeHomeLayout({}), { order: ['ask', 'cards', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] });
+  // A team's own order stays: one saved before cards existed gets them under Ask, one that places them is left alone.
+  assert.deepEqual(sanitizeHomeLayout({ order: ['apps', 'glance', 'ask', 'projects', 'shortcuts'] }).order, ['apps', 'glance', 'ask', 'cards', 'projects', 'shortcuts']);
+  const own = ['ask', 'glance', 'apps', 'projects', 'cards', 'shortcuts'];
+  assert.deepEqual(sanitizeHomeLayout({ order: own }).order, own);
 });
 
 test('home layout round-trips through console.json and passes its schema', () => {
@@ -35,7 +39,7 @@ test('only admins change the home layout; everyone gets it back', async () => {
     assert.equal((await put('user')).status, 403);
     assert.equal((await put('admin')).status, 200);
     const cfg = await (await fetch(`${srv.baseUrl}/api/config`, { headers: { 'x-demo-role': 'user' } })).json();
-    assert.deepEqual(cfg.homeLayout, { order: ['projects', 'ask', 'glance', 'cards', 'apps', 'shortcuts'], hidden: ['ask'] });
+    assert.deepEqual(cfg.homeLayout, { order: ['projects', 'ask', 'cards', 'glance', 'apps', 'shortcuts'], hidden: ['ask'] });
   } finally {
     await srv.close();
   }

@@ -2396,7 +2396,7 @@ function attachSkillPicker(input, onRun, onCard = null) {
         return { text: label || `/${sk.name}`, tag: label ? `/${sk.name}` : '', secondary: sk.summary || '', run: () => { clearInput(); onRun(sk.name); } };
       });
     // Cards, from Workplane's own data: no tokens, so they work while AI answers are paused too.
-    const cardItems = cardMenuItems(q, (name) => { clearInput(); (onCard || ((n) => openChatDrawer('', { card: n })))(name); });
+    const cardItems = cardMenuItems(q, (name) => { clearInput(); (onCard || ((n) => openChatDrawer('', { card: n })))(name); }, () => { clearInput(); openCardsPanel(); });
     // Whoever can add team skills (Admins) gets "Add a team skill" (/add-skill) in the slash menu.
     if (isAdmin() && (items.length || !q || 'add-skill'.startsWith(q))) {
       const typedSlug = q && !'add-skill'.startsWith(q) ? q : '';
@@ -4005,7 +4005,7 @@ function renderShortcuts() {
 }
 
 const cardHelpers = {
-  el, ui, api, state, isAdmin, openDrawer, emptyView, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, repoReadOnlyNotice, afterRepoEdit, showToast, showError, openCardsPanel,
+  el, ui, api, state, isAdmin, openDrawer, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, repoReadOnlyNotice, afterRepoEdit, showToast, showError,
   openActivity: openActivityDrawer,
   canSeeActivity: () => isAdmin() || state.config?.activityAdminsOnly !== true,
   openProject: (id) => {
@@ -4019,8 +4019,8 @@ initCardsPanel(cardHelpers);
 
 const HOME_SECTIONS = [
   { id: 'ask', label: 'Ask Workplane' },
-  { id: 'glance', label: 'Team notes & status pulse' },
   { id: 'cards', label: 'Cards' },
+  { id: 'glance', label: 'Team notes & status pulse' },
   { id: 'apps', label: 'Apps' },
   { id: 'projects', label: 'Projects' },
   { id: 'shortcuts', label: 'Shortcuts' }
@@ -4031,7 +4031,7 @@ const HOME_SECTION_IDS = HOME_SECTIONS.map((s) => s.id);
 function homeLayout(cfg = state.config) {
   const raw = cfg?.homeLayout || {};
   const order = (Array.isArray(raw.order) ? raw.order : []).filter((id) => HOME_SECTION_IDS.includes(id));
-  if (order.includes('glance') && !order.includes('cards')) order.splice(order.indexOf('glance') + 1, 0, 'cards');
+  if (order.includes('ask') && !order.includes('cards')) order.splice(order.indexOf('ask') + 1, 0, 'cards');
   for (const id of HOME_SECTION_IDS) if (!order.includes(id)) order.push(id);
   const hidden = (Array.isArray(raw.hidden) ? raw.hidden : []).filter((id) => HOME_SECTION_IDS.includes(id));
   return { order: [...new Set(order)], hidden: [...new Set(hidden)] };

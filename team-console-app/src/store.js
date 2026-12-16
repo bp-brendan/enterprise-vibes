@@ -368,14 +368,14 @@ export function withThemeTokens(patch, current) {
 }
 
 /** Home page sections an admin can reorder or hide. */
-export const HOME_SECTIONS = ['ask', 'glance', 'cards', 'apps', 'projects', 'shortcuts'];
+export const HOME_SECTIONS = ['ask', 'cards', 'glance', 'apps', 'projects', 'shortcuts'];
 
 /** { order, hidden } with known section ids only; missing sections keep their default place at the end. */
 export function sanitizeHomeLayout(raw = {}) {
   const known = (list) => [...new Set((Array.isArray(list) ? list : []).map((s) => String(s || '').trim()))].filter((s) => HOME_SECTIONS.includes(s));
   const order = known(raw.order);
-  // A layout saved before cards existed gets them in their usual place, not at the bottom of the page.
-  if (order.includes('glance') && !order.includes('cards')) order.splice(order.indexOf('glance') + 1, 0, 'cards');
+  // A layout saved before cards existed keeps its order and gets them in their usual place, under Ask.
+  if (order.includes('ask') && !order.includes('cards')) order.splice(order.indexOf('ask') + 1, 0, 'cards');
   for (const id of HOME_SECTIONS) if (!order.includes(id)) order.push(id);
   return { order, hidden: known(raw.hidden) };
 }
