@@ -320,10 +320,11 @@
           </div>
         </div>
 
-        <div id="wxPendingBox" class="wx-pending hidden" role="region" aria-labelledby="wxPendingTitle">
+        <div id="wxPendingBox" class="wx-pending hidden" role="region" aria-labelledby="wxPendingTitle" tabindex="-1">
           <div id="wxPendingTitle" class="wx-pending-title">Proposed edit ready</div>
           <div id="wxPendingFile" class="wx-pending-file mono"></div>
           <div id="wxPendingSummary" class="wx-pending-summary"></div>
+          <p id="wxPendingNotice" class="wx-pending-notice hidden"></p>
           <div id="wxDesignReport" class="wx-design-report hidden" role="group" aria-label="Check results" tabindex="0"></div>
           <div id="wxDiffStats" class="wx-diff-stats"></div>
           <pre id="wxDiff" class="wx-diff mono" tabindex="0" aria-label="Line changes in the proposed edit"></pre>
@@ -331,6 +332,7 @@
             <button id="wxApplyBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Apply &amp; Deploy</button>
             <button id="wxRejectBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Reject</button>
           </div>
+          <div id="wxPendingMore" class="wx-pending-more hidden"></div>
         </div>
 
         <form id="wxForm" class="wx-form">
@@ -778,6 +780,7 @@
   <script src="/header-layout.js" defer></script>
   <script src="/agent-prompt.js" defer></script>
   <script src="/token-meter.js" defer></script>
+  <script src="/ai-edits.js" defer></script>
   <script src="/studio.js" defer></script>
 </body>
 </html>

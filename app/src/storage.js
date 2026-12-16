@@ -642,6 +642,8 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
 
     // Capture the manifest ETag up front so a concurrent writer on another instance is detected.
     const current = await readManifestOrThrow();
+    // A save that depends on what it read: another instance must not have saved in between.
+    if (meta.onlyAfter && current.value?.versionId !== meta.onlyAfter) throw conflictError();
 
     const versionId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}`;
     const fileMetaList = [];
@@ -754,7 +756,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return attachDesignReport(manifest, designReport);
   }
 
-  async function updateSingleFile(relPath, contentBuffer, summary, { actor } = {}) {
+  async function updateSingleFile(relPath, contentBuffer, summary, { actor, baseSha } = {}) {
     assertWritable();
     const safePath = sanitizeRelativePath(relPath);
     const buf = Buffer.isBuffer(contentBuffer) ? contentBuffer : Buffer.from(String(contentBuffer), 'utf8');
@@ -764,11 +766,18 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
       const files = await loadLiveUnlocked(current.value);
+      if (baseSha !== undefined) {
+        const live = files.get(safePath);
+        if ((live ? crypto.createHash('sha256').update(live).digest('hex') : null) !== baseSha) {
+          throw Object.assign(httpError(409, `${safePath} changed since you read it, so nothing was saved. Read it again first.`), { code: 'file_changed' });
+        }
+      }
       files.set(safePath, buf);
       return saveUnlocked(files, {
         source: 'editor',
         summary: summary || `Updated ${safePath}`,
-        actor
+        actor,
+        ...(baseSha !== undefined ? { onlyAfter: current.value.versionId } : {})
       });
     });
     return attachDesignReport(manifest, designReport);

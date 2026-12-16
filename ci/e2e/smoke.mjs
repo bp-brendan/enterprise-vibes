@@ -1161,6 +1161,7 @@ async function clubhouse(browser) {
       }
       await context.close();
     }
+    await clubhouseAiEdits(browser, srv);
     // The header plans its actions by measuring them on every resize, so narrow the window in steps through the widths
     // where labels turn into icons, with and without reduced motion (a non-zero reduced-motion transition once made it
     // measure the old sizes and overlap its buttons on every other resize).
@@ -1194,6 +1195,204 @@ async function clubhouse(browser) {
       await context.close();
     }
   } finally { srv.stop(); }
+}
+
+/**
+ * The studio's AI edits, with the AI's answers made up here: two tabs, files changed elsewhere, lost answers, a sign-in
+ * in between. Nothing may go to another file, replace newer work unasked, get lost, or be reported wrongly.
+ */
+async function clubhouseAiEdits(browser, srv) {
+  const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 }, srv.base, { colorScheme: 'dark' });
+  await context.addCookies(JSON.parse(await fs.readFile(path.join(os.tmpdir(), 'clubhouse-state.json'), 'utf8')).cookies);
+  const check = (name, ok, got = '') => { if (!ok) fail(`clubhouse AI edits: ${name} ${JSON.stringify(got)}`); summary.push(`clubhouse AI edits: ${name}`); };
+  const html = (t) => `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>T</title></head><body><h1>${t}</h1></body></html>`;
+  const file = `${srv.base}/api/site/file`;
+  const live = async (p) => { const r = await context.request.get(`${file}?path=${p}`); return r.ok() ? r.text() : null; };
+  const save = (p, content) => context.request.put(file, { data: { path: p, content } });
+  const reset = async () => { await save('index.html', html('Home')); await save('about.html', html('About')); await save('styles.css', 'h1{}'); };
+  const asked = []; // what each request sent
+  let answer = null; // what the AI answers
+  let gate = null; // holds the answer back
+  const aiRoute = async (r) => {
+    const body = r.request().postDataJSON();
+    asked.push(body);
+    const code = answer(body);
+    await gate;
+    await r.fulfill({ json: { code, summary: `Changed ${body.filePath}.`, modelId: 'ibm/granite-4-h-small', mocked: false } });
+  };
+  const openStudio = async (p) => {
+    await p.route('**/api/vibe', aiRoute);
+    await p.goto(`${srv.base}/studio`);
+    await p.waitForFunction(() => document.querySelectorAll('#wxFileSelect option').length >= 3);
+  };
+  const auto = (p, on) => p.locator('#wxAutoApply').setChecked(on, { force: true });
+  const choose = (p, f) => p.locator('#wxFileSelect').selectOption(f);
+  const send = async (p, text) => { await p.locator('#wxPrompt').fill(text); await p.locator('#wxPrompt').press('Enter'); };
+  const idle = (p) => p.waitForFunction(() => document.querySelector('#wxForm').getAttribute('aria-busy') !== 'true' && !document.querySelector('#wxApplyBtn').disabled, null, { timeout: 20000 });
+  const ask = async (p, text) => { const n = asked.length; await send(p, text); await p.waitForTimeout(150); await idle(p); return asked.length > n; };
+  const chosen = (p) => p.locator('#wxFileSelect').inputValue();
+  const last = (p) => p.locator('#wxMessages > :last-child').innerText();
+  const box = (p) => p.locator('#wxPendingBox');
+  const apply = async (p) => { await p.locator('#wxApplyBtn').click(); await p.waitForTimeout(150); await idle(p); };
+  const answering = async (p, accept, act) => {
+    let text = null;
+    const on = (d) => { text = d.message(); return accept ? d.accept() : d.dismiss(); };
+    p.once('dialog', on);
+    await act();
+    p.off('dialog', on);
+    return text;
+  };
+
+  await reset();
+  await openStudio(page);
+
+  // 1. Another file chosen and the next message typed while the AI works: both stay, and go where they say.
+  await auto(page, true);
+  await choose(page, 'about.html');
+  answer = (b) => `${b.fileContent}\n<!-- ${b.prompt} -->`;
+  let open;
+  gate = new Promise((r) => { open = r; });
+  await send(page, 'first');
+  await page.waitForTimeout(300);
+  await choose(page, 'styles.css');
+  await page.locator('#wxPrompt').fill('second');
+  open(); gate = null;
+  await idle(page);
+  check('the chosen file stays after an auto-apply', (await chosen(page)) === 'styles.css' && (await page.locator('#wxPrompt').inputValue()) === 'second', await chosen(page));
+  await ask(page, 'second');
+  check('the next request goes to the chosen file', asked.at(-1).filePath === 'styles.css', asked.at(-1));
+  check('each file got its own edit', (await live('about.html')).includes('first') && !(await live('about.html')).includes('second') && (await live('styles.css')).includes('second'));
+  await auto(page, false);
+  await choose(page, 'about.html');
+  await ask(page, 'third');
+  await choose(page, 'styles.css');
+  await apply(page);
+  check('the chosen file stays after Apply', (await chosen(page)) === 'styles.css' && (await live('about.html')).includes('third'));
+
+  // 2. Two tabs.
+  await reset();
+  const other = await context.newPage();
+  other.on('pageerror', (e) => errors.push(`second tab: ${e.message}`));
+  await page.reload();
+  await openStudio(page); await openStudio(other);
+  await auto(page, true); await auto(other, true);
+  await choose(page, 'about.html'); await choose(other, 'about.html');
+  await ask(other, 'from the other tab');
+  let sent;
+  let said = await answering(page, false, async () => { sent = await ask(page, 'mine'); });
+  check('stale copy: says what changed before asking; Cancel sends nothing and keeps the message',
+    /about\.html changed on your site: 1 line\(s\) added/.test(said || '') && !sent && (await page.locator('#wxPrompt').inputValue()) === 'mine', said);
+  await ask(page, 'mine');
+  check('the AI then gets the newest file', asked.at(-1).fileContent.includes('from the other tab') && (await live('about.html')).includes('mine'));
+  // The other tab (or an agent) saves while the AI works: shown, not replaced.
+  gate = new Promise((r) => { open = r; });
+  await send(page, 'slow');
+  await page.waitForTimeout(300);
+  await save('about.html', html('By an agent'));
+  open(); gate = null;
+  await idle(page);
+  check('a file changed while the AI worked is not replaced', (await live('about.html')).includes('By an agent'));
+  check('the review box says so', /changed on your site/.test(await page.locator('#wxPendingNotice').innerText()) && (await page.locator('#wxApplyBtn').innerText()) === 'Replace it anyway', await box(page).innerText());
+  await axe(page, 'clubhouse AI edits changed-file notice', '#aiFlyout', { name: 'dark' });
+  await shot(page, 'clubhouse', { name: '1440' }, 'ai-file-changed');
+  await apply(page);
+  check('Replace it anyway does', (await live('about.html')).includes('slow'));
+  // Undo in a stale tab.
+  await ask(page, 'undo me');
+  await save('about.html', html('Later work'));
+  const undo = () => page.locator('.wx-undo').last();
+  said = await answering(page, false, async () => { await undo().click(); await page.waitForTimeout(500); });
+  check('Undo asks before dropping later work; Cancel keeps it', /Undo anyway/.test(said || '') && (await live('about.html')).includes('Later work'), said);
+  await context.request.delete(`${file}?path=about.html`);
+  said = await answering(page, false, async () => { await undo().click(); await page.waitForTimeout(500); });
+  check('Undo for a deleted file: Cancel leaves a file chosen', /was deleted from your site/.test(said || '') && (await live('about.html')) === null && Boolean(await chosen(page)), [said, await chosen(page)]);
+  said = await answering(page, true, async () => { await undo().click(); await page.waitForTimeout(800); });
+  check('Undo puts a deleted file back when asked', (await live('about.html') || '').includes('slow'), await last(page));
+  await other.close();
+
+  // 3. Suggestions wait for their own file.
+  await reset();
+  await openStudio(page);
+  await auto(page, false);
+  await choose(page, 'about.html');
+  await ask(page, 'keep me');
+  answer = (b) => b.fileContent;
+  await ask(page, 'change nothing');
+  check('a "no change" answer keeps the suggestion', /No change to apply/.test(await last(page)) && (await box(page).isVisible()));
+  answer = (b) => `${b.fileContent}\n/* ${b.prompt} */`;
+  await auto(page, true);
+  await choose(page, 'styles.css');
+  await ask(page, 'css edit');
+  check('an edit to another file keeps it too', (await live('styles.css')).includes('css edit') && (await page.locator('#wxPendingFile').innerText()) === 'For about.html');
+  await auto(page, false);
+  await ask(page, 'second css');
+  check('others waiting are listed', /Also waiting:\s*about\.html/.test(await page.locator('#wxPendingMore').innerText()));
+  await page.locator('#wxPendingMore button').click();
+  check('and can be opened', (await page.locator('#wxPendingFile').innerText()) === 'For about.html');
+  // The session ends, the person signs in again in the same tab.
+  await page.route('**/api/site/file', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 401, json: { error: 'Sign in' } }) : r.fallback()));
+  const toSignIn = page.waitForRequest(/\/auth\/login/, { timeout: 5000 }).catch(() => fail('clubhouse AI edits: no redirect to the sign-in page'));
+  await page.locator('#wxApplyBtn').click();
+  await toSignIn;
+  await page.waitForLoadState('networkidle');
+  await page.unroute('**/api/site/file');
+  await openStudio(page);
+  check('suggestions are still there after a sign-in', (await box(page).isVisible()) && /about\.html/.test(await box(page).innerText()), await box(page).innerText());
+  if ((await page.locator('#wxPendingFile').innerText()) !== 'For about.html') await page.locator('#wxPendingMore button').click();
+  await apply(page);
+  check('and can be applied', (await live('about.html')).includes('keep me'), await last(page));
+  await page.locator('#wxRejectBtn').click();
+  check('Reject clears the last one', !(await box(page).isVisible()));
+
+  // 4. The Carbon check refuses: the next message takes the suggestion and its errors along.
+  const report = { ok: false, errors: 1, warnings: 0, violations: [{ severity: 'error', line: 1, rule: 'x', message: 'Unknown tag <cds-buton>', fix: 'Use cds-button' }] };
+  const refuse = (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 422, json: { error: 'Carbon', designReport: report } }) : r.fallback());
+  answer = (b) => `${b.fileContent}\n<!-- ${b.prompt} -->`;
+  await auto(page, true);
+  await choose(page, 'about.html');
+  await page.route('**/api/site/file', refuse);
+  await ask(page, 'refused one');
+  check('refused: the suggestion stays with its errors', /Unknown tag/.test(await box(page).innerText()) && /go with it/.test(await last(page)), await last(page));
+  await page.unroute('**/api/site/file');
+  await ask(page, 'Fix the errors');
+  check('the next message sends both', asked.at(-1).fileContent.includes('refused one') && asked.at(-1).problems?.[0]?.message.startsWith('Unknown tag'), asked.at(-1));
+  check('and the answer replaces it', !(await box(page).isVisible()) && (await live('about.html')).includes('Fix the errors'));
+  await page.route('**/api/site/file', refuse);
+  await undo().click();
+  await page.waitForTimeout(500);
+  check('a refused Undo says why and points to History', /doesn't pass the Carbon check[\s\S]*open History/.test(await last(page)) && !/Not undone.*Undo/.test(await page.locator('.wx-msg--applied').last().innerText()), await last(page));
+  await page.unroute('**/api/site/file');
+
+  // 5. The answer to a save gets lost.
+  const lose = ({ saved, dark }) => async (r) => {
+    if (r.request().method() === 'PUT') { if (saved) await r.fetch(); lost = true; return r.abort(); }
+    return lost && dark ? r.abort() : r.fallback();
+  };
+  let lost = false;
+  await page.route('**/api/site/file*', lose({ saved: true }));
+  await ask(page, 'lost but saved');
+  check('lost answer, saved: says it is live', /Applied to about\.html/.test(await last(page)) && (await live('about.html')).includes('lost but saved') && !(await box(page).isVisible()), await last(page));
+  await page.unroute('**/api/site/file*');
+  lost = false;
+  await page.route('**/api/site/file*', lose({ saved: false }));
+  await send(page, 'never arrived');
+  await page.waitForTimeout(300);
+  await idle(page);
+  check('lost answer, not saved: says it is unchanged, after looking', /Not applied\. about\.html on your site is unchanged/.test(await last(page)) && (await box(page).isVisible()), await last(page));
+  await page.unroute('**/api/site/file*');
+  await page.locator('#wxRejectBtn').click();
+  lost = false;
+  await page.route('**/api/site/file*', lose({ saved: true, dark: true }));
+  await send(page, 'in the dark');
+  await page.waitForTimeout(300);
+  await idle(page);
+  check('lost answer, site unreadable: says it does not know', /We don't know whether about\.html was saved/.test(await last(page)) && !/unchanged/.test(await last(page)), await last(page));
+  await page.unroute('**/api/site/file*');
+  await apply(page);
+  check('trying again sees it was saved', /this change is live/.test(await last(page)) && !(await box(page).isVisible()), await last(page));
+
+  checkErrors(errors, 'clubhouse AI edits');
+  await context.close();
 }
 
 const targets = process.argv.slice(2).length ? process.argv.slice(2) : ['workplane', 'clubhouse'];

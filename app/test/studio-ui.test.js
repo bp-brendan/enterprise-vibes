@@ -156,7 +156,7 @@ test('studio UI: one header — brand, preview controls, AI builder, History, Pe
   assert.match(bar, /<a id="openSiteBtn"[^>]*aria-label="Launch your site \(opens in a new tab\)"[\s\S]*?<span class="hdr-label">Launch<\/span>/);
   assert.match(css, /\.studio-body \.shell-header\.hdr-compact \.flyout-toggle \.hdr-label/);
   // Overflow: header-layout.js decides; studio.js measures with a ResizeObserver and moves whole items into ⋮.
-  assert.match(html, /<script src="\/header-layout\.js" defer><\/script>\s*<script src="\/agent-prompt\.js" defer><\/script>\s*<script src="\/token-meter\.js" defer><\/script>\s*<script src="\/studio\.js" defer><\/script>/);
+  assert.match(html, /<script src="\/header-layout\.js" defer><\/script>\s*<script src="\/agent-prompt\.js" defer><\/script>\s*<script src="\/token-meter\.js" defer><\/script>\s*<script src="\/ai-edits\.js" defer><\/script>\s*<script src="\/studio\.js" defer><\/script>/);
   assert.match(js, /HL\.planActions\(items, togglesBox\.clientWidth \+ 0\.5\)/);
   assert.match(js, /new ResizeObserver\(\(\) => layoutHeaderUtils\(\)\)\.observe\(shellHeader\)/);
   assert.match(js, /\[role\^="menuitem"\]/, '⋮ keyboard navigation covers menuitem and menuitemradio');
@@ -186,11 +186,14 @@ test('studio UI: no code view; the AI builder says and lets you choose which fil
   assert.deepEqual([...html.matchAll(/<textarea id="(\w+)"/g)].map((m) => m[1]).sort(), ['agentPromptText', 'wxPrompt']);
   assert.doesNotMatch(js, /beforeunload/, 'nothing unsaved to warn about');
   assert.match(html, /<label[^>]*for="wxFileSelect"[^>]*>File to change<\/label>/);
-  assert.match(js, /els\.wxFileRow\.classList\.toggle\('hidden', editable\.length < 2\)/);
+  assert.match(js, /els\.wxFileRow\.classList\.toggle\('hidden', editable\.length < 2 && !gone\)/);
   assert.match(js, /Ask watsonx\.ai to change \$\{state\.activePath\}…/);
-  // Failures say what happened and how to try again.
-  assert.match(js, /Not applied: your site is unchanged/);
-  assert.match(js, /Choose Undo to try again, or restore an earlier version from History/);
+  // Only the person (or a site that was replaced, or a page just created) changes the chosen file, never an apply or undo.
+  const flow = js.slice(js.indexOf('async function applySuggestion('), js.indexOf('Composer: reference files'));
+  assert.doesNotMatch(flow + js.slice(js.indexOf('async function afterSave('), js.indexOf('function saveProblem(')), /setActiveFile|showHome|activePath/);
+  // Every save of a page from the studio goes through the check for newer work (an upload replaces on purpose).
+  assert.equal(js.match(/apiJson\('\/api\/site\/file', \{/g).length, 2);
+  assert.match(js, /open History and choose Restore/, 'an Undo the Carbon check refuses points to History');
 });
 
 test('studio UI: AI tokens pill opens its details; closes on Escape, outside click or leaving it', async () => {

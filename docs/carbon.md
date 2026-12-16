@@ -32,7 +32,7 @@ Choose how strict the check is with `design_enforcement`:
 
 ## What the check looks at
 
-The same rules run on every save path: the editor, HTML and ZIP uploads, the AI assistant, and MCP or REST writes from agents. Restoring a version or resetting to the starter is never blocked.
+The same rules run on every save path: HTML and ZIP uploads, new pages from a template, the AI builder, and MCP or REST writes from agents. Restoring a version or resetting to the starter is never blocked.
 
 - **Components:** unknown `cds-*` tags (with "did you mean" suggestions), Carbon components not included in this studio's bundle, self-closing or unclosed custom elements.
 - **Attributes:** unknown or deprecated attributes, invalid values (for example a `kind` that doesn't exist), boolean attributes written as `="false"` (which still turns them on).

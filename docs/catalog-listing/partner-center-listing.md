@@ -31,7 +31,7 @@ Add it to a project, click **Validate** and **Deploy**: every input is prefilled
 
 ### What you get
 
-1. **Drop in a site and edit it live.** Upload an `.html` file or a `.zip`, edit files side by side with a preview, and save to publish. The last 15 versions are kept for one-click restore, and **Export ZIP** downloads everything.
+1. **Drop in a site and change it live.** Upload an `.html` file or a `.zip`, then ask the AI for changes next to a live preview. Each change is published when you apply it. The last 15 versions are kept for one-click restore, and **Export ZIP** downloads everything.
 2. **Share without going public.** Create links that expire after 1 to 90 days and revoke them any time. A **Revibe** link also shows the source and offers a download so others can remix. Prefer a public site? Switch one setting.
 3. **An AI assistant that shows its work.** Ask IBM Granite (watsonx.ai, 300,000 free tokens a month) for a change, and it goes live with a line-by-line diff and an **Undo**. Prefer to check first? Turn off automatic apply and review each change before it's published.
 4. **Optional Carbon mode.** Starter pages and a design check on every save, so pages follow IBM's Carbon Design System.

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -1413,6 +1414,7 @@ export function createApp(overrides = {}, deps = {}) {
         '/header-layout.js': ['header-layout.js', 'application/javascript; charset=utf-8'],
         '/agent-prompt.js': ['agent-prompt.js', 'application/javascript; charset=utf-8'],
         '/token-meter.js': ['token-meter.js', 'application/javascript; charset=utf-8'],
+        '/ai-edits.js': ['ai-edits.js', 'application/javascript; charset=utf-8'],
         '/revibe.js': ['revibe.js', 'application/javascript; charset=utf-8'],
         '/login.js': ['login.js', 'application/javascript; charset=utf-8'],
         '/icon.svg': ['icon.svg', 'image/svg+xml; charset=utf-8']
@@ -1857,7 +1859,8 @@ export function createApp(overrides = {}, deps = {}) {
         'Content-Length': buf.length,
         'Content-Disposition': `attachment; filename="${path.posix.basename(safe).replace(/["\\\r\n]/g, '_')}"`,
         'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff'
+        'X-Content-Type-Options': 'nosniff',
+        'X-Content-SHA256': crypto.createHash('sha256').update(buf).digest('hex') // `baseSha` for a save that mustn't overwrite newer work
       });
       return res.end(buf);
     }
@@ -1868,12 +1871,17 @@ export function createApp(overrides = {}, deps = {}) {
       if (!filePath || typeof body.content !== 'string') {
         return sendJson(res, 400, { error: 'path and string content are required' });
       }
+      // Optional: save only if the file still has this SHA-256 (null: only if there's no such file). Without it, always save.
+      const { baseSha } = body;
+      if (baseSha !== undefined && baseSha !== null && !/^[0-9a-f]{64}$/.test(baseSha)) {
+        return sendJson(res, 400, { error: 'baseSha must be the SHA-256 of the file you started from (hex), or null for a new file' });
+      }
       // The studio marks edits it applied from the AI assistant (owner only; agents are always "agent").
       const editActor =
         session.isOwnerBrowser && body.via === 'ai'
           ? { kind: 'ai', name: typeof body.model === 'string' ? body.model : 'watsonx.ai' }
           : actor;
-      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary, { actor: editActor });
+      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary, { actor: editActor, baseSha });
       return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
     }
 
@@ -2042,7 +2050,8 @@ export function createApp(overrides = {}, deps = {}) {
         fileContent: typeof body.fileContent === 'string' ? body.fileContent : '',
         modelId: body.modelId,
         template: typeof body.template === 'string' ? body.template : undefined,
-        attachments: body.attachments
+        attachments: body.attachments,
+        problems: body.problems
       });
       return sendJson(res, 200, result);
     }
@@ -2108,7 +2117,8 @@ export function createApp(overrides = {}, deps = {}) {
         }
         // Carbon enforce mode: 422 carries the violations so the studio/agent can fix them.
         const design = err?.designReport && info.status === 422 ? { designReport: err.designReport } : {};
-        return sendJson(res, info.status, { error: info.message, ...design });
+        const changed = err?.code === 'file_changed' ? { code: err.code } : {};
+        return sendJson(res, info.status, { error: info.message, ...design, ...changed });
       }
       const down = asOutage(err, 'the studio');
       if (down && wantsPage(req)) return sendOutagePage(req, res, down, pathname);

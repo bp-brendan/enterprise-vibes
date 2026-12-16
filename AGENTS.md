@@ -67,7 +67,7 @@ Carbon tools work in any mode; saves are only checked when `design_system = carb
 
 ### REST equivalents (same Bearer token)
 
-- `GET /api/site` · `GET /api/site/file?path=…` (raw bytes, any file type) · `PUT /api/site/file` `{ "path", "content", "summary" }` · `DELETE /api/site/file?path=…`
+- `GET /api/site` · `GET /api/site/file?path=…` (raw bytes, any file type) · `PUT /api/site/file` `{ "path", "content", "summary", "baseSha"? }` (optional `baseSha`, the `X-Content-SHA256` of the file you read: the save fails with `409` and `code: "file_changed"` if it changed since; `null` means there was no such file) · `DELETE /api/site/file?path=…`
 - `POST /api/site/upload` `{ "fileName", "dataBase64" }` · `GET /api/site/export?format=zip|html`
 - `GET /api/site/versions` · `GET /api/site/versions/<versionId>` · `GET /api/site/versions/<versionId>/file?path=…` · `POST /api/site/versions/<versionId>/restore` `{ "path"? }` · `POST /api/site/versions/<versionId>/pin` `{ "pinned" }`
 - `GET /api/posture` · `GET /api/agent-guide` · `GET /api/carbon/templates[/<name>]` · `POST /api/carbon/validate`

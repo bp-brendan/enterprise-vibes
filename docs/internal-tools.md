@@ -30,7 +30,7 @@ Change any of them in IBM Cloud Projects (the configuration's hidden inputs, the
 ## First 10 minutes
 
 1. **Deploy** the Internal Tools flavor and open the studio with `studio_launch_url` (as for any flavor; it works once, within 7 days).
-2. **Start a tool.** Files → **New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
+2. **Start a tool.** **⋮ → Upload → New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
 3. **Check it.** The preview acts as you (the owner), so you can add test items. Saved items are real: delete them in **Data** afterwards. Use the preview's phone and tablet widths to check the layout.
 4. **Invite people.** **People** → enter an email → **Invite**. App ID sends the "reset your password" email from IBM's sender; ask colleagues to check spam. Then send them the **Team address** shown in **People** (or **⋮ → Share**).
 5. **They set a password** from the email, which then offers **Open your tools**, and **sign in** on the team address with their email and new password (or with Google, when `owner_signin` allows it and their Google email is the invited one), and land on the tool.

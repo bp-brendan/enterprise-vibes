@@ -12,7 +12,9 @@
     contents: {},
     activePath: 'index.html', // the file the AI builder changes
     previewPage: 'index.html', // the page the preview shows
-    pendingVibe: null,
+    shownSuggestion: null, // the suggestion in the review box
+    generating: false,
+    applying: false,
     posture: null,
     agentGuide: null,
     previewUrl: null,
@@ -137,6 +139,8 @@
     wxMessages: $('wxMessages'),
     wxPendingBox: $('wxPendingBox'),
     wxPendingFile: $('wxPendingFile'),
+    wxPendingNotice: $('wxPendingNotice'),
+    wxPendingMore: $('wxPendingMore'),
     wxPendingSummary: $('wxPendingSummary'),
     wxDiffStats: $('wxDiffStats'),
     wxDiff: $('wxDiff'),
@@ -275,7 +279,9 @@
     return [500, 502, 503, 504].includes(res.status) && !(typeof data?.error === 'string' && data.error.trim());
   }
 
-  async function apiJson(url, options = {}) {
+  const readJson = (res) => res.json().catch(() => ({}));
+
+  async function apiJson(url, options = {}, readBody = readJson) {
     const method = String(options.method || 'GET').toUpperCase();
     const canRetry = method === 'GET' || method === 'HEAD';
     let res;
@@ -290,10 +296,10 @@
             ...(options.headers || {})
           }
         });
+        data = await (res.ok ? readBody : readJson)(res);
       } catch {
         throw new Error("Couldn't reach the studio. Check your connection and try again.");
       }
-      data = await res.json().catch(() => ({}));
       if (!canRetry || attempt >= WAKE_RETRY_DELAYS_MS.length || !isPlatformWakeError(res, data)) break;
       await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_DELAYS_MS[attempt]));
     }
@@ -515,16 +521,17 @@
   /** The AI builder names the file it changes, and lets the owner choose when the site has several text files. */
   function renderFileChoice() {
     const editable = (state.manifest?.files || []).filter((f) => f.editable);
+    const gone = !editable.some((f) => f.path === state.activePath);
     els.wxFileSelect.replaceChildren(
-      ...editable.map((f) => {
+      ...[...(gone ? [{ path: state.activePath }] : []), ...editable].map((f) => {
         const opt = document.createElement('option');
         opt.value = f.path;
-        opt.textContent = f.path;
+        opt.textContent = gone && f.path === state.activePath ? `${f.path} (not on your site)` : f.path;
         return opt;
       })
     );
     els.wxFileSelect.value = state.activePath;
-    els.wxFileRow.classList.toggle('hidden', editable.length < 2);
+    els.wxFileRow.classList.toggle('hidden', editable.length < 2 && !gone);
     els.wxPrompt.placeholder = `Ask watsonx.ai to change ${state.activePath}…`;
   }
 
@@ -570,9 +577,39 @@
     state.manifest = data.manifest;
     state.contents = data.contents || {};
     if (!fileMeta(state.previewPage)) state.previewPage = 'index.html';
-    setActiveFile(fileMeta(state.activePath) ? state.activePath : 'index.html');
+    // A chosen file that's gone stays chosen while a message for it is being written, so it can't go to another file.
+    if (!fileMeta(state.activePath) && !els.wxPrompt.value.trim()) state.activePath = 'index.html';
+    renderFileChoice();
     await refreshVersions();
   }
+
+  /** After the whole site was replaced: the preview shows the home page, and so does the file choice unless a message is being written. */
+  function showHome() {
+    state.previewPage = 'index.html';
+    if (!els.wxPrompt.value.trim()) state.activePath = 'index.html';
+  }
+
+  /** A file as it is on the site right now, with the hash that a save is checked against. */
+  async function readLive(filePath) {
+    try {
+      return await apiJson(`/api/site/file?path=${encodeURIComponent(filePath)}`, {}, async (res) => ({ text: await res.text(), sha: res.headers.get('X-Content-SHA256') }));
+    } catch (err) {
+      if (err.status === 404) return { text: null, sha: null };
+      throw err;
+    }
+  }
+
+  const editor = window.AiEdits.createEditor({
+    readLive,
+    put: (body) => apiJson('/api/site/file', { method: 'PUT', body: JSON.stringify(body) })
+  });
+  let tabStorage = null;
+  try {
+    tabStorage = window.sessionStorage;
+  } catch {
+    // blocked: suggestions then last only as long as the page
+  }
+  const suggestions = window.AiEdits.createSuggestions(tabStorage);
 
   async function restoreVersion(ver) {
     const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
@@ -849,7 +886,7 @@
   function showTokenLimit(show) {
     state.wxLimitReached = Boolean(show);
     els.wxLimitNotice.classList.toggle('hidden', !show);
-    els.wxSendBtn.disabled = Boolean(show) || state.wxDisabled;
+    els.wxSendBtn.disabled = Boolean(show) || state.wxDisabled || state.generating;
     for (const chip of document.querySelectorAll('.chip-btn')) chip.disabled = Boolean(show) || state.wxDisabled;
   }
 
@@ -864,7 +901,7 @@
     for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxFileSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
       el.disabled = Boolean(disabled);
     }
-    if (state.wxLimitReached) showTokenLimit(true);
+    showTokenLimit(state.wxLimitReached);
     els.wxForm.setAttribute('aria-disabled', disabled ? 'true' : 'false');
   }
 
@@ -1044,38 +1081,39 @@
   // Save + upload
   // ---------------------------------------------------------------------------
 
-  /**
-   * Publishes one file. Throws when it isn't saved, with `designReport` on the error when the Carbon check refused it.
-   * `onReport` gets the check's findings for a file that was saved.
-   */
-  async function saveFile(filePath, content, summary, { via, model, onReport } = {}) {
-    let result;
-    try {
-      result = await apiJson('/api/site/file', {
-        method: 'PUT',
-        body: JSON.stringify({ path: filePath, content, summary, ...(via ? { via, model } : {}) })
-      });
-    } catch (err) {
-      if (err.status === 422 && err.data?.designReport) {
-        const refused = new Error(`${filePath} failed the Carbon check, so it wasn't saved.`);
-        refused.designReport = err.data.designReport;
-        throw refused;
-      }
-      throw err;
-    }
+  /** Shows a saved file. `result` is the server's answer, or null when it got lost and the site itself was checked. */
+  async function afterSave(filePath, content, result, onReport) {
     // It's live now: a failed refresh after this must not read as a failed save.
-    state.manifest = result.manifest || state.manifest;
+    if (result?.manifest) state.manifest = result.manifest;
     state.contents[filePath] = content;
-    setActiveFile(filePath);
     await refreshWorkspace().catch(() => {});
     reloadPreview();
     let message = `Saved and deployed ${filePath}`;
-    if (result.designReport) {
+    if (result?.designReport) {
       onReport?.(result.designReport);
       message += ` · ${designCountsText(result.designReport)}`;
     }
     setStatus(message);
     return message;
+  }
+
+  /** What we know about a save that didn't go through, in plain words. */
+  function saveProblem(filePath, out) {
+    if (out.status === 'unread') return `The studio couldn't read ${filePath} from your site, so nothing was changed. ${out.error.message}`;
+    if (out.status === 'unknown') return `We don't know whether ${filePath} was saved, and can't check right now. ${out.error.message}`;
+    return `${filePath} on your site is unchanged. ${out.error.message}`;
+  }
+
+  /** "about.html changed on your site…": how many lines, and the latest save. Refreshes the studio's copy first. */
+  async function describeChange(filePath, from, live) {
+    await refreshWorkspace().catch(() => {});
+    reloadPreview();
+    const m = state.manifest;
+    const who = actorText(m?.actor);
+    const latest = m ? ` The latest save on your site: "${m.summary}"${who ? ` (${who})` : ''}, ${new Date(m.updatedAt).toLocaleString()}.` : '';
+    if (live.text === null) return `${filePath} was deleted from your site.${latest}`;
+    const d = lineDiff(from, live.text);
+    return `${filePath} changed on your site: ${d.added} line(s) added, ${d.removed} removed.${latest}`;
   }
 
   function replacesWholeSite(name) {
@@ -1176,7 +1214,7 @@
       throw err;
     }
 
-    if (main) setActiveFile('index.html');
+    if (main) showHome();
     await refreshWorkspace();
     reloadPreview();
     showUploadProgress('done', `Hosted ${hosted.length} file${hosted.length === 1 ? '' : 's'}`, hosted);
@@ -1353,16 +1391,45 @@
     }
   });
 
-  function clearPending() {
-    state.pendingVibe = null;
-    els.wxPendingBox.classList.add('hidden');
-    els.wxDesignReport.classList.add('hidden');
-    els.wxDesignReport.replaceChildren();
-    els.wxDiff.replaceChildren();
-    els.wxDiffStats.textContent = '';
+  /** The review box: one suggestion at a time, against what's on the site if that changed. Others wait beside it. */
+  function renderSuggestions(show) {
+    const list = suggestions.list();
+    if (show) state.shownSuggestion = show;
+    if (!list.includes(state.shownSuggestion)) state.shownSuggestion = list.at(-1) || null;
+    const s = state.shownSuggestion;
+    els.wxPendingBox.classList.toggle('hidden', !s);
+    if (!s) return;
+    const gone = s.seen && s.seen.text === null;
+    els.wxPendingFile.textContent = `For ${s.filePath}`;
+    els.wxPendingSummary.textContent = s.summary || '';
+    els.wxPendingNotice.textContent = s.notice && s.seen ? s.notice : '';
+    els.wxPendingNotice.classList.toggle('hidden', !(s.notice && s.seen));
+    els.wxApplyBtn.textContent = gone ? 'Put it back' : s.seen ? 'Replace it anyway' : 'Apply & Deploy';
+    renderWxDesignReport(s.refused || s.designReport, s.carbon);
+    renderDiff(s.seen ? s.seen.text || '' : s.base, s.code);
+    const others = list.filter((o) => o !== s);
+    els.wxPendingMore.classList.toggle('hidden', !others.length);
+    els.wxPendingMore.replaceChildren(
+      ...(others.length ? [document.createTextNode('Also waiting: ')] : []),
+      ...others.map((o) => {
+        const btn = makeButton(o.filePath, 'link-btn mono', `Show the suggestion for ${o.filePath}`);
+        btn.addEventListener('click', () => {
+          renderSuggestions(o);
+          els.wxPendingBox.focus();
+        });
+        return btn;
+      })
+    );
+  }
+
+  function keepSuggestion(s) {
+    if (!suggestions.put(s)) {
+      appendWxMessage("Your browser couldn't store this suggestion, so it's gone if you reload the page or have to sign in again.", 'assistant');
+    }
   }
 
   function setGenerating(busy) {
+    state.generating = busy;
     els.wxSendBtn.disabled = busy || state.wxDisabled || state.wxLimitReached;
     els.wxSendBtn.setAttribute('aria-label', busy ? 'Generating…' : 'Generate with watsonx.ai');
     els.wxSendBtn.classList.toggle('is-busy', busy);
@@ -1372,153 +1439,172 @@
 
   els.wxForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (state.wxDisabled) return;
+    if (state.wxDisabled || state.generating) return;
     const prompt = els.wxPrompt.value.trim();
     if (!prompt) return;
+    // Everything this request uses is fixed here: choosing another file later, or anything that finishes later, can't move it.
     const filePath = state.activePath;
-    if (!fileMeta(filePath)?.editable) {
+    const attachments = [...state.attachments];
+    const modelId = els.wxModelSelect.value;
+    const template = state.design.system === 'carbon' ? els.wxTemplateSelect.value : '';
+    const autoApply = els.wxAutoApply.checked;
+    const known = fileText(filePath);
+    if (fileMeta(filePath) && !fileMeta(filePath).editable) {
       appendWxMessage(`The AI can't change ${filePath}. It works on text files (HTML, CSS, JS…).`, 'error');
       return;
     }
-    const baseContent = fileText(filePath);
-    const template = state.design.system === 'carbon' ? els.wxTemplateSelect.value : '';
-    const autoApply = els.wxAutoApply.checked;
-    if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
-      return;
-    }
-    appendWxMessage(state.attachments.length ? `${prompt}\n📎 ${state.attachments.map((a) => a.name).join(', ')}` : prompt, 'user');
-    els.wxPrompt.value = '';
     setGenerating(true);
     const waiting = appendWxMessage(`Generating a change to ${filePath}…`, 'pending');
-
     try {
-      const result = await apiJson('/api/vibe', {
+      // The AI gets the file as it is on the site now, not this tab's copy.
+      const live = await readLive(filePath);
+      if (live.text === null) {
+        await refreshWorkspace().catch(() => {});
+        appendWxMessage(`${filePath} isn't on your site any more, so nothing was sent. Choose another file under File to change.`, 'error');
+        return;
+      }
+      if (!window.AiEdits.same(live.text, known)) {
+        const what = await describeChange(filePath, known, live);
+        if (!window.confirm(`${what}\n\nOK: the AI works from this newest version.\nCancel: nothing is sent. Your message stays, and the preview shows the newest version.`)) return;
+      }
+      const base = window.AiEdits.plain(live.text);
+      if (template && base.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
+        return;
+      }
+      const { fileContent, problems, resumed } = template ? { fileContent: base } : window.AiEdits.requestContent(live, suggestions.get(filePath));
+      const mine = appendWxMessage(attachments.length ? `${prompt}\n📎 ${attachments.map((a) => a.name).join(', ')}` : prompt, 'user');
+      els.wxMessages.insertBefore(mine, waiting);
+      if (resumed) waiting.textContent = `Sending the last suggestion for ${filePath} and its Carbon errors with your message…`;
+      if (els.wxPrompt.value.trim() === prompt) els.wxPrompt.value = '';
+      const { usage, ...result } = await apiJson('/api/vibe', {
         method: 'POST',
         body: JSON.stringify({
           prompt,
           filePath,
-          fileContent: baseContent,
-          modelId: els.wxModelSelect.value,
-          ...(state.attachments.length ? { attachments: state.attachments.map(({ name, content }) => ({ name, content })) } : {}),
+          fileContent,
+          modelId,
+          ...(problems ? { problems: problems.violations } : {}),
+          ...(attachments.length ? { attachments: attachments.map(({ name, content }) => ({ name, content })) } : {}),
           ...(template ? { template } : {})
         })
       });
       waiting.remove();
-      clearAttachments();
-      if (template) els.wxTemplateSelect.value = '';
-      state.pendingVibe = { ...result, filePath, baseContent };
+      state.attachments = state.attachments.filter((a) => !attachments.includes(a));
+      renderAttachments();
+      if (template && els.wxTemplateSelect.value === template) els.wxTemplateSelect.value = '';
       appendWxMessage(result.summary || 'Edit generated.', 'assistant');
-      if (state.posture && result.usage) {
-        state.posture.watsonx.usage = result.usage;
+      if (state.posture && usage) {
+        state.posture.watsonx.usage = usage;
         updateTokenMeter(state.posture.watsonx);
       }
-      if (result.code === baseContent) {
-        state.pendingVibe = null;
+      if (result.code === fileContent || result.code === base) {
         appendWxMessage('No change to apply. Try describing the change differently.', 'assistant');
         return;
       }
-      if (autoApply && !result.mocked) {
-        const pending = state.pendingVibe;
-        if (await applyPending(pending, { auto: true })) {
-          appendUndo(pending);
-          return;
-        }
-        // Not applied (for example the Carbon check refused it): show it for review instead.
-        state.pendingVibe = pending;
-      }
-      renderWxDesignReport(result.designReport, result.carbon);
-      els.wxPendingFile.textContent = `For ${filePath}`;
-      els.wxPendingSummary.textContent = result.summary || '';
-      renderDiff(baseContent, result.code);
-      els.wxPendingBox.classList.remove('hidden');
+      const suggestion = { ...result, filePath, base: live.text };
+      keepSuggestion(suggestion); // kept before it's applied, so a sign-in in between can't lose it
+      if (autoApply && !result.mocked && (await applySuggestion(suggestion, { auto: true }))) return;
+      renderSuggestions(suggestion);
       els.wxPendingBox.scrollIntoView?.({ block: 'end' });
     } catch (err) {
-      waiting.remove();
       appendWxMessage(err.message, 'error');
       if (/allowance .* is used up/i.test(err.message)) {
         state.wxAccountUsedUp = true;
         updateTokenMeter(state.posture?.watsonx);
       }
     } finally {
+      waiting.remove();
       setGenerating(false);
     }
   });
 
-  /** Saves a watsonx.ai edit and deploys it. Returns true when it was saved. */
-  async function applyPending(pending, { auto = false } = {}) {
-    if (!pending) return false;
-    const target = pending.filePath;
-    if (!fileMeta(target)?.editable) {
-      appendWxMessage(`Can't apply: ${target} no longer exists in your site. Ask again.`, 'error');
-      return false;
-    }
-    if (state.activePath !== target) {
-      setActiveFile(target);
-      setStatus(`Switched to ${target} to apply the change`);
-    }
-    if (fileText(target) !== pending.baseContent) {
-      if (auto) {
-        appendWxMessage(`${target} changed while watsonx.ai was working, so the change was not applied automatically. Review it below.`, 'assistant');
+  /**
+   * Saves a suggestion and deploys it. Returns true when it's live. It never changes the chosen file, and whatever
+   * goes wrong, the suggestion stays in the review box.
+   */
+  async function applySuggestion(s, { auto = false } = {}) {
+    if (!s || state.applying) return false;
+    const target = s.filePath;
+    state.applying = true;
+    els.wxApplyBtn.disabled = true;
+    els.wxRejectBtn.disabled = true;
+    try {
+      const out = await editor.apply(s);
+      if (out.status === 'saved') {
+        suggestions.remove(s);
+        const saved = await afterSave(target, s.code, out.result, (report) => appendWxReport(target, report));
+        if (!out.result) appendWxMessage(`${target}: we checked your site, and this change is live.`, 'assistant');
+        const tplMeta = s.carbon?.template ? (state.carbonTemplates || []).find((t) => t.name === s.carbon.template) : null;
+        const dataNote = await ensureTemplateCollection(tplMeta?.data);
+        if (dataNote) setStatus(`${saved}. ${dataNote}`);
+        if (auto) appendUndo(s, out.before);
+        return true;
+      }
+      if (out.status === 'changed') {
+        const what = await describeChange(target, s.base, out.live);
+        s.notice = `${what} ${
+          out.live.text === null ? 'Put it back adds the file again, with this suggestion.' : 'The lines below show what applying would replace.'
+        } Or reject this and ask again: the AI then works from your site as it is now.`;
+        setStatus(`Not applied: ${target} ${out.live.text === null ? 'was deleted from' : 'changed on'} your site.`, true);
+        appendWxMessage(`Not applied: ${what} Choose what to do below.`, 'assistant');
         return false;
       }
-      const ok = window.confirm(
-        `${target} has changed since watsonx.ai wrote this suggestion.\n\nApplying it will overwrite those newer changes. Apply anyway?`
-      );
-      if (!ok) return false;
-    }
-    const summary = `watsonx.ai (${pending.modelId}): ${pending.summary}`;
-    els.wxApplyBtn.disabled = true;
-    try {
-      const saved = await saveFile(target, pending.code, summary, {
-        via: 'ai',
-        model: pending.modelId,
-        onReport: (report) => appendWxReport(target, report)
-      });
-      const tplMeta = pending.carbon?.template ? (state.carbonTemplates || []).find((t) => t.name === pending.carbon.template) : null;
-      const dataNote = await ensureTemplateCollection(tplMeta?.data);
-      if (dataNote) setStatus(`${saved}. ${dataNote}`);
-      clearPending();
-      return true;
-    } catch (err) {
-      // The suggestion stays in the review box, so it can be applied again or rejected.
-      setStatus(`Not applied. ${err.message}`, true);
-      if (err.designReport) renderWxDesignReport(err.designReport, pending.carbon);
+      if (out.status === 'refused') {
+        s.refused = out.report;
+        setStatus('Not applied: the Carbon check refused it.', true);
+        appendWxMessage(
+          `Not applied: your site is unchanged. ${target} failed the Carbon check, so it wasn't saved. Send another message for ${target}, such as "Fix the errors": the suggestion and its errors go with it.`,
+          'error'
+        );
+        return false;
+      }
+      const problem = saveProblem(target, out);
+      setStatus(`Not applied. ${problem}`, true);
       appendWxMessage(
-        `Not applied: your site is unchanged. ${err.message} ${
-          err.designReport ? 'Ask again and say what to fix; the errors are listed with the suggestion below.' : 'The suggestion is kept below. Choose Apply & Deploy to try again.'
-        }`,
+        `${out.status === 'unknown' ? '' : 'Not applied. '}${problem} The suggestion is kept below. Choose ${els.wxApplyBtn.textContent} to try again${out.status === 'unknown' ? ': it looks at your site first' : ''}.`,
         'error'
       );
       return false;
     } finally {
+      suggestions.persist();
+      state.applying = false;
       els.wxApplyBtn.disabled = false;
+      els.wxRejectBtn.disabled = false;
+      renderSuggestions();
     }
   }
 
   /** "Applied to x · Undo": puts the file back as it was before this change (saved as a new version). */
-  function appendUndo(pending) {
-    const msg = appendWxMessage(`Applied to ${pending.filePath} and deployed. `, 'applied');
-    const undo = document.createElement('button');
-    undo.type = 'button';
-    undo.className = 'link-btn wx-undo';
-    undo.textContent = 'Undo';
+  function appendUndo(s, before) {
+    const target = s.filePath;
+    const msg = appendWxMessage(`Applied to ${target} and deployed. `, 'applied');
+    if (before === null) return; // the file wasn't there before
+    const undo = makeButton('Undo', 'link-btn wx-undo', `Undo the change to ${target}`);
     undo.addEventListener('click', async () => {
       undo.disabled = true;
-      const target = pending.filePath;
-      setActiveFile(target);
-      if (fileText(target) !== pending.code.replace(/\r\n?/g, '\n') &&
-          !window.confirm(`${target} has changed since this edit. Undo anyway? Later changes to ${target} would be lost (they stay in History).`)) {
-        undo.disabled = false;
+      const out = await editor.undo({ filePath: target, before, after: s.code, summary: s.summary }, async (live) =>
+        window.confirm(`${await describeChange(target, s.code, live)}\n\nUndo anyway? ${target} goes back to how it was before the AI change. Those later changes are then only in History.`)
+      );
+      if (out.status === 'saved') {
+        await afterSave(target, before, out.result);
+        undo.replaceWith(document.createTextNode('Undone.'));
         return;
       }
-      try {
-        await saveFile(target, pending.baseContent, `Undid watsonx.ai change: ${pending.summary}`);
-        undo.replaceWith(document.createTextNode('Undone.'));
-      } catch (err) {
-        setStatus(`Not undone. ${err.message}`, true);
-        appendWxMessage(`Not undone: the change to ${target} is still live. ${err.message} Choose Undo to try again, or restore an earlier version from History.`, 'error');
-        undo.disabled = false;
+      if (out.status === 'refused') {
+        // The earlier page can't pass the check, however often it's tried.
+        undo.remove();
+        setStatus('Not undone: the Carbon check refused the earlier page.', true);
+        appendWxMessage(
+          `Not undone: the change to ${target} is still live. The page from before it doesn't pass the Carbon check, which this studio requires for every save. To go back, open History and choose Restore on the version before this change. That restores the whole site as it was then.`,
+          'error'
+        );
+        return;
       }
+      undo.disabled = false;
+      if (out.status === 'cancelled') return;
+      const problem = saveProblem(target, out);
+      setStatus(`Not undone. ${problem}`, true);
+      appendWxMessage(`${out.status === 'unknown' ? '' : 'Not undone. '}${problem} Choose Undo to try again, or restore an earlier version from History.`, 'error');
     });
     msg.appendChild(undo);
   }
@@ -1555,11 +1641,6 @@
       li.append(name, remove);
       els.wxAttachments.appendChild(li);
     });
-  }
-
-  function clearAttachments() {
-    state.attachments = [];
-    renderAttachments();
   }
 
   async function addAttachments(fileList) {
@@ -1680,11 +1761,12 @@
   }
 
   els.wxApplyBtn.addEventListener('click', () => {
-    applyPending(state.pendingVibe).catch((err) => setStatus(err.message, true));
+    applySuggestion(state.shownSuggestion).catch((err) => setStatus(err.message, true));
   });
 
   els.wxRejectBtn.addEventListener('click', () => {
-    clearPending();
+    suggestions.remove(state.shownSuggestion);
+    renderSuggestions();
     els.wxPrompt.focus();
   });
 
@@ -1901,7 +1983,7 @@
     if (!ok) return;
     try {
       await apiJson('/api/site/reset', { method: 'POST', body: '{}' });
-      setActiveFile('index.html');
+      showHome();
       await refreshWorkspace();
       reloadPreview();
       setStatus('Reset to starter site');
@@ -2719,6 +2801,7 @@
       // Signed out here regardless; during an outage, say that other sessions are still open.
       if (err.status === 503) window.alert(err.message);
     }
+    suggestions.clear();
     window.location.href = '/auth/login';
   });
 
@@ -3319,13 +3402,23 @@
       els.carbonTemplateFile.focus();
       return;
     }
-    const exists = state.manifest?.files.some((f) => f.path === fileName);
-    if (exists && !window.confirm(`${fileName} already exists. Replace it with the template? The current version stays in History.`)) return;
     els.carbonTemplateCreateBtn.disabled = true;
     els.carbonTemplateMsg.textContent = 'Creating…';
     try {
       const tpl = await apiJson(`/api/carbon/templates/${encodeURIComponent(chosen.value)}`);
-      const saved = await saveFile(fileName, tpl.html, `New page from Carbon template ${chosen.value}`, { onReport: (report) => renderDesignReport(report) });
+      const live = await readLive(fileName);
+      if (live.text !== null && !window.confirm(`${fileName} already exists. Replace it with the template? The current version stays in History.`)) {
+        els.carbonTemplateMsg.textContent = '';
+        return;
+      }
+      const out = await editor.write(fileName, tpl.html, live, { summary: `New page from Carbon template ${chosen.value}` });
+      if (out.status !== 'saved') {
+        if (out.status === 'changed') throw new Error(`${fileName} was just changed on your site, so nothing was replaced. Choose Create again to see what's there.`);
+        if (out.status === 'refused') throw new Error(`${fileName} failed the Carbon check, so it wasn't saved.`);
+        throw new Error(saveProblem(fileName, out));
+      }
+      setActiveFile(fileName);
+      const saved = await afterSave(fileName, tpl.html, out.result, (report) => renderDesignReport(report));
       const meta = tpl.data ? tpl : (state.carbonTemplates || []).find((t) => t.name === chosen.value);
       const dataNote = await ensureTemplateCollection(meta?.data);
       if (dataNote) setStatus(`${saved}. ${dataNote}`);
@@ -3841,6 +3934,10 @@
     .catch(() => {})
     .then(() => refreshPreviewUrl())
     .then(setPreviewFrame);
+  if (suggestions.list().length) {
+    renderSuggestions();
+    appendWxMessage('Your suggestion from before is still here, not applied yet.', 'assistant');
+  }
   Promise.all([refreshWorkspace(), posturePromise, previewPromise])
     .then(openUploadIfNeeded)
     .catch((err) => setStatus(err.message, true));

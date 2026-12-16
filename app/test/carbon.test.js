@@ -393,6 +393,25 @@ test('watsonx in Carbon mode: grounded prompt, validation, one repair round coun
       assert.equal(tplData.carbon.template, 'form-page');
       assert.match(calls[0].messages[1].content, /Request access/, 'the template is sent as the current file');
 
+      // A refused suggestion comes back with its errors: the model is told both, before the new request.
+      calls.length = 1; // the next answer is the good page
+      const again = await fetch(`${srv.baseUrl}/api/vibe`, {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ prompt: 'Fix the errors', filePath: 'index.html', fileContent: badPage, problems: validateCarbon(badPage).violations })
+      });
+      assert.equal(again.status, 200);
+      const asked = calls[1].messages[1].content;
+      assert.match(asked, /<cds-acordion>/, 'the suggestion');
+      assert.match(asked, /last suggestion\. It was not saved\.[\s\S]*\[error\] line \d+: [\s\S]*Requested change: Fix the errors/);
+      const odd = await fetch(`${srv.baseUrl}/api/vibe`, {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ prompt: 'Change the title', filePath: 'index.html', fileContent: badPage, problems: 'none' })
+      });
+      assert.equal(odd.status, 200);
+      assert.doesNotMatch(calls[2].messages[1].content, /last suggestion/);
+
       const unknownTpl = await fetch(`${srv.baseUrl}/api/vibe`, {
         method: 'POST',
         headers: JSON_HEADERS,

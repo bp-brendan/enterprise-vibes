@@ -2174,3 +2174,6 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-heig
 .flyout .share-form-row > .bx-btn { flex: 1 1 100%; }
 .flyout #tokenList .token-row > :first-child { flex: 1 1 100%; } /* its two buttons always share the next row */
 .flyout .token-code + .bx-btn { flex: none; }
+.wx-pending-notice { margin: 0 0 8px; padding-left: 8px; border-left: 3px solid #f1c21b; font-size: 12px; overflow-wrap: anywhere; }
+.wx-pending-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-top: 8px; font-size: 12px; color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+.wx-pending-more .link-btn { min-height: 44px; min-width: 44px; }

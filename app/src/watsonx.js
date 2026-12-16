@@ -333,7 +333,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     return { contentText, usage, modelUsed, finishReason };
   }
 
-  async function generateEdit({ prompt, filePath, fileContent, modelId, template, attachments }) {
+  async function generateEdit({ prompt, filePath, fileContent, modelId, template, attachments, problems }) {
     if (!config.watsonxEnabled) {
       throw httpError(400, 'The AI assistant is turned off for this studio. The owner can turn it on in IBM Cloud Projects.');
     }
@@ -387,7 +387,10 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
           .map((r) => `--- ${r.name} ---\n\`\`\`\n${r.content}\n\`\`\``)
           .join('\n')}\n\n`
       : '';
-    const userMessage = `${referenceText}Current file (${targetPath}):\n\`\`\`\n${content}\n\`\`\`\n\nRequested change: ${trimmedPrompt}`;
+    // The current file can be an earlier suggestion that the Carbon check refused: its errors go along.
+    const refused = carbonMode && !templateUsed ? normalizeProblems(problems) : [];
+    const refusedText = refused.length ? `This file is your last suggestion. It was not saved. ${buildRepairPrompt({ violations: refused })}\n\n` : '';
+    const userMessage = `${referenceText}Current file (${targetPath}):\n\`\`\`\n${content}\n\`\`\`\n\n${refusedText}Requested change: ${trimmedPrompt}`;
     const inputEstimate = estimateTokens(systemInstruction) + estimateTokens(userMessage) + 16;
     const carbonInfo = (report, repaired) =>
       carbonMode
@@ -510,6 +513,18 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     generateEdit,
     supportedModels: SUPPORTED_GRANITE_MODELS
   };
+}
+
+/** Findings of the Carbon check that the studio sends back with a refused suggestion: only the fields used, kept short. */
+function normalizeProblems(problems) {
+  if (!Array.isArray(problems)) return [];
+  const text = (v) => String(v ?? '').replace(/\s+/g, ' ').slice(0, 300);
+  return problems.slice(0, 50).filter((p) => p && typeof p === 'object').map((p) => ({
+    severity: p.severity === 'error' ? 'error' : 'warning',
+    line: Number(p.line) || 0,
+    message: text(p.message),
+    fix: text(p.fix)
+  }));
 }
 
 function firstErrorsText(report) {

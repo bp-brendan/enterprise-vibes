@@ -862,6 +862,38 @@ test('versions: who made each change, content hashes, pins outlive pruning, comp
   });
 });
 
+test('PUT /api/site/file: optional baseSha saves only over the file that was read; without it nothing changes', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({ localDataDir: dir });
+    try {
+      const url = `${srv.baseUrl}/api/site/file`;
+      const put = (body) => fetch(url, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ path: 'about.html', ...body }) });
+      const read = async () => {
+        const res = await fetch(`${url}?path=about.html`);
+        return { text: await res.text(), sha: res.headers.get('x-content-sha256') };
+      };
+      assert.equal((await put({ content: 'a'.repeat(3), baseSha: 'nonsense' })).status, 400);
+      assert.equal((await put({ content: 'one', baseSha: null })).status, 200, 'null: the file must not exist yet');
+      assert.equal((await put({ content: 'other', baseSha: null })).status, 409);
+      const first = await read();
+      assert.match(first.sha, /^[0-9a-f]{64}$/);
+      assert.equal((await put({ content: 'two', baseSha: first.sha })).status, 200);
+      const stale = await put({ content: 'three', baseSha: first.sha });
+      assert.equal(stale.status, 409);
+      assert.equal((await stale.json()).code, 'file_changed');
+      assert.equal((await read()).text, 'two');
+      // Two saves from the same starting point at once: one wins, one is told.
+      const { sha } = await read();
+      const both = await Promise.all([put({ content: 'x', baseSha: sha }), put({ content: 'y', baseSha: sha })]);
+      assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+      assert.equal((await put({ content: 'always' })).status, 200, 'callers that send no baseSha always save');
+      assert.equal((await read()).text, 'always');
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
 test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup retry', async () => {
   await withTempDir(async (dir) => {
     const crPath = path.join(dir, 'cr-token');
