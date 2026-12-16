@@ -379,6 +379,8 @@ function iconSvg(name, { x, y, size, color, pack }) {
 export const LAYOUT = Object.freeze({ grid: 8, track: 16, nodeW: 224, nodeH: 64, icon: 24, block: 48, bar: 4, pad: 16, head: 48, rowGap: 24, colGap: 32, margin: 32, laneGap: 32, edge: 1.5 });
 /** Where connectors meet a node (y offsets on the 8px grid): exits and entries never share a line in a channel. */
 export const PORTS = Object.freeze({ outRight: 16, outLeft: 24, inLeft: 40, inRight: 48, accessOut: 8, accessIn: 56 });
+/** Exit ports of the `apart` layout: none is a port a connector arrives at, and left and right never match. */
+const APART_PORTS = Object.freeze({ right: [12, 20, 28, 36, 4, 44, 52, 60], left: [16, 24, 32, 8, 2, 30, 22, 14] });
 
 const EDGE_DATA_WIDTH = 3;
 const EDGE_DASH = '6 4';
@@ -677,6 +679,9 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
     if (!into.has(k)) into.set(k, []);
     into.get(k).push(e);
   }
+  // `apart`: every connector leaves by its own port and track, so connectors share a line only on the way to one target
+  // and a join can't be read as a call to something else (the Connections view).
+  const apart = Boolean(graph?.apart);
   const pad2 = (v) => String(v).padStart(4, '0');
   for (const [tk, list] of [...into.entries()].sort((a, b) => byText(a[0], b[0]))) {
     const to = list[0].to;
@@ -707,7 +712,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
         }
         const exit = sc < tc.col ? 'right' : 'left';
         const stubCh = exit === 'right' ? sc + 1 : sc;
-        const stub = `s:${e.from}:${exit}:${kind}`;
+        const stub = `s:${e.from}:${exit}:${kind}${apart ? `:${e.to}` : ''}`;
         chans[stubCh].add(stub, `0:${pad2(cell.get(e.from).row)}:${e.from}`);
         plans.set(e, { side, trunkCh, key, exit, stubCh, stub, cor });
       }
@@ -775,13 +780,29 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
   const at = new Map(outNodes.map((n) => [n.id, n]));
 
   // ----- points -----
+  const portOf = new Map();
+  if (apart) {
+    const sides = new Map();
+    for (const e of edges) {
+      const k = `${e.from}\u0000${plans.get(e).exit}`;
+      if (!sides.has(k)) sides.set(k, []);
+      sides.get(k).push(e);
+    }
+    for (const list of sides.values()) {
+      const right = plans.get(list[0]).exit === 'right';
+      // Higher targets leave higher. The ports avoid every arriving line and the ones used across the same channel.
+      list.sort((a, b) => cell.get(a.to).row - cell.get(b.to).row || byText(a.to, b.to));
+      const ports = right ? APART_PORTS.right : APART_PORTS.left;
+      list.forEach((e, i) => portOf.set(e, ports[i % ports.length]));
+    }
+  }
   const outEdges = edges.map((e) => {
     const s = at.get(e.from);
     const t = at.get(e.to);
     const p = plans.get(e);
     // Granted access leaves and enters on its own ports, so a dashed line never runs over a solid one.
     const access = kindOf(e) === 'access';
-    const sp = p.exit === 'right' ? [s.x + s.w, s.y + (access ? PORTS.accessOut : PORTS.outRight)] : [s.x, s.y + (access ? PORTS.accessOut : PORTS.outLeft)];
+    const sp = portOf.has(e) ? [p.exit === 'right' ? s.x + s.w : s.x, s.y + portOf.get(e)] : p.exit === 'right' ? [s.x + s.w, s.y + (access ? PORTS.accessOut : PORTS.outRight)] : [s.x, s.y + (access ? PORTS.accessOut : PORTS.outLeft)];
     const tp = p.side === 'left' ? [t.x, t.y + (access ? PORTS.accessIn : PORTS.inLeft)] : [t.x + t.w, t.y + (access ? PORTS.accessIn : PORTS.inRight)];
     const tx = trackX(p.trunkCh, p.key);
     const pts = p.stub
@@ -791,7 +812,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
   });
 
   // ----- legend: always shown (the guidance asks for one), listing only what this diagram uses -----
-  const junctions = findJunctions(outEdges);
+  const junctions = findJunctions(outEdges, apart);
   const items = [];
   // Colours first: one entry per function drawn (the access group is drawn in the security colour).
   const drawn = [...main, ...rail];
@@ -876,10 +897,10 @@ const onSeg = ([x1, y1, x2, y2], [px, py]) => px >= x1 && px <= x2 && py >= y1 &
  * Points where a bundle branches: three or more directions meet among connectors that share an end (the same target,
  * or the same source). Lines that merely cross never make a dot, so each dot means exactly one shared route.
  */
-function findJunctions(edges) {
+function findJunctions(edges, apart = false) {
   const groups = new Map();
   for (const e of edges) {
-    for (const k of [`to:${e.to}:${e.kind || ''}`, `from:${e.from}:${e.kind || ''}`]) {
+    for (const k of [`to:${e.to}:${e.kind || ''}`, ...(apart ? [] : [`from:${e.from}:${e.kind || ''}`])]) {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(e);
     }

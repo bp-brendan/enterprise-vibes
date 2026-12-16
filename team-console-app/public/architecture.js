@@ -17,6 +17,8 @@ export function initArchitectureUi(helpers) {
 
 // Fit never makes a resource smaller than a 44px target (64px nodes at 0.7 are 45px).
 const FIT_MIN = 0.7;
+/** Connections open whole, even when small: the picture is the answer, and zooming in is one click. */
+const FIT_MIN_CONNECTIONS = 0.4;
 const fileSafe = (s) => String(s || 'project').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60);
 
 function download(name, blob) {
@@ -573,7 +575,7 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
       label: `${title}. Arrow keys pan, plus and minus zoom, 0 fits. Tab to the ${estimate ? 'services' : 'resources'}, then arrow keys move between them, Enter selects, Escape clears.`,
       describedBy: `${summaryId} ${helpId}`,
       size: layout,
-      fitMin: FIT_MIN,
+      fitMin: connections ? FIT_MIN_CONNECTIONS : FIT_MIN,
       panel: () => inspect,
       hitId: (t) => t.closest?.('[data-node-id]')?.getAttribute('data-node-id') || '',
       onTap: (id) => {

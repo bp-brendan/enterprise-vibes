@@ -4,6 +4,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
+- **See what's set up to connect to what** ([docs](../docs/team-console.md#live-architecture)). Project diagrams have a third view, **Connections**. It draws a line only where a setting names the other side, and tells you which. It shows the setup, not real traffic, and lists what it can't place. Setting values never leave the server.
 - **Undeploying Workplane through IBM Cloud Projects works.** It could fail on the watsonx.ai project behind Ask, as it did for Enterprise Vibes Clubhouse. Workplane now looks after that project itself, and neither an update nor an undeploy depends on it.
   - **It stays when you undeploy, unless you delete it first** in **Customize → AI → Team AI assistant**. It costs nothing by itself. If watsonx refuses, Workplane says so and who can delete it, and you can undeploy all the same. [What stays behind](../docs/undeploy.md#what-stays-behind).
   - If it's gone, Ask says so and what to do: change the new hidden input `renew_ai_project` to any new value and deploy. A deploy never fails because of it. An Admin can add themselves to the project with **Add me as an Admin**; removing someone from Workplane doesn't remove them from the project.

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildGraph, DEMO_STATES, sanitizeState } from '../src/architecture.js';
+import { edgeSegments, layoutGraph } from '../public/architectureLayout.js';
 import { connectionsGraph, connectionsText } from '../public/connections.js';
 
 const G = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
@@ -81,4 +82,33 @@ test('the retail sample: deterministic, says what it is, and lists what it could
   assert.match(connectionsText(c), /doesn’t show real traffic/);
   assert.ok(c.unconnected.some((n) => n.name === 'watsonx_governance'));
   assert.ok(connectionsGraph(g(), { everything: true }).connections.length > c.connections.length);
+});
+
+/** Places where two connectors to different targets touch other than by crossing: overlapping, or one ending on the other. */
+function misreadable(edges) {
+  const bad = [];
+  const on = ([x1, y1, x2, y2], [x, y]) => x >= x1 && x <= x2 && y >= y1 && y <= y2;
+  for (let i = 0; i < edges.length; i += 1) {
+    for (let j = i + 1; j < edges.length; j += 1) {
+      const [a, b] = [edges[i], edges[j]];
+      if (a.to === b.to) continue;
+      const touch = (p, q) => p.points.some((pt) => edgeSegments(q).some((s) => on(s, pt)));
+      if (touch(a, b) || touch(b, a)) bad.push(`${a.from}>${a.to} / ${b.from}>${b.to}`);
+    }
+  }
+  return bad;
+}
+
+test('lines share a route only on the way to one resource, so a join can’t be misread', () => {
+  for (const name of Object.keys(DEMO_STATES)) {
+    for (const everything of [false, true]) {
+      const g = connectionsGraph(buildGraph(sanitizeState(DEMO_STATES[name]('us-south'))), { everything });
+      assert.deepEqual(misreadable(layoutGraph(g).edges), [], `${name}, ${everything ? 'everything' : 'apps and data'}`);
+    }
+  }
+});
+
+test('the check above would catch the shared lines the other views use', () => {
+  const g = connectionsGraph(buildGraph(sanitizeState(DEMO_STATES['retail-platform-prod']('us-south'))));
+  assert.ok(misreadable(layoutGraph({ ...g, apart: false }).edges).length);
 });

@@ -59,6 +59,7 @@ export function connectionsGraph(data, { everything = false } = {}) {
     hidden: all.length - shown.length,
     unconnected: (data?.nodes || []).filter((n) => !found.has(n.id) && TALKERS.test(n.type) && TALKER_LANES.includes(n.lane)),
     plumbing: null,
+    apart: true,
     notes: [CONNECTIONS_NOTE],
     lineWords: {
       depends: 'Set up to connect (arrow points to what is called)',
