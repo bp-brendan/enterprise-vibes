@@ -96,6 +96,12 @@ test('template tags: the "Deploys to your group" note opens on click only, float
   btn.click();
   outside({ target: note });
   assert.deepEqual(state(), [false, 'true'], 'a click on the note keeps it');
+  const leave = (to) => { const e = new Event('focusout', { bubbles: true }); e.relatedTarget = to; btn.dispatchEvent(e); };
+  leave(tag.parentNode);
+  assert.deepEqual(state(), [false, 'true'], 'so does focus landing on the card around it');
+  leave(deploy);
+  assert.deepEqual(state(), [true, 'false'], 'tabbing away closes it');
+  btn.click();
   outside({ target: deploy });
   assert.deepEqual([...state(), outside], [true, 'false', null], 'a click elsewhere closes it');
   // Out of the flow, above the tags: opening it can't move the Deploy button under them, or cover it.

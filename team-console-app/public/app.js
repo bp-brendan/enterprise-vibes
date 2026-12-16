@@ -4451,7 +4451,8 @@ function whyTag(text, why) {
       show(false);
     }
   });
-  btn.addEventListener('focusout', (e) => { if (e.relatedTarget) show(false); });
+  // Selecting the note's text moves focus to the card around it: that isn't leaving.
+  btn.addEventListener('focusout', (e) => { if (e.relatedTarget && !e.relatedTarget.contains(tag)) show(false); });
   const tag = el('span', { class: 'tc-tag tc-tag-quiet tc-tag-why' }, [el('span', { text }), btn, tip]);
   return tag;
 }
