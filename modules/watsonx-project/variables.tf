@@ -33,3 +33,14 @@ variable "member" {
   type        = object({ id = string, name = string })
   description = "The app's trusted profile, which becomes the project's Admin: its profile ID (\"Profile-...\") and name."
 }
+
+variable "release" {
+  type        = string
+  description = "The app's image. An update runs the script again."
+}
+
+variable "renew" {
+  type        = string
+  default     = ""
+  description = "Any new value runs the script again, so a deleted project comes back."
+}

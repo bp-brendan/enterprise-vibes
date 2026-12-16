@@ -14,15 +14,15 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const NAME = 'clubhouse-ab12-watsonx';
 const PROFILE = 'Profile-11111111-2222-3333-4444-555555555555';
 const OWNER = { email: 'owner@workplane.example' };
-const CONFIG = { watsonxEnabled: true, watsonxMock: false, watsonxProjectId: '', watsonxProjectName: NAME, watsonxProjectsApi: 'https://wx.example', watsonxProjectsUi: 'https://wx-ui.example', trustedProfileId: PROFILE };
+const CONFIG = { watsonxEnabled: true, watsonxMock: false, watsonxProjectId: '', watsonxProjectName: NAME, watsonxProjectsApi: 'https://wx.example', watsonxProjectsUi: 'https://wx-ui.example', trustedProfileId: PROFILE, watsonxStorageGuid: 'cos-1', watsonxRuntimeGuid: 'rt-1' };
 const SECRET = 'cos-hmac-not-for-anyone'; // pragma: allowlist secret
 
 /** A watsonx with projects and members. `hooks.answer(method, path)` may replace an answer with a status. */
 function fakeWatsonx({ role = 'admin', pending = true } = {}) {
   const w = { projects: new Map(), calls: [], hooks: {}, seq: 0, record: null };
-  w.add = (name = NAME, myRole = role) => {
+  w.add = (name = NAME, myRole = role, storage = 'cos-1', runtime = 'rt-1') => {
     const id = `00000000-0000-4000-8000-${String((w.seq += 1)).padStart(12, '0')}`;
-    w.projects.set(id, { name, members: myRole ? [{ user_name: PROFILE, id: PROFILE, role: myRole, type: 'profile', state: 'ACTIVE' }] : [] });
+    w.projects.set(id, { name, storage, runtime, members: myRole ? [{ user_name: PROFILE, id: PROFILE, role: myRole, type: 'profile', state: 'ACTIVE' }] : [] });
     return id;
   };
   const json = (body, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), { status });
@@ -35,7 +35,7 @@ function fakeWatsonx({ role = 'admin', pending = true } = {}) {
     if (forced) return new Response(JSON.stringify({ reason: 'forced' }), { status: forced, headers: { 'x-global-transaction-id': 'txn-7' } });
     const member = (p) => p?.members.some((m) => m.id === PROFILE);
     if (u.pathname === '/v2/projects') {
-      const all = [...w.projects].filter(([, p]) => member(p)).map(([id, p]) => ({ metadata: { guid: id }, entity: { name: p.name, storage: { properties: { credentials: { admin: { secret_access_key: SECRET } } } } } }));
+      const all = [...w.projects].filter(([, p]) => member(p)).map(([id, p]) => ({ metadata: { guid: id }, entity: { name: p.name, compute: [{ type: 'machine_learning', guid: p.runtime }], storage: { guid: p.storage, properties: { credentials: { admin: { secret_access_key: SECRET } } } } } }));
       const from = Number(u.searchParams.get('bookmark') || 0);
       const size = w.pageSize || 100;
       return json({ resources: all.slice(from, from + size), bookmark: from + size < all.length ? String(from + size) : '' });
@@ -79,46 +79,89 @@ test('the app finds its project by name, on any page, keeps the ID and asks only
   assert.deepEqual(w.record, { id, deletedAt: '' });
 });
 
+test('an update goes on with the ID it used before, also when watsonx refuses to list or describe projects', async () => {
+  for (const listing of [403, 401, 500, 'down', undefined]) {
+    const w = fakeWatsonx({ role: 'editor' });
+    const id = w.add();
+    w.hooks.answer = (_m, p) => (p === '/v2/projects' ? listing : undefined);
+    const app = w.app({ watsonxKnownProjectId: id });
+    assert.equal(await app.id(), id, `${listing}`);
+    assert.deepEqual(w.calls, [], 'without asking watsonx at all');
+    assert.equal((await app.status(OWNER)).state, 'ready');
+    assert.equal(await app.afterRefusal(403), '');
+    assert.equal(await w.app().id(), id, 'and it is kept in the bucket');
+  }
+  // The same without the ID: this is what an update must not depend on.
+  const w = fakeWatsonx();
+  w.add();
+  w.hooks.answer = () => 403;
+  await assert.rejects(w.app().id(), /can't reach its watsonx.ai project/);
+});
+
+test('once the old project is gone, the known ID is not used again', async () => {
+  const w = fakeWatsonx();
+  const id = w.add();
+  let clock = Date.now();
+  const app = w.app({ watsonxKnownProjectId: id }, { now: () => clock });
+  await app.id();
+  await app.remove();
+  await assert.rejects(w.app({ watsonxKnownProjectId: id }).id(), /was deleted on/);
+  const next = w.add();
+  clock += 61_000;
+  assert.equal(await app.id(), next);
+  assert.equal(await w.app({ watsonxKnownProjectId: id }).id(), next);
+});
+
+test('it takes only the project with this name, storage and runtime, and never guesses between two', async () => {
+  for (const other of [['cos-2', 'rt-1'], ['cos-1', 'rt-2']]) {
+    const w = fakeWatsonx();
+    w.add(NAME, 'admin', ...other);
+    const s = await w.app().status(OWNER);
+    assert.deepEqual([s.state, s.canDelete], ['missing', undefined]);
+    assert.match(s.message, /uses other storage or another watsonx.ai Runtime/);
+    const mine = w.add();
+    assert.equal(await w.app().id(), mine);
+  }
+  const two = fakeWatsonx();
+  const ids = [two.add(), two.add()];
+  await assert.rejects(two.app().id(), (e) => e.expose && ids.every((x) => e.message.includes(x)) && /doesn't guess/.test(e.message));
+  assert.equal(two.record, null);
+});
+
 test('an updated deployment: the app is an Editor of its old project, AI works, and what it cannot do is said', async () => {
   const w = fakeWatsonx({ role: 'editor' });
   const id = w.add();
   const app = w.app();
   assert.equal(await app.id(), id);
   const s = await app.status(OWNER);
-  assert.deepEqual([s.state, s.canDelete, s.youAreAdmin], ['ready', false, false]);
+  assert.deepEqual([s.state, s.canDelete, s.youAreAdmin, s.canAddYou], ['ready', false, false, false]);
   assert.match(s.joinSteps, /Manager role on the IBM Cloud Pak for Data service .* Join as admin/);
   assert.match(s.deleteNote, /Delete it in watsonx/);
-  assert.deepEqual(writes(w), [], 'nothing is tried that cannot work');
   await assert.rejects(app.remove(), (e) => e.expose && /refused to delete the AI project \(status 403\)/.test(e.message) && /You can undeploy all the same/.test(e.message) && /Join as admin/.test(e.message));
+  assert.equal(w.record.id, id);
 });
 
-test('the owner becomes an Admin by email alone; if watsonx refuses, the Join as admin step shows, and it is tried once a day', async () => {
+test('the owner is offered a place and added only when they ask; if watsonx refuses, the Join as admin steps show', async () => {
   const w = fakeWatsonx();
   const id = w.add();
-  const s = await w.app().status(OWNER);
-  assert.deepEqual([s.youAreAdmin, s.canDelete, s.joinSteps], [true, true, undefined]);
-  assert.deepEqual(w.projects.get(id).members[1], { user_name: OWNER.email, role: 'admin', type: 'user', state: 'PENDING' });
+  const app = w.app();
+  const s = await app.status(OWNER);
+  assert.deepEqual([s.youAreAdmin, s.canAddYou, s.canDelete], [false, true, true]);
+  assert.match(s.offer, /The studio can add owner@workplane\.example/);
+  assert.deepEqual(writes(w), [], 'looking changes nothing');
+  assert.deepEqual(await app.addMe(OWNER), { ok: true });
+  assert.deepEqual(w.projects.get(id).members[1], { user_name: OWNER.email, role: 'admin', state: 'PENDING', type: 'user' });
+  assert.deepEqual([(await app.status(OWNER)).youAreAdmin, (await app.status(OWNER)).canAddYou], [true, false]);
+  await app.addMe(OWNER);
+  assert.equal(writes(w).length, 1, 'not added twice');
+  assert.deepEqual([(await app.status()).canAddYou, /be an Admin of it/.test((await app.status()).joinSteps)], [false, true], 'nobody real signed in: no offer');
   const no = fakeWatsonx({ pending: false });
   no.add();
-  let clock = Date.now();
-  const app = no.app({}, { now: () => clock });
-  for (let i = 0; i < 3; i += 1) {
-    const r = await app.status(OWNER);
-    assert.deepEqual([r.state, r.youAreAdmin], ['ready', false]);
-    assert.match(r.joinSteps, /^You can't open this project in watsonx yet\. Someone with the Manager role/);
-  }
-  assert.equal(writes(no).length, 1);
-  clock += 25 * 3600_000;
-  await app.status(OWNER);
-  assert.equal(writes(no).length, 2);
-  const early = fakeWatsonx();
-  early.add();
-  for (const email of ['deployer@ibm-cloud', 'developer@local.enterprise-vibes', '']) assert.equal((await early.app().status({ email })).youAreAdmin, false);
-  assert.deepEqual(writes(early), [], 'a launch-link session without a known owner invites nobody');
+  await assert.rejects(no.app().addMe(OWNER), (e) => e.expose && /didn't add you \(status 400\)/.test(e.message) && /Join as admin/.test(e.message));
   // Workplane knows the Admin's IAM ID.
   const ids = fakeWatsonx({ pending: false });
   const p = ids.add();
-  assert.equal((await ids.app().status({ ...OWNER, iamId: 'IBMid-1' })).youAreAdmin, true);
+  await ids.app().addMe({ ...OWNER, iamId: 'IBMid-1' });
   assert.deepEqual([ids.projects.get(p).members[1].id, ids.projects.get(p).members[1].state], ['IBMid-1', 'ACTIVE']);
 });
 
@@ -130,7 +173,7 @@ test('deleting it: AI is off and says so, and the project the next deploy makes 
   await app.id();
   assert.deepEqual(await app.remove(), { ok: true });
   assert.equal(w.projects.has(id), false);
-  await assert.rejects(app.id(), (e) => e.expose && /deleted on 2026-12-16/.test(e.message) && /deploy again/.test(e.message));
+  await assert.rejects(app.id(), (e) => e.expose && /deleted on 2026-12-16/.test(e.message) && /renew_ai_project/.test(e.message));
   assert.equal((await app.status(OWNER)).state, 'deleted');
   const next = w.add();
   clock += 61_000;
@@ -141,7 +184,7 @@ test('never made, deleted in watsonx, or watsonx silent: each says what to do, a
   const none = fakeWatsonx();
   const s = await none.app().status(OWNER);
   assert.equal(s.state, 'missing');
-  assert.match(s.message, /Deploy again in IBM Cloud Projects/);
+  assert.match(s.message, /change the hidden input renew_ai_project to any new value and deploy/);
   assert.match(s.joinSteps, new RegExp(PROFILE));
   const gone = fakeWatsonx();
   const id = gone.add();
@@ -161,11 +204,26 @@ test('never made, deleted in watsonx, or watsonx silent: each says what to do, a
     fresh.hooks.answer = () => answer;
     await assert.rejects(fresh.app().id(), (e) => e.expose && /can't reach its watsonx.ai project right now/.test(e.message));
   }
+  // 403 is not "gone": nothing is forgotten, and a refused delete is never recorded as one.
+  const closed = fakeWatsonx();
+  const closedId = closed.add();
+  const c = closed.app();
+  await c.id();
+  closed.hooks.answer = (_m, p) => (p.includes(closedId) ? 403 : undefined);
+  closed.projects.get(closedId).name = 'not listed under its name';
+  const seen = await c.status(OWNER);
+  assert.deepEqual([seen.state, closed.record.id], ['unknown', closedId]);
+  assert.match(seen.message, /doesn't let the studio see its AI project/);
+  await assert.rejects(c.remove(), /refused to delete the AI project \(status 403/);
+  assert.deepEqual([closed.record.id, closed.record.deletedAt], [closedId, '']);
+  // But when another one is there for it, that's used.
+  const fresh = closed.add();
+  assert.equal(await c.afterRefusal(403), fresh);
   const refusing = fakeWatsonx();
   refusing.add();
   refusing.hooks.answer = (m) => (m === 'DELETE' ? 500 : undefined);
   const r = refusing.app();
-  await assert.rejects(r.remove(), (e) => e.expose && /status 500, transaction ID txn-7/.test(e.message) && /still there/.test(e.message) && /You can undeploy all the same/.test(e.message) && /Join as admin/.test(e.message));
+  await assert.rejects(r.remove(), (e) => e.expose && /status 500, transaction ID txn-7/.test(e.message) && /You can undeploy all the same/.test(e.message) && /Join as admin/.test(e.message));
   assert.equal((await r.status(OWNER)).state, 'ready', 'still there');
   // An error, but the project is gone: that's a delete.
   const odd = fakeWatsonx();
@@ -224,6 +282,14 @@ test('the studio: only its owner reads or deletes the AI project, and no key of 
     const text = await res.text();
     assert.equal(res.status, 200, text);
     assert.equal(JSON.parse(text).project.state, 'ready');
+    assert.equal(JSON.parse(text).project.canAddYou, false, 'a launch link is not a sign-in');
+    const join = (cookie) => fetch(`${base}/api/ai-project`, { method: 'POST', headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal((await join(headers.Cookie)).status, 403);
+    const signedIn = (session) => app.auth.buildSessionCookieHeader({ email: 'typed@workplane.example', ep: 0, method: 'appid-oidc', ...session }, false).split(';')[0];
+    await app.storage.claimOwner('typed@workplane.example');
+    app.auth.setOwnerCache('typed@workplane.example');
+    assert.equal((await join(signedIn({ idp: 'cloud_directory' }))).status, 403, 'an address typed into the studio');
+    assert.equal((await join(signedIn({ idp: 'google' }))).status, 200, 'Google vouches for it');
     assert.ok(!text.includes(SECRET) && !JSON.stringify(w.record).includes(SECRET));
     assert.equal((await fetch(`${base}/api/ai-project`, { method: 'DELETE', headers })).status, 200);
     assert.equal(w.projects.has(id), false);
@@ -235,7 +301,7 @@ test('the studio: only its owner reads or deletes the AI project, and no key of 
 });
 
 /** Runs the deploy step with a stub curl that answers from a list, and records what it was asked. */
-async function deployStep(answers) {
+async function deployStep(answers, env = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ev-step-'));
   await fs.writeFile(path.join(dir, 'answers'), answers.map(([status, body = '', exit = 0]) => `${status}\t${exit}\t${body}`).join('\n') + '\n');
   await fs.writeFile(path.join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -251,18 +317,19 @@ printf '%s' "$line" | cut -f 1 | tr -d '\\n'
 exit "$(printf '%s' "$line" | cut -f 2)"
 `, { mode: 0o755 });
   const result = await new Promise((resolve) => {
-    execFile('/bin/sh', [path.join(ROOT, 'modules/watsonx-project/scripts/ensure-project.sh')], { env: { PATH: `${dir}:${process.env.PATH}`, API: 'https://wx.example', UI: 'https://wx-ui.example', PROJECT_NAME: NAME, PROFILE_ID: PROFILE, PROFILE_NAME: 'studio-profile', IAM_TOKEN: 'Bearer very-secret', PROJECT: '{"name":"x"}', MEMBERS: '{"members":[]}', MEMBER_UPDATE: '{"members":[1]}' } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: stdout + stderr }));
+    execFile('/bin/sh', [path.join(ROOT, 'modules/watsonx-project/scripts/ensure-project.sh')], { env: { PATH: `${dir}:${process.env.PATH}`, API: 'https://wx.example', UI: 'https://wx-ui.example', PROJECT_NAME: NAME, PROFILE_ID: PROFILE, PROFILE_NAME: 'studio-profile', IAM_TOKEN: 'Bearer very-secret', PROJECT: '{"name":"x"}', MEMBERS: '{"members":[]}', MEMBER_UPDATE: '{"members":[1]}', STORAGE_GUID: 'cos-1', RUNTIME_GUID: 'rt-1', COMPUTE: '{"compute":[]}', ...env } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: stdout + stderr }));
   });
   const args = (await fs.readFile(path.join(dir, 'args'), 'utf8')).trim().split('\n');
   const stdin = await fs.readFile(path.join(dir, 'stdin'), 'utf8');
   await fs.rm(dir, { recursive: true, force: true });
-  return { ...result, args, stdin, asked: args.map((a) => a.match(/-X (\w+) https:\/\/wx\.example(\S+)/).slice(1).join(' ')) };
+  return { ...result, args, stdin, asked: args.map((a) => (a.match(/-X (\w+) https:\/\/wx\.example(\S+)/) || ['', 'other', a]).slice(1).join(' ')) };
 }
 const ID = 'b2549f22-7565-4193-9434-9b77e15757cc';
 const MADE = [201, `{"location":"/v2/projects/${ID}","transaction_detail":{"id":"dcff12a9-3f9e-4d10-b4c4-f121f681d81b"}}`];
 
 const TAKEN = [400, '{"reason":"Project name is not unique"}'];
-const LIST = [200, JSON.stringify({ resources: [{ metadata: { guid: 'x' }, entity: { name: `${NAME}-2` } }, { metadata: { guid: ID }, entity: { name: NAME, storage: { properties: { key: SECRET } } } }] })];
+const listOf = (storage = 'cos-1', runtime = 'rt-1') => [200, JSON.stringify({ resources: [{ metadata: { guid: 'x' }, entity: { name: `${NAME}-2` } }, { metadata: { guid: ID }, entity: { name: NAME, compute: [{ guid: runtime }], storage: { guid: storage, properties: { key: SECRET } } } }] })];
+const LIST = listOf();
 const AS = (role, id = PROFILE) => [200, JSON.stringify({ members: [{ id, user_name: id, role }] })];
 
 test('the deploy step makes the project once with the app as Admin, and never fails the deploy', async () => {
@@ -273,7 +340,11 @@ test('the deploy step makes the project once with the app as Admin, and never fa
     ['an older project the app was never added to', [TAKEN, LIST, AS('viewer', 'Profile-other'), [200]], 4, /app is now an Admin of it/],
     ['an older project on the second page', [TAKEN, [200, '{"resources":[{"metadata":{"guid":"x"},"entity":{"name":"other"}}],"bookmark":"a b"}'], LIST, AS('admin')], 4, /app as Admin\.$/],
     ['an older project, refused', [TAKEN, LIST, AS('editor'), [403, '{"reason":"no"}']], 4, /couldn't be made an Admin of it \(HTTP 403/],
-    ['an older project, another deployer', [TAKEN, [200, '{"resources":[]}']], 2, /isn't a member of it, so the app's role in it stays as it is/],
+    ['an older project, another deployer', [TAKEN, [200, '{"resources":[]}']], 2, /isn't a member of it.*nothing was changed/],
+    ['same name, other storage', [TAKEN, listOf('cos-2')], 2, /other storage, so nothing was changed/],
+    ['two with this name', [TAKEN, [200, JSON.stringify({ resources: [1, 2].map((n) => ({ metadata: { guid: `p${n}` }, entity: { name: NAME } })) })]], 2, /WARNING: There are several/],
+    ['another runtime: connected', [TAKEN, listOf('cos-1', 'rt-2'), [200], AS('admin')], 4, /now with this deployment's watsonx.ai Runtime, with the app as Admin/],
+    ['an expired sign-in', [[401, '{}']], 1, /WARNING: .*sign-in had expired.*renew_ai_project to any new value and deploy/],
     ['an older project, no list', [TAKEN, [500, 'x']], 2, /is there already/],
     ['another 400', [[400, '{"reason":"storage is invalid"}']], 1, /WARNING: .*storage is invalid/],
     ['not allowed', [[403, '{"reason":"no"}']], 1, /WARNING: .*Administrator and Manager on the Object Storage instance/],
@@ -293,13 +364,15 @@ test('the deploy step makes the project once with the app as Admin, and never fa
     assert.ok(r.args.every((a) => /--connect-timeout \d+ -m \d+/.test(a)), 'every call has a time limit');
     assert.ok(!r.args.join().includes('very-secret') && !r.out.includes('very-secret') && r.stdin.includes('very-secret'), 'the token goes over stdin only');
   }
+  const script = await fs.readFile(path.join(ROOT, 'modules/watsonx-project/scripts/ensure-project.sh'), 'utf8');
+  assert.doesNotMatch(script, /\/tmp\//, 'nothing is run from a shared folder');
   const r = await deployStep([MADE, [200]]);
   assert.deepEqual(r.asked, ['POST /transactional/v2/projects?verify_unique_name=true', `POST /v2/projects/${ID}/members`]);
 });
 
 test('nothing in Terraform deletes the project or reads it: only the script asks watsonx, and only when deploying', async () => {
   const tf = await fs.readFile(path.join(ROOT, 'modules/watsonx-project/main.tf'), 'utf8');
-  assert.doesNotMatch(tf, /when\s*=\s*destroy|restapi_object|data "http"/);
+  assert.doesNotMatch(tf, /when\s*=\s*destroy|restapi_object|data "http"|timestamp\(\)/);
   for (const f of ['solutions/quickstart/main.tf', 'modules/team-console-core/main.tf']) {
     const s = await fs.readFile(path.join(ROOT, f), 'utf8');
     assert.match(s, /create_watsonx_ai_project\s+= false/);

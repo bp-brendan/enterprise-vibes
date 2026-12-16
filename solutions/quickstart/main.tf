@@ -114,6 +114,19 @@ module "watsonx_project" {
   }
   iam_token = local.deployer_iam_token
   member    = ibm_iam_trusted_profile.studio
+  release   = local.effective_image
+  renew     = var.renew_ai_project
+}
+
+# The ID an earlier release used. This resource added the app to the project then, and its triggers, kept as they are in the
+# state, still name it. The app goes on with that ID, so an update doesn't depend on finding the project. "" otherwise.
+resource "terraform_data" "watsonx_project_member" {
+  count            = local.create_watsonx_ai ? 1 : 0
+  triggers_replace = { project_id = "" }
+
+  lifecycle {
+    ignore_changes = [triggers_replace]
+  }
 }
 
 # Releases before this one had the project in Terraform's state, under IBM's module. Forget it there and leave the project
@@ -820,6 +833,24 @@ resource "ibm_code_engine_app" "studio" {
     type  = "literal"
     name  = "WATSONX_PROJECT_NAME"
     value = local.create_watsonx_ai ? local.watsonx_project_name : ""
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_KNOWN_PROJECT_ID"
+    value = try(tostring(terraform_data.watsonx_project_member[0].triggers_replace.project_id), "")
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_STORAGE_GUID"
+    value = split(":", local.cos_crn)[7]
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_RUNTIME_GUID"
+    value = local.watsonx_runtime_guid
   }
 
   run_env_variables {

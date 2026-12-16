@@ -8283,6 +8283,15 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         const { project: p } = await api('/api/ai/project').catch(() => ({ project: null }));
         aiProjectBox.hidden = !p;
         if (!p) return;
+        const addBtn = p.canAddYou && el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle tc-btn-sm',
+          text: 'Add me as an Admin',
+          onClick: async (ev) => {
+            ev.currentTarget.disabled = true;
+            await showAiProject(await api('/api/ai/project', { method: 'POST', body: '{}' }).then(() => "You're an Admin of the AI project. watsonx may ask you to accept an invitation first.", (err) => err.message));
+          }
+        });
         const delBtn = p.canDelete && ui.confirmButton({
           text: 'Delete AI project',
           confirmText: 'Click again to delete',
@@ -8294,10 +8303,11 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         });
         aiProjectBox.replaceChildren(...[
           el('span', { class: 'tc-label', text: 'AI project' }),
-          el('span', { class: 'tc-muted-sm', text: [p.name ? `${p.name}.` : '', p.message, p.deleteNote, p.canDelete && 'Deleting it turns Ask off until Workplane is deployed again, which makes a new one.'].filter(Boolean).join(' ') }),
+          el('span', { class: 'tc-muted-sm', text: [p.name ? `${p.name}.` : '', p.message, p.deleteNote, p.canDelete && 'Deleting it turns Ask off until someone changes the hidden input renew_ai_project and deploys Workplane.', p.offer].filter(Boolean).join(' ') }),
           p.joinSteps && el('span', { class: 'tc-muted-sm', text: p.joinSteps }),
+          p.peopleNote && el('span', { class: 'tc-muted-sm', text: p.peopleNote }),
           el('span', { class: 'tc-muted-sm', role: 'status', text: said }),
-          el('div', { class: 'tc-btn-group' }, [p.url && el('a', { class: 'tc-btn-subtle tc-btn-sm', href: p.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open in watsonx' }), delBtn].filter(Boolean))
+          el('div', { class: 'tc-btn-group' }, [p.url && el('a', { class: 'tc-btn-subtle tc-btn-sm', href: p.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open in watsonx' }), addBtn, delBtn].filter(Boolean))
         ].filter(Boolean));
       };
       showAiProject();

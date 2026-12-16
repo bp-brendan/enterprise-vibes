@@ -810,6 +810,14 @@
               "description": "Optional IPv4 addresses, CIDR subnets or ranges added to the CBR zone (e.g. 203.0.113.10, 203.0.113.0/24, 203.0.113.0-203.0.113.255)."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "type": "string",
               "required": false,
@@ -1729,6 +1737,14 @@
               "description": "Optional IPv4 addresses, CIDR subnets or ranges added to the CBR zone (e.g. 203.0.113.10, 203.0.113.0/24, 203.0.113.0-203.0.113.255)."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "type": "string",
               "required": false,
@@ -2646,6 +2662,14 @@
                 }
               },
               "description": "Optional IPv4 addresses, CIDR subnets or ranges added to the CBR zone (e.g. 203.0.113.10, 203.0.113.0/24, 203.0.113.0-203.0.113.255)."
+            },
+            {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
             },
             {
               "key": "rotate_bootstrap_token",
@@ -4190,6 +4214,14 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "display_name": "New Launch Link",
               "type": "string",
@@ -5253,6 +5285,14 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "display_name": "New Launch Link",
               "type": "string",
@@ -6314,6 +6354,14 @@
               "hidden": true,
               "default_value": "",
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
+            },
+            {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
             },
             {
               "key": "rotate_bootstrap_token",

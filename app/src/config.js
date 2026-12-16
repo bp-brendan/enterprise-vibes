@@ -103,6 +103,10 @@ export function loadConfig(env = process.env) {
     watsonxProjectId: (env.WATSONX_PROJECT_ID || '').trim(),
     // The project this deployment made: found by name (src/watsonxProject.js), because only existing ones have a known ID.
     watsonxProjectName: (env.WATSONX_PROJECT_NAME || '').trim(),
+    // The ID this deployment used before the app looked after its project, kept by Terraform for updates.
+    watsonxKnownProjectId: (env.WATSONX_KNOWN_PROJECT_ID || '').trim(),
+    watsonxStorageGuid: (env.WATSONX_STORAGE_GUID || '').trim(),
+    watsonxRuntimeGuid: (env.WATSONX_RUNTIME_GUID || '').trim(),
     watsonxProjectsApi: (env.WATSONX_PROJECTS_API || '').trim().replace(/\/+$/, ''),
     watsonxProjectsUi: (env.WATSONX_PROJECTS_UI || '').trim().replace(/\/+$/, ''),
     watsonxModelId: (env.WATSONX_MODEL_ID || 'ibm/granite-4-h-small').trim(),

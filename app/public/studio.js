@@ -96,6 +96,7 @@
     aiProjectSteps: $('aiProjectSteps'),
     aiProjectMsg: $('aiProjectMsg'),
     aiProjectLink: $('aiProjectLink'),
+    aiProjectAddBtn: $('aiProjectAddBtn'),
     aiProjectDeleteBtn: $('aiProjectDeleteBtn'),
     wxProjectNotice: $('wxProjectNotice'),
     agentPanel: $('agentPanel'),
@@ -944,16 +945,25 @@
     els.wxProjectNotice.classList.toggle('hidden', !off);
     if (off) $('postureAssistant')?.querySelector('.posture-v')?.replaceChildren('Off: no AI project');
     if (!p) return;
-    els.aiProjectText.textContent = [p.name ? `${p.name}.` : '', p.message, p.deleteNote].filter(Boolean).join(' ');
+    els.aiProjectText.textContent = [p.name ? `${p.name}.` : '', p.message, p.deleteNote, p.offer].filter(Boolean).join(' ');
     els.aiProjectSteps.textContent = p.joinSteps || '';
     els.aiProjectSteps.classList.toggle('hidden', !p.joinSteps);
     els.aiProjectLink.classList.toggle('hidden', !p.url);
     if (p.url) els.aiProjectLink.href = p.url;
+    els.aiProjectAddBtn.classList.toggle('hidden', !p.canAddYou);
     els.aiProjectDeleteBtn.classList.toggle('hidden', !p.canDelete);
   }
 
+  async function joinAiProject() {
+    els.aiProjectAddBtn.disabled = true;
+    els.aiProjectMsg.textContent = 'Adding you…';
+    els.aiProjectMsg.textContent = await apiJson('/api/ai-project', { method: 'POST', body: '{}' }).then(() => "You're an Admin of the AI project. watsonx may ask you to accept an invitation first.", (err) => err.message);
+    els.aiProjectAddBtn.disabled = false;
+    await refreshAiProject().catch(() => {});
+  }
+
   async function deleteAiProject() {
-    if (!window.confirm('Delete the AI project?\n\nDo this before you undeploy, if you want nothing left behind. The AI assistant is off until you deploy again, which makes a new project. Your site is not affected.')) return;
+    if (!window.confirm('Delete the AI project?\n\nDo this before you undeploy, if you want nothing left behind. The AI assistant is then off, until you change the hidden input renew_ai_project and deploy. Your site is not affected.')) return;
     els.aiProjectDeleteBtn.disabled = true;
     els.aiProjectMsg.textContent = 'Deleting… this can take a minute.';
     try {
@@ -4030,6 +4040,7 @@
   // The preview waits for the posture: whether Vibes Data is on decides the iframe's sandbox flags.
   const posturePromise = refreshPosture();
   els.aiProjectDeleteBtn.addEventListener('click', deleteAiProject);
+  els.aiProjectAddBtn.addEventListener('click', joinAiProject);
   posturePromise.then(refreshAiProject, refreshAiProject).catch(() => {}); // only a note: the studio works without it
   const previewPromise = posturePromise
     .catch(() => {})

@@ -228,8 +228,8 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     return localDevSession(req);
   }
 
-  async function createSessionPayload(email, method) {
-    return { email, method, ep: await getEpoch() };
+  async function createSessionPayload(email, method, idp = '') {
+    return { email, method, ...(idp ? { idp } : {}), ep: await getEpoch() };
   }
 
   function buildSessionCookieHeader(sessionPayload, isHttps) {
@@ -548,7 +548,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
       };
     }
 
-    return { ok: true, email: userEmail, role: 'owner', session: await createSessionPayload(userEmail, 'appid-oidc') };
+    return { ok: true, email: userEmail, role: 'owner', session: await createSessionPayload(userEmail, 'appid-oidc', provider) };
   }
 
   // ---------- agent tokens ----------

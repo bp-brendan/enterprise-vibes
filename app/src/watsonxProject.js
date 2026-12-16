@@ -1,26 +1,26 @@
 // The app's own watsonx.ai project. Every AI call names a project its caller is a member of. The deploy makes it (there is
 // none to make if one with its name exists) with the app's trusted profile as Admin, and the app looks after it from then
-// on: it finds it among the projects it's a member of, adds the owner, and deletes it when the owner asks.
+// on: it finds it among the projects it's a member of, adds the owner when they ask, and deletes it when they ask.
 //
 // The same file runs in Enterprise Vibes Clubhouse (app/) and Workplane (team-console-app/): change both (a test compares
 // them). Documented API: https://cloud.ibm.com/apidocs/watson-data-api. A project's own record can hold storage keys, so
 // nothing from an answer is logged or returned except names, roles and IDs.
+//
+// Only a 404 means a project is gone. A 403 can also mean watsonx won't say, so the app then keeps the ID it has.
 import { httpError, logError } from './errors.js';
 
 const READ_MS = 15_000;
 const DELETE_MS = 90_000;
 const RECHECK_MS = 60_000;
-const ADD_AGAIN_MS = 24 * 60 * 60 * 1000;
 const MAX_PAGES = 10;
-const REAL_EMAIL = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 const same = (a, b) => Boolean(a) && String(a).toLowerCase() === String(b || '').toLowerCase();
-const unreadable = (status = 0) => Object.assign(httpError(503, "The AI assistant can't reach its watsonx.ai project right now: watsonx didn't answer as expected. Try again in a few minutes.", { expose: true }), { code: 'watsonx_project_unreadable', watsonxStatus: status });
+const coded = (status, code, message) => Object.assign(httpError(status, message, { expose: true }), { code });
 
 /**
- * `load` and `save` keep a small record in the app's bucket: { id, deletedAt, ownerTried: { email, at } }.
- * `appName` and `adminName` go into the texts people read.
+ * `load` and `save` keep a small record in the app's bucket: { id, goneId, deletedAt }. `appName` goes into the texts
+ * people read, and `peopleNote` is for an app whose Admins come and go.
  */
-export function createWatsonxProject(config, { iamClient, load, save, fetchImpl = globalThis.fetch, now = () => Date.now(), appName = 'the studio', deployedIn = 'IBM Cloud Projects' }) {
+export function createWatsonxProject(config, { iamClient, load, save, fetchImpl = globalThis.fetch, now = () => Date.now(), appName = 'the studio', peopleNote = '' }) {
   const name = config.watsonxProjectName || '';
   const api = config.watsonxProjectsApi || '';
   const ui = config.watsonxProjectsUi || 'https://dataplatform.cloud.ibm.com';
@@ -31,7 +31,10 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
   let missingUntil = 0;
 
   const joinSteps = `Someone with the Manager role on the IBM Cloud Pak for Data service opens ${ui}/projects, shows all active projects, finds ${name} and chooses Join as admin. An account administrator can give a person that role, and take it back afterwards: it covers every watsonx project in the account.`;
+  const renew = 'In IBM Cloud Projects, change the hidden input renew_ai_project to any new value and deploy: that makes a new one and changes nothing else.';
   const urlOf = (id) => `${ui}/projects/${encodeURIComponent(id)}?context=wx`;
+  const membersPath = (id) => `/v2/projects/${encodeURIComponent(id)}/members`;
+  const unreadable = () => coded(503, 'watsonx_project_unreadable', "The AI assistant can't reach its watsonx.ai project right now: watsonx didn't answer as expected. Try again in a few minutes.");
 
   async function call(method, path, body, ms = READ_MS) {
     const token = await iamClient.getAccessToken();
@@ -44,75 +47,97 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
     const trace = ['x-global-transaction-id', 'transaction-id'].map((h) => String(res.headers.get(h) || '').replace(/[^\w.-]/g, '').slice(0, 80)).find(Boolean) || '';
     return { status: res.status, ok: res.ok, trace, data: await res.json().catch(() => null) };
   }
-  const read = (path) => call('GET', path).catch((err) => { logError('watsonx project request failed', err); throw unreadable(); });
+  /** Like `call`, but no answer is status 0 instead of an error. */
+  const ask = (...args) => call(...args).catch((err) => { logError('watsonx project request failed', err); return { status: 0, ok: false, trace: '', data: null }; });
 
-  /** The project with this deployment's name among those the app is a member of; '' when there is none. Throws when unsure. */
-  async function find() {
+  const record = async () => (await load().catch(() => null)) || {};
+  const remember = async (patch) => save({ ...(await record()), ...patch }).catch((err) => logError('Saving the watsonx project record', err));
+
+  /** Does a project in the list use this deployment's storage and runtime? What the list leaves out can't rule it out. */
+  function fits({ entity }) {
+    const storage = entity?.storage?.guid;
+    const runtimes = (entity?.compute || []).filter((c) => c?.type === 'machine_learning' && c.guid).map((c) => c.guid);
+    return (!storage || !config.watsonxStorageGuid || same(storage, config.watsonxStorageGuid)) && (!runtimes.length || !config.watsonxRuntimeGuid || runtimes.some((g) => same(g, config.watsonxRuntimeGuid)));
+  }
+
+  /** This deployment's project among those the app is a member of; '' when there is none. Throws when it can't be sure. */
+  async function find(goneId = '') {
+    const named = [];
     let bookmark = '';
-    for (let page = 0; page < MAX_PAGES; page += 1) {
-      const res = await read(`/v2/projects?limit=100${bookmark ? `&bookmark=${encodeURIComponent(bookmark)}` : ''}`);
-      if (!res.ok || !Array.isArray(res.data?.resources)) throw unreadable(res.status);
-      const hit = res.data.resources.find((p) => p?.entity?.name === name && p?.metadata?.guid);
-      if (hit) return String(hit.metadata.guid);
+    for (let page = 1; ; page += 1) {
+      const res = await ask('GET', `/v2/projects?limit=100${bookmark ? `&bookmark=${encodeURIComponent(bookmark)}` : ''}`);
+      if (!res.ok || !Array.isArray(res.data?.resources)) throw unreadable();
+      named.push(...res.data.resources.filter((p) => p?.entity?.name === name && p?.metadata?.guid && p.metadata.guid !== goneId));
       const next = res.data.bookmark || '';
-      if (!next || next === bookmark || !res.data.resources.length) return '';
+      if (!next || next === bookmark || !res.data.resources.length) break;
+      if (page === MAX_PAGES) throw unreadable();
       bookmark = next;
     }
+    const mine = named.filter(fits);
+    if (mine.length === 1) return String(mine[0].metadata.guid);
+    if (mine.length) throw coded(503, 'watsonx_project_unclear', `The AI assistant is off: there are ${mine.length} watsonx.ai projects named ${name}, and ${appName} doesn't guess which one is its own. Delete or rename the ones that aren't (${mine.map((p) => p.metadata.guid).join(', ')}).`);
+    if (named.length) throw coded(503, 'watsonx_project_unclear', `The AI assistant is off: the watsonx.ai project named ${name} uses other storage or another watsonx.ai Runtime than this deployment, so ${appName} doesn't use it. Rename or delete it. ${renew}`);
     return '';
   }
 
-  const record = async () => (await load().catch(() => null)) || {};
-  async function remember(patch) {
-    await save({ ...(await record()), ...patch }).catch((err) => logError('Saving the watsonx project record', err));
+  function missing(rec) {
+    const text = rec.deletedAt
+      ? `The AI project was deleted on ${rec.deletedAt.slice(0, 10)}, so the AI assistant is off. To turn it on again: ${renew}`
+      : `The AI assistant is off: ${appName} has no watsonx.ai project. Either it was deleted, or the last deploy couldn't make it (its log then has a WARNING with the reason). ${renew}`;
+    return coded(503, 'watsonx_project_missing', text);
   }
 
-  function missingText(rec) {
-    if (rec.deletedAt) return `The AI project was deleted on ${rec.deletedAt.slice(0, 10)}, so the AI assistant is off. To turn it on again, deploy again in ${deployedIn}: that makes a new one.`;
-    return `The AI assistant is off: ${appName} has no watsonx.ai project. Either it was deleted, or the last deploy couldn't make it. Deploy again in ${deployedIn}: that makes a new one and changes nothing else. If that doesn't help, the deploy's log has a WARNING with the reason.`;
+  async function use(id) {
+    found = id;
+    await remember({ id, deletedAt: '' });
+    return id;
   }
 
-  /** The project's ID for an AI call. Looks it up once, then remembers it. Throws what to tell the person. */
+  /** The project's ID for an AI call. Throws what to tell the person when there is none. */
   async function id() {
     if (!managed) return config.watsonxProjectId || '';
     if (found) return found;
     const rec = await record();
     if (rec.id) return (found = rec.id);
+    // From before the app looked after it. Needs no lookup, so an update can't turn the AI off.
+    if (config.watsonxKnownProjectId && config.watsonxKnownProjectId !== rec.goneId) return use(config.watsonxKnownProjectId);
     if (missingUntil <= now()) {
-      const hit = await find();
-      if (hit) {
-        await remember({ id: hit, deletedAt: '' });
-        return (found = hit);
-      }
+      const hit = await find(rec.goneId);
+      if (hit) return use(hit);
       missingUntil = now() + RECHECK_MS;
     }
-    throw Object.assign(httpError(503, missingText(rec), { expose: true }), { code: 'watsonx_project_missing' });
-  }
-
-  /** After an AI call was refused: is the project still the app's? Returns a new ID to retry with, or '' to change nothing. */
-  async function afterRefusal(status) {
-    if (!managed || ![400, 401, 403, 404].includes(status)) return '';
-    const before = found;
-    const res = await read(`/v2/projects/${encodeURIComponent(before)}/members`).catch(() => null);
-    if (!res || ![403, 404].includes(res.status)) return ''; // still there, or can't tell
-    const hit = await find().catch(() => null);
-    if (hit === null) return '';
-    found = '';
-    missingUntil = 0;
-    await remember({ id: hit });
-    const next = await id(); // throws the plain explanation when there is none
-    return next === before ? '' : next;
-  }
-
-  async function membersOf(projectId) {
-    const res = await read(`/v2/projects/${encodeURIComponent(projectId)}/members`);
-    if (res.status === 403 || res.status === 404) return null;
-    if (!res.ok || !Array.isArray(res.data?.members)) throw unreadable(res.status);
-    return res.data.members;
+    throw missing(rec);
   }
 
   /**
-   * What the owner or an Admin sees. With `person` ({ email, iamId }), also makes them an Admin of the project when the app
-   * may, at most once a day: an undeploy leaves the project, and then somebody must be able to open and delete it.
+   * After a refusal: is there another project to use? Returns its ID, or '' to change nothing. Only when watsonx says the
+   * old one doesn't exist (404) is it forgotten; then this throws what to do if there is no other.
+   */
+  async function afterRefusal(status) {
+    if (!managed || !found || ![400, 401, 403, 404].includes(status)) return '';
+    const before = found;
+    const { status: there } = await ask('GET', membersPath(before));
+    if (there !== 403 && there !== 404) return '';
+    const gone = there === 404;
+    const hit = await find(before).catch((err) => (gone && err.code === 'watsonx_project_unclear' ? err : null));
+    if (typeof hit === 'string' && hit) return use(hit);
+    if (!gone || hit === null) return '';
+    found = '';
+    missingUntil = now() + RECHECK_MS;
+    await remember({ id: '', goneId: before });
+    throw hit || missing(await record());
+  }
+
+  async function members(projectId) {
+    const res = await ask('GET', membersPath(projectId));
+    return { status: res.status, list: res.ok && Array.isArray(res.data?.members) ? res.data.members : null };
+  }
+  const memberFor = (list, person) => (person ? list.find((m) => (m.type || 'user') === 'user' && (same(m.user_name, person.email) || same(m.id, person.iamId))) : null);
+  const appRole = (list) => list.find((m) => same(m.id, profileId) || same(m.user_name, profileId) || same(m.id, `iam-${profileId}`))?.role;
+
+  /**
+   * What the owner or an Admin sees; it changes nothing in watsonx. `person` is who's asking ({ email, iamId }), only when
+   * they signed in with an address that is really theirs: then they can be offered a place in the project.
    */
   async function status(person = null) {
     if (!config.watsonxEnabled || config.watsonxMock) return null;
@@ -120,66 +145,73 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
     const base = { managed: true, name };
     try {
       let projectId = await id();
-      let members = await membersOf(projectId);
-      if (!members) {
-        // Deleted in watsonx, or the app was taken off it.
-        projectId = await afterRefusal(404);
-        members = projectId ? await membersOf(projectId) : null;
-        if (!members) throw unreadable();
+      let m = await members(projectId);
+      if (!m.list && [403, 404].includes(m.status)) {
+        const other = await afterRefusal(m.status);
+        if (other) m = await members((projectId = other));
       }
-      const me = members.find((m) => same(m.id, profileId) || same(m.user_name, profileId) || same(m.id, `iam-${profileId}`));
-      const mine = (list) => list.find((m) => (m.type || 'user') === 'user' && (same(m.user_name, person?.email) || same(m.id, person?.iamId)));
-      const appIsAdmin = me?.role === 'admin';
-      let you = person ? mine(members) : null;
-      // Never the placeholder address of a launch-link session ("deployer@ibm-cloud").
-      if (REAL_EMAIL.test(person?.email || '') && appIsAdmin && you?.role !== 'admin') {
-        const tried = (await record()).ownerTried;
-        if (!tried || !same(tried.email, person.email) || now() - Date.parse(tried.at) > ADD_AGAIN_MS) {
-          await remember({ ownerTried: { email: person.email, at: new Date(now()).toISOString() } });
-          // Without an IAM ID only the PENDING state is possible (the API wants the ID for ACTIVE).
-          const member = { user_name: person.email, role: 'admin', type: 'user', ...(person.iamId ? { id: person.iamId, state: 'ACTIVE' } : { state: 'PENDING' }) };
-          const res = await call('POST', `/v2/projects/${encodeURIComponent(projectId)}/members`, { members: [member] }).catch(() => ({ ok: false, status: 0 }));
-          if (res.ok) you = mine((await membersOf(projectId)) || []);
-          else logError(`watsonx didn't add the owner to the AI project (${res.status})`, new Error('member not added'));
-        }
+      if (!m.list) {
+        const refused = m.status === 403;
+        return { ...base, state: 'unknown', url: urlOf(projectId), message: refused ? `watsonx doesn't let ${appName} see its AI project (status 403). The AI assistant may still work; if it doesn't, the project may be gone or ${appName} may have been taken off it.` : "watsonx can't say right now how the AI project is. The AI assistant may still work. Try again in a few minutes.", ...(refused ? { joinSteps } : {}) };
       }
-      const youAreAdmin = you?.role === 'admin';
+      const appIsAdmin = appRole(m.list) === 'admin';
+      const youAreAdmin = memberFor(m.list, person)?.role === 'admin';
+      const canAddYou = Boolean(person?.email) && appIsAdmin && !youAreAdmin;
       return {
         ...base,
         state: 'ready',
         url: urlOf(projectId),
         youAreAdmin,
+        canAddYou,
         canDelete: appIsAdmin,
-        message: `The AI assistant works through this watsonx.ai project. It stays when you undeploy, unless you delete it first. It costs nothing by itself.`,
-        ...(youAreAdmin ? {} : { joinSteps: `${person ? "You can't open this project in watsonx yet. " : ''}${joinSteps}` }),
-        ...(appIsAdmin ? {} : { deleteNote: `An earlier release made this project, so ${appName} may use it but not delete it. Delete it in watsonx, as an Admin of the project.` })
+        message: 'The AI assistant works through this watsonx.ai project. It stays when you undeploy, unless you delete it first. It costs nothing by itself.',
+        ...(canAddYou ? { offer: `You aren't an Admin of it. ${appName[0].toUpperCase()}${appName.slice(1)} can add ${person.email}, so you can open and delete it in watsonx.` } : {}),
+        ...(youAreAdmin || canAddYou ? {} : { joinSteps: `To open this project in watsonx, be an Admin of it. ${joinSteps}` }),
+        ...(appIsAdmin ? {} : { deleteNote: `An earlier release made this project, so ${appName} may use it but not delete it. Delete it in watsonx, as an Admin of the project.` }),
+        ...(peopleNote ? { peopleNote } : {})
       };
     } catch (err) {
       if (err.code === 'watsonx_project_missing') {
         const deleted = Boolean((await record()).deletedAt);
         return { ...base, state: deleted ? 'deleted' : 'missing', message: err.message, ...(deleted ? {} : { joinSteps: `If ${name} still exists but ${appName} isn't a member of it: ${joinSteps} Then they add the trusted profile ${profileId} as Admin.` }) };
       }
+      if (err.code === 'watsonx_project_unclear') return { ...base, state: 'missing', message: err.message };
       if (err.code !== 'watsonx_project_unreadable') logError('watsonx project status', err);
       return { ...base, state: 'unknown', message: "watsonx can't say right now how the AI project is. The AI assistant may still work. Try again in a few minutes." };
     }
   }
 
-  /** Deletes the project, with its bucket and keys. The AI assistant is off until the next deploy. */
+  /** Adds the person who asked as an Admin of the project. */
+  async function addMe(person) {
+    if (!managed) throw httpError(409, "This deployment uses a watsonx.ai project you chose, so people aren't added here.");
+    const projectId = await id();
+    const { list } = await members(projectId);
+    const you = memberFor(list || [], person);
+    if (you?.role === 'admin') return { ok: true };
+    // Without an IAM ID only the PENDING state is possible (the API wants the ID for ACTIVE).
+    const member = { user_name: person.email, role: 'admin', ...(person.iamId ? { id: person.iamId, state: 'ACTIVE' } : { state: 'PENDING' }) };
+    const res = you ? await ask('PATCH', membersPath(projectId), { members: [member] }) : await ask('POST', membersPath(projectId), { members: [{ ...member, type: 'user' }] });
+    if (res.ok && memberFor((await members(projectId)).list || [], person)?.role === 'admin') return { ok: true };
+    logError(`watsonx didn't add an Admin to the AI project (${res.status}${res.trace ? `, transaction ${res.trace}` : ''})`, new Error('member not added'));
+    throw httpError(502, `watsonx didn't add you${res.status ? ` (status ${res.status})` : ''}. You can get in another way: ${joinSteps}`, { expose: true });
+  }
+
+  /** Deletes the project, with its bucket and keys. The AI assistant is off until a deploy makes a new one. */
   async function remove() {
     if (!managed) throw httpError(409, "This deployment uses a watsonx.ai project you chose, so it isn't deleted here.");
     const projectId = await id();
-    const res = await call('DELETE', `/transactional/v2/projects/${encodeURIComponent(projectId)}`, null, DELETE_MS).catch((err) => { logError('Deleting the watsonx project', err); return { ok: false, status: 0 }; });
-    // Refused or no answer: look whether it's gone all the same. watsonx has refused deletes it should allow.
-    if (!res.ok && res.status !== 404 && (await membersOf(projectId).catch(() => [])) !== null) {
+    const res = await ask('DELETE', `/transactional/v2/projects/${encodeURIComponent(projectId)}`, null, DELETE_MS);
+    // Refused or no answer: it may be gone all the same, but only a 404 says so.
+    if (!res.ok && res.status !== 404 && (await members(projectId)).status !== 404) {
       logError(`watsonx didn't delete the AI project (${res.status}${res.trace ? `, transaction ${res.trace}` : ''})`, new Error('project not deleted'));
-      const why = res.status ? `watsonx refused to delete the AI project (status ${res.status}${res.trace ? `, transaction ID ${res.trace}` : ''}), so it's still there.` : "watsonx didn't answer in time, so the AI project may still be there. Look again in a few minutes.";
-      throw httpError(502, `${why} You can undeploy all the same: the project just stays, and costs nothing by itself. To delete it, open it in watsonx as an Admin of the project. If you aren't one, use the Join as admin steps shown with the project.`, { expose: true });
+      const why = res.status ? `watsonx refused to delete the AI project (status ${res.status}${res.trace ? `, transaction ID ${res.trace}` : ''}).` : "watsonx didn't answer in time, so the AI project may still be there. Look again in a few minutes.";
+      throw httpError(502, `${why} You can undeploy all the same: the project just stays, and costs nothing by itself. To delete it, open it in watsonx as an Admin of the project. ${joinSteps}`, { expose: true });
     }
     found = '';
     missingUntil = now() + RECHECK_MS;
-    await remember({ id: '', deletedAt: new Date(now()).toISOString() });
+    await remember({ id: '', goneId: projectId, deletedAt: new Date(now()).toISOString() });
     return { ok: true };
   }
 
-  return { managed, configured: managed || Boolean(config.watsonxProjectId), id, afterRefusal, status, remove };
+  return { managed, configured: managed || Boolean(config.watsonxProjectId), id, afterRefusal, status, addMe, remove };
 }

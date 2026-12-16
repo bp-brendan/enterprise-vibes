@@ -1882,10 +1882,18 @@ export function createApp(overrides = {}, deps = {}) {
       return sendJson(res, 200, { ok: true, manifest });
     }
 
-    // The watsonx.ai project behind the AI assistant: how it is, and deleting it before an undeploy.
+    // The watsonx.ai project behind the AI assistant: how it is, adding its owner, and deleting it before an undeploy.
     if (pathname === '/api/ai-project') {
       if (!session.isOwnerBrowser) return ownerOnly('The AI project');
-      if (method === 'GET') return sendJson(res, 200, { project: await watsonxProject.status(session.email ? { email: session.email } : null) });
+      // Who may be offered a place in the project: the signed-in owner, with an address Google or the company vouches for,
+      // or the one this deployment was set up with. Not a launch link, and not an address typed into the studio.
+      const real = session.method === 'appid-oidc' && (['google', 'saml'].includes(session.idp) || (Boolean(config.adminEmail) && session.email === config.adminEmail));
+      const person = real && session.email === (await auth.getOwnerEmail()) ? { email: session.email } : null;
+      if (method === 'GET') return sendJson(res, 200, { project: await watsonxProject.status(person) });
+      if (method === 'POST') {
+        if (!person) return sendJson(res, 403, { error: 'Sign in to the studio as its owner first (with Google, if you typed your address into the studio yourself).' });
+        return sendJson(res, 200, await watsonxProject.addMe(person));
+      }
       if (method === 'DELETE') return sendJson(res, 200, await watsonxProject.remove());
       return sendJson(res, 405, { error: 'Method not allowed' });
     }

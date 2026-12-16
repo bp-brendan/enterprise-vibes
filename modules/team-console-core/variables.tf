@@ -558,3 +558,10 @@ variable "event_notifications_manage_destinations" {
   default     = false
   nullable    = false
 }
+
+variable "renew_ai_project" {
+  type        = string
+  description = "Change this to any new value (for example today's date) to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+  default     = ""
+  nullable    = false
+}

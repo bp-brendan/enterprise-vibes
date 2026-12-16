@@ -38,6 +38,8 @@ def write_upgrade_test(sol, mocks, providers_block):
         body = 'terraform {\n  required_providers {\n    restapi = {\n      source = "Mastercard/restapi"\n    }\n  }\n}\n\n'
         if depth < len(parents):
             count = "" if parents[depth] == "team_console_core" else "\n  count  = 1"
+            if parents[depth] == "watsonx_ai":
+                body += 'resource "terraform_data" "watsonx_project_member" {\n  count = 1\n  triggers_replace = {\n    project_id = "b2549f22-7565-4193-9434-9b77e15757cc"\n    iam_id     = "iam-Profile-1"\n  }\n}\n\n'
             body += f'module "{parents[depth]}" {{\n  source = "./{parents[depth]}"{count}\n}}\n'
         else:
             body += 'resource "restapi_object" "configure_project" {\n  path = "/v2/projects"\n  data = "{}"\n}\n'

@@ -6,18 +6,25 @@ import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
 
 const ADMIN = 'admin@corp.example';
 
-test('only an Admin sees, opens or deletes the AI project; the delete is in Activity, and agents have no tool for it', async () => {
+test('only an Admin sees, joins or deletes the AI project, after a real sign-in and a fresh check; both are in Activity', async () => {
   const asked = [];
-  const project = { configured: true, id: async () => 'p', afterRefusal: async () => '', status: async (person) => (asked.push(person), { state: 'ready', managed: true }), remove: async () => ({ ok: true }) };
+  const project = { configured: true, id: async () => 'p', afterRefusal: async () => '', status: async (person) => (asked.push(person), { state: 'ready', managed: true }), addMe: async (person) => (asked.push(person), { ok: true }), remove: async () => ({ ok: true }) };
   const srv = await startServer(PROD_ENV, { iamService: { ...fakeIamService(), iamIdFor: () => 'IBMid-1' }, watsonxProject: project });
-  const as = (role, method = 'GET') => fetch(`${srv.baseUrl}/api/ai/project`, { method, headers: { Cookie: srv.cookieFor(role === 'admin' ? ADMIN : 'user@corp.example', role) } });
+  const call = (cookie, method = 'GET') => fetch(`${srv.baseUrl}/api/ai/project`, { method, headers: { Cookie: cookie, 'Content-Type': 'application/json' }, ...(method === 'POST' ? { body: '{}' } : {}) });
+  const cookie = (extra) => srv.auth.buildSessionCookieHeader({ email: ADMIN, name: 'Ada', initials: 'A', role: 'admin', method: 'appid-oidc', ep: 0, ...extra }, false).split(';')[0];
   try {
-    for (const method of ['GET', 'DELETE']) assert.equal((await as('user', method)).status, 403);
-    assert.equal((await (await as('admin')).json()).project.state, 'ready');
-    assert.deepEqual(asked, [{ email: ADMIN, iamId: 'IBMid-1' }]);
-    assert.equal((await as('admin', 'DELETE')).status, 200);
+    for (const method of ['GET', 'POST', 'DELETE']) assert.equal((await call(srv.cookieFor('user@corp.example', 'user'), method)).status, 403, method);
+    const launch = cookie({ method: 'bootstrap-launch-url' });
+    assert.equal((await call(launch)).status, 200);
+    assert.equal((await call(launch, 'POST')).status, 403, 'a launch link is not a sign-in');
+    assert.deepEqual(asked, [null]);
+    assert.equal((await call(cookie())).status, 200);
+    assert.equal((await call(cookie(), 'POST')).status, 200);
+    assert.deepEqual(asked.slice(1), [{ email: ADMIN, iamId: 'IBMid-1' }, { email: ADMIN, iamId: 'IBMid-1' }]);
+    assert.equal((await call(cookie(), 'DELETE')).status, 200);
     const audit = JSON.stringify(await srv.store.getAuditLog());
     assert.match(audit, /Deleted the AI project behind Ask/);
+    assert.match(audit, /Became an Admin of the AI project behind Ask/);
   } finally {
     await srv.close();
   }

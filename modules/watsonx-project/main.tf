@@ -8,8 +8,17 @@
 # (finds it among its own projects, adds the owner, deletes it when asked). Terraform never reads, changes or deletes it,
 # and an undeploy leaves it unless it was deleted in the app first.
 resource "terraform_data" "this" {
-  # Every deploy, so a project someone deleted comes back. With one in place this is a single refused request.
-  triggers_replace = timestamp()
+  # On a first deploy, an update, or when one of these changes. Not on every deploy: each plan would then show a change, which
+  # IBM Cloud Projects may report as drift. A project someone deleted comes back with a new `renew` value.
+  triggers_replace = {
+    name    = var.name
+    storage = var.cos_crn
+    runtime = var.runtime.crn
+    profile = var.member.id
+    release = var.release
+    renew   = var.renew
+    script  = filesha256("${path.module}/scripts/ensure-project.sh")
+  }
 
   provisioner "local-exec" {
     command = "sh '${path.module}/scripts/ensure-project.sh'" # warns, never fails
@@ -25,7 +34,7 @@ resource "terraform_data" "this" {
         name        = var.name
         generator   = "terraform-ibm-watsonx-ai"
         type        = "wx"
-        description = "AI project of an app deployed with Terraform. Deleting it turns the app's AI off until the next deploy."
+        description = "AI project of an app deployed with Terraform. Deleting it turns the app's AI off."
         public      = true
         tags        = ["watsonx-ai"]
         storage     = { type = "bmcos_object_storage", guid = split(":", var.cos_crn)[7], resource_crn = var.cos_crn, delegated = false }
@@ -36,6 +45,9 @@ resource "terraform_data" "this" {
       MEMBERS = jsonencode({
         members = [{ id = var.member.id, user_name = var.member.id, role = "admin", state = "ACTIVE", type = "profile" }]
       })
+      STORAGE_GUID  = split(":", var.cos_crn)[7]
+      RUNTIME_GUID  = var.runtime.guid
+      COMPUTE       = jsonencode({ compute = [{ name = var.runtime.name, guid = var.runtime.guid, type = "machine_learning", crn = var.runtime.crn, credentials = {} }] })
       MEMBER_UPDATE = jsonencode({ members = [{ id = var.member.id, user_name = var.member.id, role = "admin" }] })
     }
   }
