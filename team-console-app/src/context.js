@@ -221,7 +221,7 @@ export function buildTeamContextMd({
   }
 
   if (want.has('attention')) {
-    const blocks = (statusPulse?.blocks || []).filter((b) => b.tone && b.tone !== 'green' && b.id !== 'no-projects');
+    const blocks = (statusPulse?.blocks || []).filter((b) => b.tone && b.tone !== 'green' && b.tone !== 'neutral');
     const lines = blocks.map((b) => `- [${String(b.tone).toUpperCase()}] ${b.badge}: ${b.text}`);
     const seenText = new Set(blocks.map((b) => b.text));
     for (const st of Object.values(statusPulse?.appStatuses || {})) {
@@ -230,7 +230,7 @@ export function buildTeamContextMd({
         lines.push(`- [${String(st.tone || 'yellow').toUpperCase()}] ${st.label || 'App Status'}: ${st.title}`);
       }
     }
-    out.push('## Needs attention (status pulse)', ...(lines.length ? lines.slice(0, SECTION_CAPS.attention) : ['- Nothing pending; all healthy.']), '');
+    out.push('## Needs attention (status pulse)', ...(lines.length ? lines.slice(0, SECTION_CAPS.attention) : [statusPulse?.counts?.healthy ? '- Nothing pending; all healthy.' : '- Nothing pending. No project is deployed.']), '');
   }
 
   if (want.has('ibmstatus') && ibmStatus) {

@@ -52,7 +52,8 @@ export function deploySteps(proj) {
   const failedAt = d.stage === 'failed' ? Math.max(0, order.indexOf(d.failedStage || 'validating')) : -1;
   return order.map((k, i) => {
     let state = 'todo';
-    if (d.stage === 'failed') state = i < failedAt ? 'done' : i === failedAt ? 'failed' : 'todo';
+    if (d.unreadable) state = i < failedAt ? 'done' : i === failedAt ? 'current' : 'todo';
+    else if (d.stage === 'failed') state = i < failedAt ? 'done' : i === failedAt ? 'failed' : 'todo';
     else if (d.stage === 'deployed') state = 'done';
     else if (i < at) state = 'done';
     else if (i === at) state = 'current';
@@ -79,6 +80,7 @@ export function deployCopy(proj) {
     case 'deployed':
       return { title: 'Deployed', summary: `${name} is deployed.${d.tookMs ? ` It took ${aboutTime(d.tookMs)}.` : ''}`, tone: 'green', toast: `${name} is deployed.` };
     case 'failed':
+      if (d.unreadable) return { title: "Can't read its state", short: `Workplane can't tell how ${name}'s deploy is going. Open the project to see why.`, summary: d.reason, ids: [d.transactionId ? `Transaction ID: ${d.transactionId}` : ''].filter(Boolean).join(' · '), tone: 'red', toast: `Workplane can't tell how ${name}'s deploy is going.` };
       // `short`: for a toast, which points at the panel for the reason.
       return { title: 'Deploy failed', short: `${name} didn't deploy. Open the project to see why and try again.`, summary: `${d.reason || 'IBM Cloud Projects reported a failure.'}`, ids, tone: 'red', toast: `${name} didn't deploy: ${d.reason || 'IBM Cloud Projects reported a failure.'}` };
     default:

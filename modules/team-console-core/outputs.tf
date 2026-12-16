@@ -180,6 +180,7 @@ output "project_creators" {
     actions       = local.project_creator_actions
     existing_role = try(local.project_creator_role.display_name, "")
     commands      = local.project_creation_commands
+    changed       = local.project_creator_changed
   } : null
 }
 

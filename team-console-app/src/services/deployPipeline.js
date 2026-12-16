@@ -27,6 +27,9 @@ export function pollDelayMs(polls = 0) {
 }
 /** A deploy that hasn't finished after this long is reported as stuck rather than polled for ever. */
 export const DEPLOY_DEADLINE_MS = 4 * 60 * 60 * 1000;
+/** Reads of a deploy's state that may fail in a row (about ten minutes) before Workplane stops and says so. */
+export const UNREAD_LIMIT = 10;
+export const UNREADABLE_LABEL = "Can't read its state";
 /** How long a step that was sent may take to show in the configuration's state before it counts as never started. */
 const START_GRACE_MS = 5 * 60 * 1000;
 /** A configuration created moments ago can answer 404 until IBM Cloud Projects can read it everywhere. */
@@ -57,6 +60,16 @@ export function jobIdOf(detail, which) {
   return /^[A-Za-z0-9._:-]{1,128}$/.test(id) ? id : '';
 }
 
+const pastDeadline = (record, nowMs) => !(nowMs - Date.parse(record.startedAt || '') <= DEPLOY_DEADLINE_MS);
+const DEADLINE_REASON = `IBM Cloud hasn't finished after ${DEPLOY_DEADLINE_MS / 3_600_000} hours. Ask an Admin to check the configuration in IBM Cloud Projects.`;
+
+/** A deploy Workplane stops following because IBM Cloud doesn't let it see how it's going. That's not a failed deploy. */
+function unreadableReason(err) {
+  const status = err?.upstream?.status || 0;
+  const why = REFUSED.has(status) ? "IBM Cloud doesn't let Workplane read this project (an Admin checks that Workplane's trusted profile still has the Editor role on IBM Cloud Projects in its resource group)" : "IBM Cloud didn't answer several times in a row";
+  return `Workplane can't tell how this deploy is going: ${why}. It may still be running, or wait for its next step, in IBM Cloud Projects. Choose Deploy again when Workplane can read it.`;
+}
+
 /**
  * The state machine: given the record and the config as IBM Cloud Projects returns it, what to do next.
  * Returns { action: 'validate'|'approve'|'deploy'|'wait'|'done'|'fail', stage, reason?, jobId? }.
@@ -72,9 +85,7 @@ export function decide(record, detail, nowMs = Date.now()) {
   const code = lower(detail?.state_code);
   const lastValidated = lower(detail?.last_validated?.result);
   const lastDeployed = lower(detail?.last_deployed?.result);
-  if (nowMs - Date.parse(record.startedAt || 0) > DEPLOY_DEADLINE_MS) {
-    return { action: 'fail', stage: 'failed', reason: `IBM Cloud hasn't finished after ${DEPLOY_DEADLINE_MS / 3_600_000} hours. Ask an Admin to check the configuration in IBM Cloud Projects.` };
-  }
+  if (pastDeadline(record, nowMs)) return { action: 'fail', stage: 'failed', reason: DEADLINE_REASON };
   const sentAgo = (at) => nowMs - Date.parse(at || 0);
   const stale = (which, sentAt) => {
     const prior = record.priorJobs?.[which];
@@ -151,6 +162,7 @@ export function deployStageActivity(record) {
     case 'deployed':
       return `one click deploy: ${name} is deployed`;
     case 'failed':
+      if (record.unreadable) return `one click deploy: ${name} is no longer followed, because its state couldn't be read${ids ? ` (${ids})` : ''}`;
       return `one click deploy of ${name} failed: ${record.reason || 'IBM Cloud Projects reported a failure.'}${ids ? ` (${ids})` : ''}`;
     default:
       return `one click deploy: ${name} is ${record.stage}`;
@@ -186,7 +198,8 @@ export function publicDeployment(record, { now = Date.now(), viewer = '' } = {})
   const active = ACTIVE_STAGES.has(record.stage);
   return {
     stage: record.stage,
-    label: STAGE_LABELS[record.stage] || record.stage,
+    label: record.unreadable ? UNREADABLE_LABEL : STAGE_LABELS[record.stage] || record.stage,
+    ...(record.unreadable ? { unreadable: true } : {}),
     active: ACTIVE_STAGES.has(record.stage),
     ...(record.reason ? { reason: record.reason } : {}),
     ...(record.failedStage ? { failedStage: record.failedStage } : {}),
@@ -259,7 +272,7 @@ export function withDeployment(project, record, opts = {}) {
     const behind = deployment.finishedMs < LIST_LAG_MS && ['draft', 'validating', 'validated', 'approved', 'deploying'].includes(String(project?.status || '').toLowerCase());
     return { ...project, deployment, ...(behind ? { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', needsAttentionState: [] } : {}) };
   }
-  return { ...project, deployment, status: record.stage === 'failed' ? 'deploy_failed' : record.stage, statusLabel: deployment.label, statusTone: STAGE_TONES[record.stage] };
+  return { ...project, deployment, status: record.unreadable ? 'deploy_unknown' : record.stage === 'failed' ? 'deploy_failed' : record.stage, statusLabel: deployment.label, statusTone: record.unreadable ? 'yellow' : STAGE_TONES[record.stage], ...(record.unreadable ? { needsAttentionState: [{ event_id: 'deploy-unread', message: record.reason }] } : {}) };
 }
 
 /**
@@ -315,7 +328,7 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
     if (next.stage === 'failed' && previous !== 'failed') {
       next.failedStage = previous;
     }
-    if (next.stage === 'failed' && previous !== 'failed' && !next.reason.includes(ACCESS_HINT)) {
+    if (next.stage === 'failed' && previous !== 'failed' && !next.unreadable && !next.reason.includes(ACCESS_HINT)) {
       // No deploy authorization was set on the new configuration: a validation failure most likely comes from that.
       next.reason = SERVICES_RE.test(String(next.reason || '')) ? withAuthHint(next.reason) : record.authorized === false && previous === 'validating' && !String(next.reason || '').includes(AUTH_HINT)
         ? `${next.reason} ${AUTH_HINT}`
@@ -337,6 +350,8 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
       if (!record || !ACTIVE_STAGES.has(record.stage)) return record;
       const previous = record.stage;
       let detail;
+      // Before reading, so reads that fail can't keep a deploy going past it.
+      if (pastDeadline(record, now())) return finish(record, record.unread ? { stage: 'failed', unreadable: true, reason: unreadableReason() } : { stage: 'failed', reason: DEADLINE_REASON }, previous);
       try {
         detail = await projects.getConfigDetail(record.projectId, record.configId);
       } catch (err) {
@@ -345,8 +360,10 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
         if (!isNew && (err?.statusCode === 404 || err?.upstream?.status === 404)) {
           return finish(record, { stage: 'failed', reason: 'The configuration is no longer in IBM Cloud Projects.', transactionId: err?.upstream?.transactionId || '' }, previous);
         }
+        const unread = (record.unread || 0) + 1;
+        if (unread >= UNREAD_LIMIT) return finish(record, { stage: 'failed', unreadable: true, unread, reason: unreadableReason(err), transactionId: err?.upstream?.transactionId || '' }, previous);
         const polls = (record.polls || 0) + 1;
-        const saved = await finish(record, { polls, unread: (record.unread || 0) + 1, nextAt: new Date(now() + delayMs(polls)).toISOString() }, previous);
+        const saved = await finish(record, { polls, unread, nextAt: new Date(now() + delayMs(polls)).toISOString() }, previous);
         schedule(projectId, delayMs(polls));
         return saved;
       }

@@ -4694,6 +4694,7 @@ function openProjectOutputsDrawer(projectId) {
     };
     // A one click deploy's progress leads; then notices (if any), the actions row, the owner, then the accordions.
     if (deployBox) body.append(deployBox);
+    if (proj.timerElsewhere) body.append(ui.notice({ title: 'Its self-destruct timer doesn’t run here', text: 'This project is outside Workplane’s resource group. Workplane doesn’t undeploy anything there, so it shows no countdown.' }));
     if (firstVisitNote(proj)) body.append(ui.notice({ title: 'Signing in the first time', text: firstVisitNote(proj), className: 'tc-first-visit' }));
     body.append(
       noticesBox,

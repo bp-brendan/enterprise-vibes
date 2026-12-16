@@ -46,7 +46,7 @@ export async function runTeardown({ config, projectsService, now = () => new Dat
   const projects = await projectsService.listProjects();
   for (const p of projects) {
     const sd = p.selfDestruct;
-    if (!sd) continue;
+    if (!sd || p.outsideGroup) continue; // never in a resource group that isn't Workplane's
     summary.checked += 1;
     if (sd.teardownFailedAt || new Date(sd.expiresAt).getTime() > now().getTime()) continue;
     if (mode !== 'on') {
@@ -222,12 +222,12 @@ async function checkTornDown(ctx) {
   const live = configs.some((c) => {
     if (c.unread) return false;
     const state = lower(c.state);
-    const ask = askOf(sd, c);
     if (IN_PROGRESS.has(state)) return false;
     // A deployed version goes away with a successful undeploy, so one that's there is a new one, also under an edited
     // draft or a failed validation. Outputs say nothing: IBM Cloud still lists them after an undeploy.
     if (!AT_REST.has(state) || c.deployedVersion) return true;
-    return ask ? deployedSince(c, ask) : Boolean(c.heldState) && c.lastUndeploy !== 'succeeded';
+    // Its record went with that undeploy as well, so any deploy on record is newer: one that failed partway too.
+    return c.deployRun !== '';
   });
   if (!live) return '';
   log({ level: 'warn', msg: 'A torn down project was deployed again', projectId: p.id });

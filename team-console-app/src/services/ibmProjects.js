@@ -244,6 +244,8 @@ function classifyProjectState(configs = []) {
 const MAX_RESOURCE_CONFIGS = 5;
 const MAX_RESOURCES_PER_CONFIG = 25;
 const RESOURCE_CACHE_MS = 60 * 1000;
+/** How the trust Workplane adds ends its description, so it can tell its own from what someone added. */
+const TRUST_NOTE = '(Workplane one click deploy)';
 const TRUST_ATTEMPTS = 4;
 const TRUST_RETRY_MS = 3000;
 const GONE_CHECK_MS = 60 * 1000;
@@ -556,6 +558,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           name: p.definition?.name || p.id,
           region: p.location || config.region,
           resourceGroupId: p.resource_group_id || '',
+          ...(inOwnGroup(p) ? {} : { outsideGroup: true }),
           configCount: configs.length,
           // The teardown job must not take "couldn't read them" for "nothing left to undeploy".
           ...(configsOf[i] ? {} : { configsUnavailable: true }),
@@ -574,8 +577,11 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       }
       if (!timersOn()) return results;
       // Self-destruct timers live only in each project's IBM Cloud tags.
-      const tagged = await Promise.all(results.map(async (r) => withSelfDestruct(r, r.crn ? await getTags(r.crn).catch(() => []) : [])));
-      return tagged;
+      // Workplane runs them only in its own resource group: elsewhere a tag is another team's, and only noted.
+      return await Promise.all(results.map(async (r) => {
+        const timed = withSelfDestruct(r, r.crn ? await getTags(r.crn).catch(() => []) : []);
+        return r.outsideGroup ? { ...r, ...(timed.selfDestruct ? { timerElsewhere: true } : {}) } : timed;
+      }));
     } catch (err) {
       logError('Projects API list failed', err);
       const unavailable = keepUpstream(projectsUnavailableError(err?.message || ''), err);
@@ -904,7 +910,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       const res = await changeTrust(trustUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: projectCrn, type: 'crn', description: `IBM Cloud Projects project ${projectName} (Workplane one click deploy)`.slice(0, 250) })
+        body: JSON.stringify({ identifier: projectCrn, type: 'crn', description: `IBM Cloud Projects project ${String(projectName).slice(0, 150)} ${TRUST_NOTE}` })
       });
       if (res.ok) return { ok: true };
       const said = ibmErrorMessage(await res.text().catch(() => ''));
@@ -958,8 +964,12 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
 
   /**
    * Take projects that no longer exist off the deploy profile's trust: deleting a project in IBM Cloud leaves its CRN
-   * there. A project counts as gone only when it's missing from a complete list of Workplane's group, read after the
-   * trust was, and still can't be found a minute later: one created this moment may not be listed yet. Returns how many.
+   * there. Only trust Workplane added itself (by its description) is looked at: what someone added by hand stays.
+   *
+   * A project counts as gone only when it's missing from a complete list read after the trust was, and a minute later (one
+   * created this moment may not be listed yet) IBM Cloud answers 404 for it, right after the same identity could read
+   * another project in the group. A 401 or 403 says nothing about the project: Workplane may have lost its access, and
+   * would take the trust of every live project away. Returns how many.
    */
   async function pruneDeployTrust() {
     if (config.demoMode || !config.projectDeployTrustedProfileId || !config.resourceGroupId || !iamClient?.isConfigured?.()) return 0;
@@ -967,17 +977,19 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     const res = await fetchImpl(trustUrl().replace(/\/crn$/, ''), { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, ibmFresh: true });
     if (!res.ok) throw upstreamError('IBM Cloud IAM', res, { bodyText: await res.text().catch(() => ''), expose: false });
     const body = await res.json();
-    const trusted = (Array.isArray(body?.identities) ? body.identities : []).map((i) => String(i?.identifier || '')).filter((crn) => /^crn:v1:[^:]+:[^:]+:project:/.test(crn));
+    const trusted = (Array.isArray(body?.identities) ? body.identities : []).filter((i) => String(i?.description || '').endsWith(TRUST_NOTE)).map((i) => String(i?.identifier || '')).filter((crn) => /^crn:v1:[^:]+:[^:]+:project:/.test(crn));
     if (!trusted.length) return 0;
-    const listed = new Set((await apiList('/v1/projects', 'projects', 10, { complete: true })).map((p) => String(p.crn || '')));
+    const projects = await apiList('/v1/projects', 'projects', 10, { complete: true });
+    const listed = new Set(projects.map((p) => String(p.crn || '')));
+    const known = projects.find((p) => p?.id && inOwnGroup(p));
     const missing = trusted.filter((crn) => !listed.has(crn));
-    if (!missing.length) return 0;
+    if (!missing.length || !known) return 0;
+    const statusOf = (id) => apiGetFresh(`/v1/projects/${encodeURIComponent(id)}`).then(() => 200, (err) => err?.upstream?.status || 0);
     await sleep(GONE_CHECK_MS);
     let gone = 0;
     for (const crn of missing) {
-      // Without access to a project that's gone, IBM Cloud may say "not authorized" instead of "not found".
-      const status = await apiGetFresh(`/v1/projects/${encodeURIComponent(crn.split(':')[7] || '-')}`).then(() => 200, (err) => err?.upstream?.status || 0);
-      if ([401, 403, 404].includes(status) && (await removeDeployTrust(crn))) gone += 1;
+      if ((await statusOf(known.id)) !== 200) return gone; // no proof of access: stop
+      if ((await statusOf(crn.split(':')[7] || '-')) === 404 && (await removeDeployTrust(crn))) gone += 1;
     }
     return gone;
   }

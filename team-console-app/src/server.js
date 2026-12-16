@@ -63,6 +63,7 @@ import { allowedResourceGroups, availableResourceGroups, checkConfigResourceGrou
 import {
   EXPIRES_TAG,
   OWNER_TAG,
+  TIMER_ELSEWHERE,
   TORN_DOWN_TAG,
   WARN_BEFORE_MS,
   ephemeralPolicy,
@@ -335,9 +336,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const stayAwake = createStayAwake({
     address: overrides.ownAddress ?? (config.demoMode ? '' : ownAddress(config)),
     secret: config.sessionSecret,
-    isActive: async () => Object.values(await deployPipeline.records()).some((r) => ACTIVE_DEPLOY_STAGES.has(r?.stage)),
+    records: () => deployPipeline.records(),
     resume: () => deployPipeline.resumeDue(),
-    ...(overrides.awakeHoldMs ? { holdMs: overrides.awakeHoldMs } : {})
+    ...(overrides.stayAwake || {})
   });
   async function startDeployment(options) {
     const record = await deployPipeline.start(options);
@@ -869,6 +870,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Workplane.');
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
+    if (proj?.timerElsewhere) throw httpError(409, TIMER_ELSEWHERE);
     if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
     if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can extend its timer.");
     const policy = ephemeralPolicy(await store.getConfig());
@@ -958,7 +960,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * would let the next teardown pass undeploy what's being deployed, so tags that can't be read stop the deploy.
    */
   async function restartedTimer(proj) {
-    if (!timersOn() || typeof projectsService.readTimerTags !== 'function') return null;
+    if (!timersOn() || proj.outsideGroup || typeof projectsService.readTimerTags !== 'function') return null;
     let tags;
     try {
       tags = await projectsService.readTimerTags(proj.id, { crn: proj.crn });
@@ -3411,11 +3413,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // proxy reports as a 502/503.
   server.keepAliveTimeout = 620_000;
   server.headersTimeout = 625_000;
+  // Closing waits for open requests: the app's own must not be one of them.
+  const closeServer = server.close.bind(server);
+  server.close = (done) => {
+    stayAwake.stop();
+    return closeServer(done);
+  };
+  // A deploy that was running when the last instance stopped: carry on, without waiting for someone to visit.
+  server.on('listening', () => {
+    deployPipeline.resumeDue?.().then(() => stayAwake.whileActive()).catch((err) => logError('One click deploy resume', err));
+  });
   server.on('close', () => {
     repoSync.cancelBackgroundSync?.();
     catalogImporter.stop();
     clearInterval(notificationScanTimer);
-    stayAwake.stop();
     deployPipeline.stop?.();
   });
 

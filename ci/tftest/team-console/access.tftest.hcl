@@ -90,6 +90,37 @@ run "project_creation_uses_the_role_that_exists" {
   }
 }
 
+# Someone gave the shared role more (or other) actions: it isn't used, and the output says that, not "deploy again".
+run "project_creation_shared_role_changed" {
+  command = plan
+
+  providers = {
+    ibm     = ibm
+    random  = random
+    restapi = restapi
+    time    = time
+    http    = http
+  }
+
+  variables {
+    enable_watsonx_ai            = false
+    existing_resource_group_name = "team-rg"
+  }
+
+  override_data {
+    target = module.team_console_core.data.http.project_roles
+    values = {
+      status_code   = 200
+      response_body = "{\"custom_roles\":[{\"crn\":\"crn:v1:bluemix:public:iam::a/1::customRole:WorkplaneProjectCreator\",\"name\":\"WorkplaneProjectCreator\",\"display_name\":\"Workplane Project Creator\",\"service_name\":\"project\",\"actions\":[\"resource-controller.instance.create\",\"project.compliance.retrieve-zones\",\"project.config.delete\"]}]}"
+    }
+  }
+
+  assert {
+    condition     = module.team_console_core.project_creators.existing_role == "" && strcontains(module.team_console_core.project_creators.changed, "project.config.delete") && strcontains(module.team_console_core.project_creators.commands, "back to exactly")
+    error_message = "A changed shared role is named with its actions and how to put it back, and isn't used."
+  }
+}
+
 run "project_creation_off" {
   command = plan
 

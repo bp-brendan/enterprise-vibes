@@ -658,19 +658,20 @@ resource "terraform_data" "project_creation" {
       body=$(mktemp)
       trap 'rm -f "$body"' EXIT
       off() {
-        echo "WARNING: $1 Workplane is deployed, but can't create projects yet. An account administrator runs: $TURN_ON"
+        echo "WARNING: $1 Workplane is deployed, but can't create projects yet. What an account administrator does: $TURN_ON"
         exit 0
       }
       post() {
         curl -sS -o "$body" -w '%%{http_code}' -X POST "$1" -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$2" || echo 000
       }
       role="$ROLE_CRN"
+      [ -z "$CHANGED" ] || off "The account's shared role ${local.project_creator_name} was changed: it holds other actions now ($CHANGED), so this deployment doesn't use it."
       if [ -z "$role" ]; then
         code=$(post "$IAM_API/v2/roles" "$ROLE_JSON")
         case "$code" in
           2*) role=$(tr -d '\n' < "$body" | sed -n 's/.*"crn" *: *"\([^"]*\)".*/\1/p') ;;
           401|403) off "The deploying identity can't create IAM custom roles (Administrator on the Role management account service, HTTP $code)." ;;
-          *) off "IAM didn't create the custom role (HTTP $code). Another deployment may have just done so: deploying again uses that one." ;;
+          *) off "IAM didn't create the custom role (HTTP $code): the account has one with this name or these actions that this deployment couldn't use." ;;
         esac
         [ -n "$role" ] || off "IAM created the custom role without saying which."
         echo "Created the custom role ${local.project_creator_name}."
@@ -692,6 +693,7 @@ resource "terraform_data" "project_creation" {
       IAM_TOKEN = nonsensitive(local.deployer_iam_token)
       ROLE_CRN  = try(local.project_creator_role.crn, "")
       TURN_ON   = local.project_creation_commands
+      CHANGED   = local.project_creator_changed
       ROLE_JSON = jsonencode({
         name         = local.project_creator_id
         display_name = local.project_creator_name

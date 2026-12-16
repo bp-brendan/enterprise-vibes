@@ -405,6 +405,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     let attentionCount = 0;
     let healthyCount = 0;
     let settledCount = 0;
+    let idleCount = 0;
 
     // An active IBM Cloud incident that touches IAM, Object Storage, App ID, Projects or Code Engine leads the pulse.
     const incident = await getPlatformIncident();
@@ -441,6 +442,11 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       }
       // One that's being created or deployed isn't healthy or unhealthy yet: the pulse has its own row for those.
       if (workState(p)) continue;
+      // Nothing of it is running, so there's nothing to be healthy.
+      if (!items.length && ['draft', 'undeployed'].includes(String(p.status || 'draft').toLowerCase())) {
+        idleCount += 1;
+        continue;
+      }
       settledCount += 1;
       if (!items.length) healthyCount += 1;
     }
@@ -468,6 +474,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     if (!projects.length && !projectsError) blocks.push({ id: 'no-projects', tone: 'neutral', badge: 'No projects yet', text: '', actionType: 'start-project' });
     else if (settledCount && !urgentCount && !attentionCount) blocks.push({ id: 'all-healthy', badge: 'All clear', text: `No alerts · ${operationalCount} of ${settledCount} Projects healthy`, ...ours });
     else if (settledCount) blocks.push({ id: 'operational-summary', badge: `${operationalCount} of ${settledCount} Projects`, text: 'healthy', ...ours });
+    else if (idleCount && projects.length === idleCount) blocks.push({ id: 'none-running', tone: 'neutral', badge: 'Nothing deployed', text: `${idleCount} ${idleCount === 1 ? 'project is a draft or undeployed' : 'projects are drafts or undeployed'}`, actionType: 'external', url: 'https://cloud.ibm.com/projects' });
 
     return {
       scenario: config.demoMode ? scenario : 'live',

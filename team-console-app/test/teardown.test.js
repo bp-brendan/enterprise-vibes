@@ -268,27 +268,74 @@ test('a 409 means busy, never "already undeployed": wait, then ask again', async
   assert.deepEqual([t.has(TORN_DOWN_TAG).length, t.c.deployed], [1, false]);
 });
 
-test('projects deleted in IBM Cloud come off the deploy trust; new, live and unreadable ones stay', async () => {
-  const t = await sandbox({ names: ['gone-dev', 'live-dev', 'new-dev'] });
-  const [gone, live, fresh] = t.all;
-  const config = t.config;
-  t.cloud.tags.clear();
-  const record = t.cloud.projects.get(gone.id);
-  t.cloud.projects.delete(gone.id);
-  // One that was created this moment: trusted already, listed only a little later.
+test('deleted projects come off the trust Workplane added; new ones, live ones and what someone added by hand stay', async () => {
+  const t = await sandbox({ names: ['gone-dev', 'live-dev', 'new-dev', 'hand-dev'] });
+  const [gone, live, fresh, hand] = t.all;
+  t.cloud.trustNotes.set(hand.crn, 'Added by the platform team');
   const late = t.cloud.projects.get(fresh.id);
-  t.cloud.projects.delete(fresh.id);
-  const svc = createProjectsService(config, { iamClient: t.cloud.iamClient, fetchImpl: t.cloud.fetch, sleep: async () => { t.cloud.projects.set(fresh.id, late); } });
+  for (const p of [gone, fresh, hand]) t.cloud.projects.delete(p.id);
+  // One that was created this moment: trusted already, listed only a little later.
+  const svc = createProjectsService(t.config, { iamClient: t.cloud.iamClient, fetchImpl: t.cloud.fetch, sleep: async () => { t.cloud.projects.set(fresh.id, late); } });
   assert.equal(await svc.pruneDeployTrust(), 1);
-  assert.deepEqual([...t.cloud.trust].sort(), [live.crn, fresh.crn].sort());
-  // IBM Cloud can't say: nothing is taken off.
-  t.cloud.trust.add(gone.crn);
-  t.cloud.hooks.before = (c) => (c.host.startsWith('projects.') && c.path.includes(gone.id) ? 'down' : undefined);
-  assert.equal(await t.svc.pruneDeployTrust(), 0);
-  t.cloud.hooks.before = (c) => (c.path === '/v1/projects' ? 'down' : undefined);
-  await assert.rejects(t.svc.pruneDeployTrust());
-  assert.equal(t.cloud.trust.size, 3);
-  assert.ok(record);
+  assert.deepEqual([...t.cloud.trust].sort(), [live.crn, fresh.crn, hand.crn].sort());
+});
+
+test('trust is never taken away when Workplane lost its access or cannot tell', async () => {
+  const about = (p) => (c) => c.host.startsWith('projects.') && c.path === `/v1/projects/${p.id}`;
+  for (const status of [401, 403, 'down']) {
+    const t = await sandbox({ names: ['gone-dev', 'live-dev'] });
+    const [gone, live] = t.all;
+    t.cloud.projects.delete(gone.id);
+    // Every project refused, the live one too: this says nothing about the deleted one.
+    t.cloud.hooks.before = (c) => (about(gone)(c) || about(live)(c) ? status : undefined);
+    assert.equal(await t.svc.pruneDeployTrust(), 0, `all ${status}`);
+    // The list no longer shows any project (access lost between two calls): nothing to prove access with.
+    const real = t.cloud.fetch;
+    const blind = createProjectsService(t.config, { iamClient: t.cloud.iamClient, sleep: async () => {}, fetchImpl: async (url, o) => (/\/v1\/projects\?/.test(String(url)) ? new Response('{"projects":[]}', { status: 200 }) : real(url, o)) });
+    t.cloud.hooks.before = (c) => (about(live)(c) ? 401 : undefined);
+    assert.equal(await blind.pruneDeployTrust(), 0);
+    // Only the deleted one is refused: still no proof that it's gone.
+    t.cloud.hooks.before = (c) => (about(gone)(c) ? status : undefined);
+    assert.equal(await t.svc.pruneDeployTrust(), 0, `one ${status}`);
+    assert.equal(t.cloud.trust.size, 2);
+  }
+});
+
+test('a timer outside its own resource group: not shown, not offered, never run, and the project says why', async () => {
+  const t = await sandbox();
+  t.cloud.projects.get(t.id).resource_group_id = 'another-group';
+  const added = createProjectsService(t.config, { iamClient: t.cloud.iamClient, fetchImpl: t.cloud.fetch, sleep: async () => {}, importedProjectIds: async () => [t.id] });
+  const [p] = await added.listProjects();
+  assert.deepEqual([p.selfDestruct, p.expiresAt, p.timerElsewhere, p.outsideGroup], [undefined, undefined, true, true]);
+  // Even a job that could see it, timer and all, leaves it alone.
+  const eager = { ...added, listProjects: async () => [{ ...p, selfDestruct: selfDestructFromTags(t.tags()) }] };
+  const s = await runTeardown({ config: t.config, projectsService: eager, now: () => new Date(T0), log: () => {} });
+  assert.deepEqual([s.expired, t.asks(), t.has(TEARDOWN_ASKED_TAG).length], [0, 0, 0]);
+  const srv = await startServer({ ...PROD_ENV, ...ENV }, { iamService: fakeIamService(), projectsService: added });
+  try {
+    const res = await fetch(`${srv.baseUrl}/api/projects/${t.id}/extend`, { method: 'POST', headers: { Cookie: srv.cookieFor(ADMIN, 'admin'), 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(res.status, 409);
+    assert.match((await res.json()).error, /outside Workplane's resource group/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('a deploy that failed partway after a teardown counts as newer, whatever its result and job ID', async () => {
+  for (const job of [true, false]) {
+    const t = await sandbox();
+    t.untag(TEARDOWN_ASKED_TAG);
+    await t.svc.undeployConfig(t.id, t.c.id); // torn down without Workplane asking: no marker to compare with
+    t.cloud.finish();
+    await t.hour();
+    assert.equal(t.has(TORN_DOWN_TAG).length, 1);
+    t.cloud.deployInConsole(t.c);
+    t.c.applied.result = 'failed';
+    if (!job) delete t.c.applied.job;
+    Object.assign(t.c, { state: 'validating_failed', deployed: false }); // validated again since; the undeploy before it succeeded
+    await t.hour();
+    assert.deepEqual([t.has(TORN_DOWN_TAG).length, t.has(TEARDOWN_FAILED_TAG).length], [0, 1], `job ID: ${job}`);
+  }
 });
 
 test('a failed undeploy is reported once, with its transaction ID; removing the failure tag tries exactly once more', async () => {

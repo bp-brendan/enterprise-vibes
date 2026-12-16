@@ -180,15 +180,20 @@ locals {
     for r in jsondecode(data.http.project_roles[0].response_body).custom_roles : { crn = r.crn, display_name = r.display_name }
     if r.service_name == "project" && toset(r.actions) == toset(local.project_creator_actions)
   ][0], null)
+  # The role by its name, when someone changed what it can do: the actions it has now. "" when it's as it should be or there
+  # is none. Another role with the right actions is used all the same.
+  project_creator_changed = local.project_creator_role != null ? "" : try(join(", ", [
+    for r in jsondecode(data.http.project_roles[0].response_body).custom_roles : r.actions if r.service_name == "project" && r.name == local.project_creator_id
+  ][0]), "")
   project_creation_before = try(length(jsondecode(data.http.project_creators_before[0].response_body).policies) > 0, false)
   project_creation_ready  = try(length(jsondecode(data.http.project_creators_after[0].response_body).policies) > 0, false)
-  project_creation_commands = !var.create_projects ? "" : join(" && ", concat(
+  project_creation_commands = !var.create_projects ? "" : local.project_creator_changed != "" ? "set the role's actions back to exactly ${join(" and ", local.project_creator_actions)} in Manage > Access (IAM) > Roles (every Workplane in the account uses it), then deploy Workplane again" : join(" && ", concat(
     local.project_creator_role != null ? [] : ["ibmcloud iam role-create ${local.project_creator_id} --display-name \"${local.project_creator_name}\" --service-name project --actions ${join(",", local.project_creator_actions)}"],
     ["ibmcloud iam access-group-policy-create \"${ibm_iam_access_group.project_creators[0].name}\" --roles \"${try(local.project_creator_role.display_name, local.project_creator_name)}\" --service-name project"]
   ))
   project_creation_note = !var.create_projects ? "Off (create_projects = false): an Admin creates each empty project in IBM Cloud Projects, and Workplane takes it from there." : local.project_creation_ready ? "" : join(" ", [
-    "Workplane can't create projects yet: the deploying identity couldn't set up the access, which IBM Cloud checks against the whole account.",
-    "An account administrator (Administrator on Role management and on IBM Cloud Projects) runs this once, with nothing to redeploy: ${local.project_creation_commands}",
+    local.project_creator_changed != "" ? "Workplane can't create projects: the account's shared role ${local.project_creator_name} was changed and holds other actions now (${local.project_creator_changed})." : "Workplane can't create projects yet: the deploying identity couldn't set up the access, which IBM Cloud checks against the whole account.",
+    local.project_creator_changed != "" ? "An account administrator can ${local.project_creation_commands}." : "An account administrator (Administrator on Role management and on IBM Cloud Projects) runs this once, with nothing to redeploy: ${local.project_creation_commands}",
     "Until then, an Admin creates each empty project in IBM Cloud Projects, and Workplane takes it from there.",
   ])
 

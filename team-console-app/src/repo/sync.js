@@ -1179,8 +1179,8 @@ export function createRepoSync({
   /** Add repo blocks to a status pulse result (before the green summary). */
   function mergePulse(pulse, blocks) {
     if (!pulse || !blocks.length) return pulse;
-    const last = pulse.blocks.filter((b) => b.id === 'no-projects');
-    const nonGreen = pulse.blocks.filter((b) => b.tone !== 'green' && b.id !== 'no-projects');
+    const last = pulse.blocks.filter((b) => ['no-projects', 'none-running'].includes(b.id));
+    const nonGreen = pulse.blocks.filter((b) => b.tone !== 'green' && !['no-projects', 'none-running'].includes(b.id));
     const healthy = pulse.counts?.healthy ?? 0;
     const green = pulse.blocks.filter((b) => b.tone === 'green' && b.id !== 'all-healthy');
     if (!green.length && healthy) {

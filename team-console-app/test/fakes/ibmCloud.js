@@ -34,6 +34,7 @@ export function createFakeIbmCloud({
 } = {}) {
   const projects = new Map();
   const trust = new Set();
+  const trustNotes = new Map(); // CRN → the description it was added with
   const calls = [];
   const hooks = {};
   let seq = 0;
@@ -115,7 +116,7 @@ export function createFakeIbmCloud({
       if (!groups[body.resource_group] || !can(access, 'resource-group', 'Viewer', 'Administrator')) return refused(`use the resource group ${body.resource_group}`);
       if (!can(access, 'schematics', 'Manager') || !can(access, 'schematics', 'Editor', 'Administrator')) return refused('set up the project tooling');
       if ([...projects.values()].some((p) => p.definition.name === body.definition.name)) return problem(409, 'conflict', 'A project with this name already exists in the account.');
-      const id = `0000000${(seq += 1)}-ab8e-4c97-b01b-ab5af830be8a`;
+      const id = `${String((seq += 1)).padStart(8, '0')}-ab8e-4c97-b01b-ab5af830be8a`;
       const p = { id, crn: `crn:v1:bluemix:public:project:${body.location}:a/${ACCOUNT}:${id}::`, location: body.location, resource_group: body.resource_group, resource_group_id: groups[body.resource_group], state: 'ready', created_at: 'x', href: 'x', cumulative_needs_attention_view: [], definition: { destroy_on_delete: true, ...body.definition }, configs: new Map(), hidden: newProjectNotFound };
       projects.set(id, p);
       return reply(201, { ...p, configs: [], environments: [], hidden: undefined });
@@ -209,7 +210,7 @@ export function createFakeIbmCloud({
   }
 
   function iamApi(method, path, body) {
-    if (method === 'GET' && path === `/v1/profiles/${deployProfileId}/identities`) return reply(200, { entity_tag: '1', identities: [...trust].map((identifier) => ({ iam_id: `crn-${identifier}`, identifier, type: 'crn' })) });
+    if (method === 'GET' && path === `/v1/profiles/${deployProfileId}/identities`) return reply(200, { entity_tag: '1', identities: [...trust].map((identifier) => ({ iam_id: `crn-${identifier}`, identifier, type: 'crn', ...(trustNotes.has(identifier) ? { description: trustNotes.get(identifier) } : {}) })) });
     const m = path.match(/^\/v1\/profiles\/([^/]+)\/identities\/crn(?:\/(.+))?$/);
     if (!m || m[1] !== deployProfileId) return problem(404, 'not_found', 'Profile not found.');
     if (!can(access, 'deploy-profile', 'Editor', 'Administrator')) return problem(403, 'forbidden', 'You are not allowed to perform the requested action.');
@@ -220,6 +221,7 @@ export function createFakeIbmCloud({
     if (method === 'DELETE') return trust.delete(decodeURIComponent(m[2] || '')) ? reply(204) : problem(404, 'not_found', 'Identity not found.');
     if (body?.type !== 'crn' || !/^crn:v1:bluemix:public:project:[a-z-]+:a\/[0-9a-f]{32}:[0-9a-f-]{36}::$/.test(body?.identifier || '')) return problem(400, 'bad_request', 'identifier must be the CRN of a project instance.');
     trust.add(body.identifier);
+    trustNotes.set(body.identifier, body.description || '');
     return reply(200, { iam_id: `crn-${body.identifier}`, identifier: body.identifier, type: 'crn' });
   }
 
@@ -251,8 +253,10 @@ export function createFakeIbmCloud({
     const method = String(opts.method || 'GET').toUpperCase();
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     calls.push({ method, host: u.host, path: u.pathname, body });
-    // Tests step in here: something else happens at this moment, or ('down') this call fails.
-    if ((await hooks.before?.({ method, host: u.host, path: u.pathname })) === 'down') return problem(503, 'unavailable', 'The service is temporarily unavailable.');
+    // Tests step in here: something else happens at this moment, or this call fails ('down', or a status).
+    const step = await hooks.before?.({ method, host: u.host, path: u.pathname });
+    if (step === 'down') return problem(503, 'unavailable', 'The service is temporarily unavailable.');
+    if (Number.isInteger(step)) return step === 401 ? refused('view the project') : problem(step, 'refused', 'Refused.');
     if (u.host === 'projects.api.cloud.ibm.com') return projectsApi(method, u.pathname, u.searchParams, body);
     if (u.host === 'iam.cloud.ibm.com') return iamApi(method, u.pathname, body);
     if (u.host === 'tags.global-search-tagging.cloud.ibm.com') return tagging(method, u.pathname, u.searchParams, body);
@@ -276,11 +280,11 @@ export function createFakeIbmCloud({
 
   /** An Admin makes an empty project in IBM Cloud Projects itself. */
   function createInConsole(name, group = Object.keys(groups)[0], extra = {}) {
-    const id = `0000000${(seq += 1)}-ab8e-4c97-b01b-ab5af830be8a`;
+    const id = `${String((seq += 1)).padStart(8, '0')}-ab8e-4c97-b01b-ab5af830be8a`;
     const p = { id, crn: `crn:v1:bluemix:public:project:us-south:a/${ACCOUNT}:${id}::`, location: 'us-south', resource_group: group, resource_group_id: groups[group] || 'another-group', state: 'ready', created_at: 'x', href: 'x', cumulative_needs_attention_view: [], definition: { name, destroy_on_delete: true }, configs: new Map(), hidden: 0, ...extra };
     projects.set(id, p);
     return p;
   }
 
-  return { hooks, finish, deployInConsole, createInConsole, fetch: fetchImpl, calls, projects, trust, tags, groups, iamClient: { isConfigured: () => true, getAccessToken: async () => 'token' } };
+  return { trustNotes, hooks, finish, deployInConsole, createInConsole, fetch: fetchImpl, calls, projects, trust, tags, groups, iamClient: { isConfigured: () => true, getAccessToken: async () => 'token' } };
 }
