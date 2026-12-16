@@ -596,7 +596,7 @@ test('unsaved changes: explicit-save panels ask (in page) before closing, switch
   assert.match(appJs, /'data-dirty-section': 'the skill editor'/);
   assert.match(appJs, /'data-dirty-section': 'the template inputs'/);
   assert.match(appJs, /guardUnsaved\(\(\) => \{ tabs\.select\(key, \{ silent: true \}\); selectTab\(key\); \}\)/);
-  assert.match(appJs, /window\.addEventListener\('beforeunload', \(e\) => \{\n\s*if \(!isDirty\(\) && !state\.notesEditing\) return;/);
+  assert.match(appJs, /window\.addEventListener\('beforeunload', \(e\) => \{\n\s*if \(!isDirty\(\) && !keptPanel\?\.dirty\.section && !state\.notesEditing\) return;/);
 });
 
 test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for reduced motion; every fetch-driven panel uses one', async () => {

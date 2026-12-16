@@ -4,6 +4,8 @@
 // this module adds no globals. The picture comes from architectureLayout.js, the same renderer the server uses.
 import { catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, diagramTokens, layoutGraph, nodeBadges, nodeLabel, nodeTitle, OVERVIEW_MIN_NODES, overviewGraph, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
 import { shownAppearance } from './brandTokens.js';
+import { costWords, estimateGaps, estimateGraph, estimateHeadline, estimateNotes, estimateText, formatMoney, formatPrice, NO_LINES_NOTE, NOT_A_QUOTE, unitWords } from './costEstimate.js';
+import { createStage } from './diagramStage.js';
 import { activeIconPackGlyphs } from './icons.js';
 
 let h = null;
@@ -12,8 +14,7 @@ export function initArchitectureUi(helpers) {
   h = helpers;
 }
 
-const MIN_ZOOM = 0.2;
-const MAX_ZOOM = 3;
+// Fit never makes a resource smaller than a 44px target (64px nodes at 0.7 are 45px).
 const FIT_MIN = 0.7;
 const fileSafe = (s) => String(s || 'project').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60);
 
@@ -237,12 +238,247 @@ export function watchAppearance(node, onChange, now = appearanceNow) {
   return stop;
 }
 
-async function renderViewer(body, projectId, projectName) {
+/** The estimate's total, what it leaves out, and what to know before trusting it. */
+export function estimateSummary(e, id = '') {
+  const { el } = h;
+  return el('div', { class: 'tc-est-summary', ...(id ? { id } : {}) }, [
+    el('p', { class: 'tc-est-total' }, [el('strong', { text: estimateHeadline(e) }), ' ', el('span', { class: 'tc-tag tc-tag-quiet', text: NOT_A_QUOTE })]),
+    estimateGaps(e) ? el('p', { class: 'tc-est-gaps', text: `Not in the total: ${estimateGaps(e)}.` }) : null,
+    el('p', { class: 'tc-muted-sm', text: `${estimateNotes(e).join(' ')} ${NO_LINES_NOTE}` })
+  ].filter(Boolean));
+}
+
+/** The details panel for an estimate: one service's plan, place and cost parts, or how to pick one. */
+function estimateDetails(n, e, clear) {
+  const { el } = h;
+  if (!n) {
+    return [
+      el('h3', { class: 'tc-arch-inspect-title', text: 'Cost parts' }),
+      el('p', { class: 'tc-muted-sm', text: 'Select a service to see what its cost is made of.' })
+    ];
+  }
+  const s = n.cost;
+  const row = (k, v) => (v ? [el('dt', { text: k }), el('dd', { text: v })] : []);
+  const part = (p) => {
+    const unit = p.unit ? ` per ${unitWords(p.unit)}` : '';
+    const price = p.price > 0 ? `${formatPrice(p.price, e.currency)}${unit}` : 'no price listed';
+    const how = p.monthly > 0 ? `${p.quantity !== null ? `${p.quantity.toLocaleString('en-US')} × ` : ''}${price}` : p.price > 0 && p.quantity === null ? `${price}, by usage` : price;
+    return el('li', {}, [el('span', { class: 'tc-est-part-name', text: p.name }), el('span', { class: 'tc-muted-sm', text: how }), p.monthly > 0 ? el('strong', { text: `${formatMoney(p.monthly, e.currency)}/mo` }) : null].filter(Boolean));
+  };
+  return [
+    el('div', { class: 'tc-arch-inspect-head' }, [
+      el('h3', { class: 'tc-arch-inspect-title', text: `${s.product}${s.count > 1 ? ` ×${s.count}` : ''}` }),
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: 'Clear', 'aria-label': 'Clear selection', onClick: clear })
+    ]),
+    el('p', { class: 'tc-arch-inspect-type', text: costWords(s, e.currency) }),
+    el('dl', { class: 'tc-arch-dl' }, [...row('Plan', s.plan), ...row('Size', s.size), ...row('Region', s.location), ...row('Count', s.count > 1 ? String(s.count) : ''), ...row('In the plan as', (s.names || []).slice(0, 8).join(', ') + ((s.names || []).length > 8 ? ', …' : ''))]),
+    s.parts.length ? el('div', { class: 'tc-arch-rel' }, [
+      el('h4', { class: 'tc-label', text: `Cost parts${s.count > 1 ? ' (all of them together)' : ''}` }),
+      el('ul', { class: 'tc-est-parts' }, [...s.parts.map(part), s.moreParts ? el('li', { class: 'tc-muted-sm', text: `${s.moreParts} more not shown` }) : null].filter(Boolean))
+    ]) : el('p', { class: 'tc-muted-sm', text: s.counted ? 'It’s in the publisher’s plan, but the estimate only counts it: no plan, region or price.' : 'The estimate gives no cost parts for this service.' })
+  ];
+}
+
+/** An estimate's diagram as a picture for a preview (decorative: the button around it has the name). */
+export function estimatePicture(estimate, style, name) {
+  const layout = layoutGraph(estimateGraph(estimate, { name }), style);
+  const svg = parseSvg(renderSvg(layout, style, { title: name, ...appearanceNow(), iconPack: activeIconPackGlyphs() }));
+  svg.removeAttribute('width');
+  svg.removeAttribute('height');
+  svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
+  return svg;
+}
+
+/** Open "What you'll get": a template's published cost estimate in the viewer. */
+export function openEstimate({ estimate, style, name, subtitle = '', returnTo, from = null }) {
+  flipFrom = from && onScreen(from) ? from : null;
+  h.openDrawer(`estimate:${name}`, `${name}: what you’ll get`, subtitle, 1200, (body) => renderViewer(body, '', name, { estimate: { estimate, style } }), { returnTo });
+}
+
+/* ---------- the publisher's own diagram ---------- */
+
+// A picture made by someone else, on someone else's server. It is only ever an <img>: never inlined, so nothing in an
+// SVG can run or read the page, and the page's image policy (https only) applies. No referrer is sent. It is always on
+// White and drawn in its light colours, because publishers draw for a light page.
+export function publisherImage(diagram, name, extra = {}) {
+  return h.el('img', { class: 'tc-pub-img', referrerpolicy: 'no-referrer', decoding: 'async', draggable: 'false', alt: diagram.caption || `${name} architecture diagram from the publisher`, ...extra, src: diagram.url });
+}
+/** A picture's size on the stage: its own, or a usual one when the file doesn't say (some SVGs), scaled if tiny or huge. */
+export function pictureSize(w, hgt) {
+  let [width, height] = w > 0 && hgt > 0 ? [w, hgt] : [1200, 800];
+  const longest = Math.max(width, height);
+  const k = longest < 900 ? 900 / longest : longest > 6000 ? 6000 / longest : 1;
+  width = Math.max(1, Math.round(width * k));
+  height = Math.max(1, Math.round(height * k));
+  return { width, height };
+}
+const SLOW_IMAGE_MS = 8000;
+const hostOf = (url) => { try { return new URL(url).host; } catch { return 'the publisher’s site'; } };
+
+/**
+ * The picture as a PNG, or a rejection when the browser won't let the page read it: the publisher's server has to allow
+ * it (CORS), and Chrome refuses SVGs with embedded HTML, as many published diagrams have. `probe` only finds out.
+ */
+async function publisherPng(url, { width, height }, { probe = false } = {}) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.referrerPolicy = 'no-referrer';
+  img.src = url;
+  await img.decode();
+  const k = probe ? 8 / Math.max(width, height) : Math.min(2, 8000 / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * k));
+  canvas.height = Math.max(1, Math.round(height * k));
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('empty'))), 'image/png'));
+}
+
+/** Open the publisher's diagrams in the viewer: zoom, pan, minimap, full screen, download; a switcher when there are several. */
+export function openPublisherDiagram({ diagrams, index = 0, name, subtitle = '', returnTo, from = null, onPick = () => {} }) {
+  flipFrom = from && onScreen(from) ? from : null;
+  h.openDrawer(`publisher-diagram:${name}`, `${name}: publisher’s diagram`, subtitle, 1200, (body) => renderPublisherViewer(body, { diagrams, index, name, onPick }), { returnTo });
+}
+
+function renderPublisherViewer(body, { diagrams, index, name, onPick }) {
+  const { el, ui } = h;
+  let at = Math.min(Math.max(0, index), diagrams.length - 1);
+  let size = pictureSize(0, 0);
+  let first = true;
+  let run = 0;
+  const caption = el('strong', { class: 'tc-pub-caption' });
+  const description = el('p', { class: 'tc-muted-sm tc-pub-desc' });
+  const helpId = 'tc-pub-help';
+  const status = el('div', { class: 'tc-pub-status', role: 'status' });
+  const stage = createStage({ el, label: `${name}: the publisher’s diagram, a picture. Arrow keys pan, plus and minus zoom, 0 fits.`, describedBy: helpId, size });
+  stage.setBackground('#ffffff');
+  stage.canvas.classList.add('tc-pub-canvas');
+  stage.canvas.appendChild(status);
+  const original = () => h.createExternalLink(diagrams[at].url, 'Open original ↗', { className: 'tc-btn-subtle tc-arch-btn' });
+
+  function load() {
+    const d = diagrams[at];
+    const turn = (run += 1);
+    caption.textContent = d.caption || `${name} architecture`;
+    description.textContent = d.description || '';
+    description.hidden = !d.description;
+    stage.world.replaceChildren();
+    stage.miniWorld.replaceChildren();
+    stage.canvas.setAttribute('aria-busy', 'true');
+    if (items.includes(png)) items.splice(items.indexOf(png), 1);
+    status.hidden = false;
+    status.replaceChildren(el('p', { text: 'Loading the publisher’s diagram…' }));
+    const slow = setTimeout(() => {
+      if (turn === run) status.replaceChildren(el('p', { text: `Still loading from ${hostOf(d.url)}…` }), original());
+    }, SLOW_IMAGE_MS);
+    const img = publisherImage(d, name);
+    img.addEventListener('load', () => {
+      clearTimeout(slow);
+      if (turn !== run || !stage.canvas.isConnected) return;
+      size = pictureSize(img.naturalWidth, img.naturalHeight);
+      const mini = publisherImage(d, name, { alt: '' });
+      for (const n of [img, mini]) Object.assign(n.style, { width: `${size.width}px`, height: `${size.height}px` });
+      stage.world.replaceChildren(img);
+      stage.miniWorld.replaceChildren(mini);
+      Object.assign(stage.world.style, { width: `${size.width}px`, height: `${size.height}px` });
+      stage.canvas.removeAttribute('aria-busy');
+      status.hidden = true;
+      offerPng(turn);
+      stage.resize(size);
+      stage.fit();
+      if (first && flipFrom) flip(stage.canvas, flipFrom);
+      flipFrom = null;
+      first = false;
+    });
+    img.addEventListener('error', () => {
+      clearTimeout(slow);
+      if (turn !== run) return;
+      stage.canvas.removeAttribute('aria-busy');
+      status.hidden = false;
+      status.replaceChildren(
+        el('p', {}, [el('strong', { text: 'This diagram didn’t load' })]),
+        el('p', { text: `It’s kept at ${hostOf(d.url)}. It may have moved, or your network may block that site.` }),
+        el('div', { class: 'tc-btn-group' }, [el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: 'Try again', onClick: load }), original()])
+      );
+    });
+  }
+
+  const pick = diagrams.length > 1 ? diagramPicker(diagrams, at, (i) => { at = i; onPick(i); load(); ui.announce(`Diagram ${i + 1} of ${diagrams.length}`); }) : null;
+  // PNG is offered only once it's known to work for this picture.
+  const png = { text: 'PNG', onSelect: async () => {
+    try { download(`${fileSafe(name)}-publisher-diagram.png`, await publisherPng(diagrams[at].url, size)); } catch { h.showToast('Couldn’t make the PNG. Open the original file and save it from there.'); }
+  } };
+  const items = [{ text: 'Original file (opens it to save) ↗', onSelect: () => window.open(diagrams[at].url, '_blank', 'noopener,noreferrer') }];
+  const offerPng = (turn) => publisherPng(diagrams[at].url, size, { probe: true }).then(() => { if (turn === run && !items.includes(png)) items.unshift(png); }, () => {});
+  const downloads = ui.overflowMenu({
+    label: 'Download',
+    className: 'tc-arch-download',
+    items
+  });
+  const dlBtn = downloads.querySelector('.tc-overflow-btn');
+  dlBtn.textContent = 'Download ▾';
+  dlBtn.classList.add('tc-btn-subtle', 'tc-arch-btn');
+  dlBtn.title = 'Download the publisher’s diagram';
+  setHeadActions([fullScreenButton(() => stage.fit()), downloads]);
+  body.appendChild(el('div', { class: 'tc-arch' }, [
+    el('div', { class: 'tc-pub-head' }, [el('span', { class: 'tc-tag tc-tag-quiet', text: 'From the publisher' }), caption]),
+    description,
+    pick,
+    el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: 'Drag or scroll to pan; pinch or Ctrl + scroll to zoom. This is the publisher’s picture, so its parts can’t be selected.' }),
+    stage.node
+  ].filter(Boolean)));
+  load();
+}
+
+/** "Diagram 2 of 8: caption" as a labelled select, for templates that publish several. */
+export function diagramPicker(diagrams, at, onPick) {
+  const { el } = h;
+  const select = el('select', { class: 'tc-select', 'aria-label': 'Diagram' }, diagrams.map((d, i) => el('option', { value: String(i), text: `${i + 1} of ${diagrams.length}: ${d.caption || 'Architecture diagram'}`, ...(i === at ? { selected: true } : {}) })));
+  select.addEventListener('change', () => onPick(Number(select.value)));
+  return el('label', { class: 'tc-pub-pick' }, [el('span', { class: 'tc-label', text: 'Diagram' }), select]);
+}
+
+/** A square icon button for the panel header. */
+function headButton(glyph, aria, onClick, extra = {}) {
+  return h.el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn tc-arch-icon-btn', text: glyph, 'aria-label': aria, title: aria, onClick, ...extra });
+}
+/** Full screen: the panel takes the whole window, then `fit` runs again. */
+function fullScreenButton(fit) {
+  const b = headButton('⤢', 'Full screen', () => {
+    const on = !h.drawerEl().classList.contains('tc-drawer-full');
+    h.drawerEl().classList.toggle('tc-drawer-full', on);
+    b.textContent = on ? '⤡' : '⤢';
+    b.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+    b.title = on ? 'Exit full screen' : 'Full screen';
+    b.setAttribute('aria-pressed', String(on));
+    requestAnimationFrame(fit);
+  }, { 'aria-pressed': 'false' });
+  return b;
+}
+/** Viewer actions live in the panel header, right-aligned just left of Close (openDrawer clears them for others). */
+function setHeadActions(actions) {
+  const bar = h.el('div', { class: 'tc-drawer-head-actions tc-arch-head-actions', role: 'toolbar', 'aria-label': 'Diagram actions' }, actions.filter(Boolean));
+  const head = h.drawerEl().querySelector('.tc-drawer-head');
+  head?.querySelector('.tc-drawer-head-actions')?.remove();
+  head?.insertBefore(bar, head.querySelector('#tc-drawer-close'));
+}
+
+/**
+ * The viewer. A project's live architecture by default; with `estimate` ({ estimate, style }) a template's published cost
+ * estimate in the same style: services instead of resources, cost parts in the details panel, and no connectors.
+ */
+async function renderViewer(body, projectId, projectName, { estimate = null } = {}) {
   const { el, ui } = h;
   const root = el('div', { class: 'tc-arch', 'aria-busy': 'true' }, [h.skeletonLines([70, 90, 60, 80])]);
   body.appendChild(root);
   let data;
   const load = async (refresh = false) => {
+    if (estimate) {
+      data = { ...estimateGraph(estimate.estimate, { name: projectName }), style: estimate.style, source: 'estimate' };
+      return;
+    }
     data = await h.api(`/api/projects/${encodeURIComponent(projectId)}/architecture${refresh ? '?refresh=1' : ''}`);
   };
   try {
@@ -267,14 +503,14 @@ async function renderViewer(body, projectId, projectName) {
 
   function draw() {
     const style = data.style;
-    const canOverview = ['service', 'module'].some((by) => overviewGraph(data, { by }).nodes.length < data.nodes.length);
+    const canOverview = !estimate && ['service', 'module'].some((by) => overviewGraph(data, { by }).nodes.length < data.nodes.length);
     const overview = vs.mode === 'overview' && canOverview;
     // What the canvas shows: the full graph, or the overview with the opened groups in place.
     const shown = overview ? overviewGraph(data, { by: vs.by, expanded: [...vs.expanded] }) : data;
     const layout = layoutGraph(shown, style);
-    const title = `${data.project?.name || projectName} architecture`;
-    const text = toText(data, style);
-    const view = { s: 1, tx: 0, ty: 0 };
+    const title = estimate ? `${projectName}: what you’ll get` : `${data.project?.name || projectName} architecture`;
+    const text = estimate ? estimateText(estimate.estimate, { name: projectName }) : toText(data, style);
+    const lead = text.split('\n')[estimate ? 1 : 0];
     let selected = '';
     let { theme, contrast } = appearanceNow();
 
@@ -288,7 +524,7 @@ async function renderViewer(body, projectId, projectName) {
     if (data.badges?.incidents) badgeBits.push(`${data.badges.incidents} resource${data.badges.incidents === 1 ? '' : 's'} affected by an IBM Cloud incident`);
     const groups = shown.nodes.filter((n) => n.members).length;
     const overviewText = overview ? ` Overview by ${vs.by}: ${groups} group${groups === 1 ? '' : 's'}; select one to expand it.` : '';
-    const summary = el('p', { class: 'tc-arch-summary', id: summaryId, text: `${text.split('\n')[0]} ${sourceText}.${badgeBits.length ? ` ${badgeBits.join(' · ')}.` : ''}${overviewText}` });
+    const summary = estimate ? estimateSummary(estimate.estimate, summaryId) : el('p', { class: 'tc-arch-summary', id: summaryId, text: `${lead} ${sourceText}.${badgeBits.length ? ` ${badgeBits.join(' · ')}.` : ''}${overviewText}` });
 
     // Full diagram or overview, and the overview's grouping (by service or by module), as content switchers.
     const seg = (label, ctl, items, current, onPick) => el('div', { class: 'tc-content-switcher', role: 'group', 'aria-label': label }, items.map(([v, t]) => el('button', {
@@ -315,6 +551,7 @@ async function renderViewer(body, projectId, projectName) {
         el('h4', { text: style.names?.[lane] || lane }),
         el('ul', {}, data.nodes.filter((n) => n.lane === lane).sort((a, b) => String(a.name).localeCompare(String(b.name))).map((n) => {
           const deps = data.edges.filter((e) => e.from === n.id).map((e) => data.nodes.find((x) => x.id === e.to)).filter(Boolean).map(nodeTitle);
+          if (n.cost) return el('li', { text: `${n.name}${n.count > 1 ? ` ×${n.count}` : ''}${n.cost.plan ? `, ${n.cost.plan}` : ''}${n.region ? `, ${n.region}` : ''}: ${costWords(n.cost, estimate.estimate.currency)}` });
           const lonely = data.edges.length && !data.edges.some((e) => e.from === n.id || e.to === n.id);
           return el('li', { text: `${nodeLabel(n, style)}, ${n.type}${n.module ? `, module ${n.module}` : ''}${deps.length ? `; depends on ${deps.join(', ')}` : ''}${lonely ? '; not connected' : ''}` });
         }))
@@ -323,40 +560,28 @@ async function renderViewer(body, projectId, projectName) {
     ].filter(Boolean));
 
     // ----- toolbar -----
-    const world = el('div', { class: 'tc-arch-world' });
-    const canvas = el('div', {
-      class: 'tc-arch-canvas',
-      tabindex: '0',
-      role: 'group',
-      'aria-roledescription': 'diagram',
-      'aria-label': `${title}. Arrow keys pan, plus and minus zoom, 0 fits. Tab to the resources, then arrow keys move between them, Enter selects, Escape clears.`,
-      'aria-describedby': `${summaryId} ${helpId}`
-    }, [world]);
-    const miniWorld = el('div', { class: 'tc-arch-mini-world' });
-    const miniView = el('div', { class: 'tc-arch-mini-view' });
-    const minimap = el('div', { class: 'tc-arch-minimap', 'aria-hidden': 'true', title: 'Minimap: click to move there' }, [miniWorld, miniView]);
-    // The navigator (bottom right of the canvas): zoom controls along its top edge, the minimap under them.
-    const navTools = el('div', { class: 'tc-arch-nav-tools', role: 'toolbar', 'aria-label': 'Zoom' });
-    const navigator = el('div', { class: 'tc-arch-nav' }, [navTools, minimap]);
-    const stage = el('div', { class: 'tc-arch-stage' }, [canvas, navigator]);
-    const inspect = el('section', { class: 'tc-arch-inspect', 'aria-label': 'Selected resource', 'aria-live': 'polite' });
-    const diagramView = el('div', { class: 'tc-arch-diagram' }, [stage, inspect]);
-    const help = el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: 'Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a resource to see its details; Escape clears.' });
+    const inspect = el('section', { class: 'tc-arch-inspect', 'aria-label': estimate ? 'Selected service' : 'Selected resource', 'aria-live': 'polite' });
+    const stage = createStage({
+      el,
+      label: `${title}. Arrow keys pan, plus and minus zoom, 0 fits. Tab to the ${estimate ? 'services' : 'resources'}, then arrow keys move between them, Enter selects, Escape clears.`,
+      describedBy: `${summaryId} ${helpId}`,
+      size: layout,
+      fitMin: FIT_MIN,
+      panel: () => inspect,
+      hitId: (t) => t.closest?.('[data-node-id]')?.getAttribute('data-node-id') || '',
+      onTap: (id) => {
+        if (id) activate(id);
+        else if (selected) select('');
+      },
+      onKey: resourceKey
+    });
+    const { canvas, world, miniWorld, fit } = stage;
+    const diagramView = el('div', { class: 'tc-arch-diagram' }, [stage.node, inspect]);
+    const help = el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: `Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a ${estimate ? 'service to see its cost parts' : 'resource to see its details'}; Escape clears.` });
 
-    const btn = (label, aria, onClick, extra = {}) => el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: label, 'aria-label': aria, title: aria, onClick, ...extra });
-    const zoomLabel = el('span', { class: 'tc-arch-zoom', 'aria-live': 'off', text: '100%' });
-    const iconBtn = (glyph, aria, onClick, extra = {}) => btn(glyph, aria, onClick, { class: 'tc-btn-subtle tc-arch-btn tc-arch-icon-btn', ...extra });
-    const fullBtn = iconBtn('⤢', 'Full screen', () => {
-      const d = h.drawerEl();
-      const on = !d.classList.contains('tc-drawer-full');
-      d.classList.toggle('tc-drawer-full', on);
-      fullBtn.textContent = on ? '⤡' : '⤢';
-      fullBtn.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
-      fullBtn.title = on ? 'Exit full screen' : 'Full screen';
-      fullBtn.setAttribute('aria-pressed', String(on));
-      requestAnimationFrame(fit);
-    }, { 'aria-pressed': 'false' });
+    const iconBtn = (glyph, aria, onClick, extra = {}) => headButton(glyph, aria, onClick, extra);
     const fileBase = fileSafe(data.project?.name);
+    const fileKind = estimate ? 'cost-estimate' : 'architecture';
     // IBM Plex Sans is always embedded (fetched once); a diagram too big for the 1584px artboard would scale its text
     // under 12px, so the viewer says so and offers the overview (one box per product) or the full diagram anyway.
     let plex = null;
@@ -398,27 +623,20 @@ async function renderViewer(body, projectId, projectName) {
       label: 'Download',
       className: 'tc-arch-download',
       items: [
-        { text: 'For IBM Cloud catalog (SVG)', onSelect: catalogDownload },
-        { text: 'SVG', onSelect: () => download(`${fileBase}-architecture.svg`, new Blob([svgFor('', { theme: 'light', contrast: '' })], { type: 'image/svg+xml' })) },
+        estimate ? null : { text: 'For IBM Cloud catalog (SVG)', onSelect: catalogDownload },
+        { text: 'SVG', onSelect: () => download(`${fileBase}-${fileKind}.svg`, new Blob([svgFor('', { theme: 'light', contrast: '' })], { type: 'image/svg+xml' })) },
         { text: 'PNG (2×)', onSelect: async () => {
-          try { download(`${fileBase}-architecture.png`, await pngBlob(svgFor('', { theme: 'light', contrast: '' }), layout.width, layout.height)); } catch { h.showToast('Couldn’t make the PNG. Download the SVG instead.'); }
+          try { download(`${fileBase}-${fileKind}.png`, await pngBlob(svgFor('', { theme: 'light', contrast: '' }), layout.width, layout.height)); } catch { h.showToast('Couldn’t make the PNG. Download the SVG instead.'); }
         } },
-        { text: 'Mermaid', onSelect: () => download(`${fileBase}-architecture.mmd`, new Blob([toMermaid(data, style)], { type: 'text/plain' })) },
-        { text: 'JSON', onSelect: () => download(`${fileBase}-architecture.json`, new Blob([JSON.stringify(exportJson(), null, 2)], { type: 'application/json' })) },
-        { text: 'Text description', onSelect: () => download(`${fileBase}-architecture.txt`, new Blob([text], { type: 'text/plain' })) }
-      ]
+        estimate ? null : { text: 'Mermaid', onSelect: () => download(`${fileBase}-architecture.mmd`, new Blob([toMermaid(data, style)], { type: 'text/plain' })) },
+        { text: 'JSON', onSelect: () => download(`${fileBase}-${fileKind}.json`, new Blob([JSON.stringify(exportJson(), null, 2)], { type: 'application/json' })) },
+        { text: 'Text description', onSelect: () => download(`${fileBase}-${fileKind}.txt`, new Blob([text], { type: 'text/plain' })) }
+      ].filter(Boolean)
     });
     const dlBtn = downloads.querySelector('.tc-overflow-btn');
     dlBtn.textContent = 'Download ▾';
     dlBtn.classList.add('tc-btn-subtle', 'tc-arch-btn');
-    dlBtn.title = 'Download: IBM Cloud catalog SVG, SVG, PNG, Mermaid, JSON or the text description';
-    navTools.append(
-      iconBtn('−', 'Zoom out', () => zoomBy(1 / 1.25)),
-      zoomLabel,
-      iconBtn('+', 'Zoom in', () => zoomBy(1.25)),
-      btn('Fit', 'Fit to view', fit, { class: 'tc-btn-subtle tc-arch-btn tc-arch-icon-btn' }),
-      btn('1:1', 'Reset to 100%', reset, { class: 'tc-btn-subtle tc-arch-btn tc-arch-icon-btn' })
-    );
+    dlBtn.title = estimate ? 'Download: SVG, PNG, JSON or the text description' : 'Download: IBM Cloud catalog SVG, SVG, PNG, Mermaid, JSON or the text description';
     const refreshBtn = iconBtn('↻', 'Refresh from IBM Cloud', async () => {
       refreshBtn.disabled = true;
       try {
@@ -436,17 +654,13 @@ async function renderViewer(body, projectId, projectName) {
       consoleLink.setAttribute('aria-label', 'Open the project in IBM Cloud (new tab)');
       consoleLink.title = 'Open in IBM Cloud';
     }
-    // Viewer actions live in the panel header, right-aligned just left of Close (openDrawer clears them for others).
-    const headActions = el('div', { class: 'tc-drawer-head-actions tc-arch-head-actions', role: 'toolbar', 'aria-label': 'Diagram actions' }, [refreshBtn, consoleLink, fullBtn, downloads].filter(Boolean));
-    const head = h.drawerEl().querySelector('.tc-drawer-head');
-    head?.querySelector('.tc-drawer-head-actions')?.remove();
-    head?.insertBefore(headActions, head.querySelector('#tc-drawer-close'));
+    setHeadActions([estimate ? null : refreshBtn, consoleLink, fullScreenButton(fit), downloads]);
 
-    root.replaceChildren(...[summary, ...(styleNotes()), catalogNote, modes, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : [])].filter(Boolean));
+    root.replaceChildren(...[summary, ...(styleNotes()), catalogNote, modes, help, diagramView, srDesc, ...(h.isAdmin() && !estimate ? [adminSection()] : [])].filter(Boolean));
 
     // ----- drawing -----
     function svgFor(sel, { theme: th = theme, contrast: con = contrast, interactive = false } = {}) {
-      return renderSvg(layout, style, { title, description: text.split('\n')[0], selected: sel, theme: th, contrast: con, interactive, iconPack: activeIconPackGlyphs() });
+      return renderSvg(layout, style, { title, description: lead, selected: sel, theme: th, contrast: con, interactive, iconPack: activeIconPackGlyphs() });
     }
     const nodeEl = (id) => [...world.querySelectorAll('[data-node-id]')].find((n) => n.getAttribute('data-node-id') === id);
     function paint() {
@@ -460,8 +674,7 @@ async function renderViewer(body, projectId, projectName) {
     }
     function paintAll() {
       const { background } = diagramTokens(style, { theme, contrast });
-      canvas.style.background = background;
-      minimap.style.background = background;
+      stage.setBackground(background);
       miniWorld.replaceChildren(parseSvg(svgFor('')));
       paint();
     }
@@ -475,93 +688,6 @@ async function renderViewer(body, projectId, projectName) {
     };
     renderInspect();
 
-    function applyView() {
-      world.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.s})`;
-      zoomLabel.textContent = `${Math.round(view.s * 100)}%`;
-      const mw = minimap.clientWidth || 180;
-      const ms = mw / layout.width;
-      miniWorld.style.transform = `scale(${ms})`;
-      minimap.style.height = `${Math.round(layout.height * ms)}px`;
-      const cw = canvas.clientWidth;
-      const ch = canvas.clientHeight;
-      Object.assign(miniView.style, {
-        left: `${Math.max(0, -view.tx / view.s) * ms}px`,
-        top: `${Math.max(0, -view.ty / view.s) * ms}px`,
-        width: `${Math.min(layout.width, cw / view.s) * ms}px`,
-        height: `${Math.min(layout.height, ch / view.s) * ms}px`
-      });
-    }
-    function clampZoom(s) {
-      return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, s));
-    }
-    function zoomAt(s, cx, cy) {
-      const next = clampZoom(s);
-      view.tx = cx - ((cx - view.tx) / view.s) * next;
-      view.ty = cy - ((cy - view.ty) / view.s) * next;
-      view.s = next;
-      applyView();
-    }
-    function zoomBy(f) {
-      zoomAt(view.s * f, canvas.clientWidth / 2, canvas.clientHeight / 2);
-    }
-    function fit() {
-      const cw = canvas.clientWidth || 800;
-      const ch = canvas.clientHeight || 500;
-      // Fit, but never so small that a resource is under a 44px target (64px nodes at 0.7 are 45px): a larger
-      // diagram starts at its top left and pans, with the minimap showing the rest.
-      const want = Math.min(cw / layout.width, ch / layout.height, 1.25) * 0.96;
-      view.s = clampZoom(Math.max(FIT_MIN, want));
-      view.tx = want >= FIT_MIN ? (cw - layout.width * view.s) / 2 : 16;
-      view.ty = want >= FIT_MIN ? (ch - layout.height * view.s) / 2 : 16;
-      applyView();
-    }
-    function reset() {
-      view.s = 1;
-      view.tx = 0;
-      view.ty = 0;
-      applyView();
-    }
-    function panBy(dx, dy) {
-      view.tx += dx;
-      view.ty += dy;
-      applyView();
-    }
-    /**
-     * The height of the canvas, from its top, that the details panel leaves clear. On phones the panel is a sheet over
-     * the bottom of the drawer: when less than `need` px stays clear, the drawer scrolls the canvas up to make room.
-     */
-    function clearHeight(need) {
-      const clear = () => {
-        const [c, i] = [canvas.getBoundingClientRect(), inspect.getBoundingClientRect()];
-        const below = i.height && i.top < c.bottom && i.bottom > c.top && i.left < c.right && i.right > c.left;
-        return Math.min(canvas.clientHeight, below ? i.top - c.top : canvas.clientHeight);
-      };
-      const scroller = document.getElementById('tc-drawer-body');
-      if (clear() < need && scroller) scroller.scrollTop += canvas.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
-      const h2 = clear();
-      return h2 >= need ? h2 : canvas.clientHeight;
-    }
-    /** Tabbing to a resource makes the browser scroll the canvas box itself; turn that into panning. */
-    function scrollToPan() {
-      const [x, y] = [canvas.scrollLeft, canvas.scrollTop];
-      if (!x && !y) return;
-      canvas.scrollLeft = 0;
-      canvas.scrollTop = 0;
-      panBy(-x, -y);
-    }
-    canvas.addEventListener('scroll', scrollToPan);
-    function ensureVisible(id) {
-      scrollToPan();
-      const n = layout.nodes.find((x) => x.id === id);
-      if (!n) return;
-      const cw = canvas.clientWidth;
-      const ch = clearHeight(n.h * view.s + 32);
-      const [l, t, r, b] = [n.x * view.s + view.tx, n.y * view.s + view.ty, (n.x + n.w) * view.s + view.tx, (n.y + n.h) * view.s + view.ty];
-      if (l >= 0 && t >= 0 && r <= cw && b <= ch) return;
-      view.tx = cw / 2 - (n.x + n.w / 2) * view.s;
-      view.ty = ch / 2 - (n.y + n.h / 2) * view.s;
-      applyView();
-    }
     /** Select a resource (or clear with ''), fill the details panel, and keep keyboard focus on it. */
     function select(id, { focus = false } = {}) {
       const hadFocus = focus || Boolean(document.activeElement?.closest?.('[data-node-id]') && world.contains(document.activeElement));
@@ -569,7 +695,7 @@ async function renderViewer(body, projectId, projectName) {
       paint();
       renderInspect();
       if (id) {
-        ensureVisible(id);
+        stage.show(layout.nodes.find((x) => x.id === id));
         if (hadFocus) nodeEl(id)?.focus({ preventScroll: true });
       }
     }
@@ -604,63 +730,6 @@ async function renderViewer(body, projectId, projectName) {
       ui.announce('Group collapsed');
     }
 
-    // Pointer: drag pans; a press that moves under 4px is a click (the target is kept from pointerdown, because
-    // pointer capture retargets the later events to the canvas). Two fingers pinch.
-    const pointers = new Map();
-    let press = null;
-    let pinch = null;
-    canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      press = pointers.size === 1 ? { id: e.target.closest?.('[data-node-id]')?.getAttribute('data-node-id') || '', x: e.clientX, y: e.clientY, moved: false } : null;
-      canvas.setPointerCapture?.(e.pointerId);
-      if (pointers.size === 2) {
-        const [a, b] = [...pointers.values()];
-        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: view.s };
-      }
-    });
-    canvas.addEventListener('pointermove', (e) => {
-      const prev = pointers.get(e.pointerId);
-      if (!prev) return;
-      const cur = { x: e.clientX, y: e.clientY };
-      pointers.set(e.pointerId, cur);
-      if (pinch && pointers.size === 2) {
-        const [a, b] = [...pointers.values()];
-        const r = canvas.getBoundingClientRect();
-        zoomAt(pinch.s * (Math.hypot(a.x - b.x, a.y - b.y) / (pinch.d || 1)), (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
-        if (press) press.moved = true;
-        return;
-      }
-      if (press && !press.moved && Math.hypot(cur.x - press.x, cur.y - press.y) < 4) return;
-      if (press) press.moved = true;
-      canvas.classList.add('is-panning');
-      panBy(cur.x - prev.x, cur.y - prev.y);
-    });
-    const endPointer = (e) => {
-      pointers.delete(e.pointerId);
-      if (pointers.size < 2) pinch = null;
-      canvas.classList.remove('is-panning');
-    };
-    canvas.addEventListener('pointerup', (e) => {
-      const p = press;
-      endPointer(e);
-      press = null;
-      if (p && !p.moved && pointers.size === 0) {
-        if (p.id) activate(p.id);
-        else if (selected) select('');
-      }
-    });
-    canvas.addEventListener('pointercancel', (e) => {
-      press = null;
-      endPointer(e);
-    });
-    canvas.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const r = canvas.getBoundingClientRect();
-      if (e.ctrlKey || e.metaKey) zoomAt(view.s * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
-      else panBy(-e.deltaX, -e.deltaY);
-    }, { passive: false });
-
     /** The nearest resource from `from` in an arrow's direction (by grid position), for keyboard moves. */
     function neighbour(from, key) {
       const a = layout.nodes.find((n) => n.id === from);
@@ -679,53 +748,31 @@ async function renderViewer(body, projectId, projectName) {
       }
       return best?.id || a.id;
     }
-    canvas.addEventListener('keydown', (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+    /** The keys that work on resources; the stage handles panning and zooming. */
+    function resourceKey(e) {
       const onNode = e.target.closest?.('[data-node-id]')?.getAttribute('data-node-id') || '';
       const order = layout.nodes.map((n) => n.id);
-      const step = e.shiftKey ? 160 : 40;
-      let act = null;
-      if (onNode && /^Arrow/.test(e.key)) act = () => select(neighbour(onNode, e.key), { focus: true });
-      else if (onNode && (e.key === 'Enter' || e.key === ' ')) act = () => activate(onNode);
-      else if (e.key === 'Escape' && selected) {
-        act = () => {
+      if (onNode && /^Arrow/.test(e.key)) return () => select(neighbour(onNode, e.key), { focus: true });
+      if (onNode && (e.key === 'Enter' || e.key === ' ')) return () => activate(onNode);
+      if (e.key === 'Escape' && selected) {
+        return () => {
           select('');
           canvas.focus();
         };
-      } else {
-        act = {
-          ArrowLeft: () => panBy(step, 0),
-          ArrowRight: () => panBy(-step, 0),
-          ArrowUp: () => panBy(0, step),
-          ArrowDown: () => panBy(0, -step),
-          '+': () => zoomBy(1.25),
-          '=': () => zoomBy(1.25),
-          '-': () => zoomBy(1 / 1.25),
-          _: () => zoomBy(1 / 1.25),
-          0: fit,
-          1: reset,
-          ']': () => order.length && select(order[(order.indexOf(selected) + 1) % order.length], { focus: true }),
-          '[': () => order.length && select(order[(order.indexOf(selected) - 1 + order.length) % order.length], { focus: true })
-        }[e.key];
       }
-      if (!act) return;
-      e.preventDefault();
-      e.stopPropagation();
-      act();
-    });
-    minimap.addEventListener('click', (e) => {
-      const r = minimap.getBoundingClientRect();
-      const ms = r.width / layout.width;
-      view.tx = canvas.clientWidth / 2 - ((e.clientX - r.left) / ms) * view.s;
-      view.ty = canvas.clientHeight / 2 - ((e.clientY - r.top) / ms) * view.s;
-      applyView();
-    });
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => applyView()).observe(canvas);
+      if (e.key === ']') return () => order.length && select(order[(order.indexOf(selected) + 1) % order.length], { focus: true });
+      if (e.key === '[') return () => order.length && select(order[(order.indexOf(selected) - 1 + order.length) % order.length], { focus: true });
+      return null;
+    }
 
     // ----- details panel -----
     function renderInspect() {
       const n = shown.nodes.find((x) => x.id === selected);
       inspect.classList.toggle('has-selection', Boolean(n));
+      if (estimate) {
+        inspect.replaceChildren(...estimateDetails(n, estimate.estimate, () => { select(''); canvas.focus(); }));
+        return;
+      }
       if (!n) {
         inspect.replaceChildren(...[
           el('h3', { class: 'tc-arch-inspect-title', text: 'Details' }),
@@ -791,6 +838,7 @@ async function renderViewer(body, projectId, projectName) {
     }
 
     function exportJson() {
+      if (estimate) return { name: projectName, ...estimate.estimate };
       const { admin, style: s, styleWarnings, ...rest } = data;
       return { ...rest, style: { lanes: s.lanes, rail: s.rail, names: s.names } };
     }

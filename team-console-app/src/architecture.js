@@ -205,6 +205,8 @@ const SERVICE_LANES = [
   S(/^aiopenscale$/, 'AI', 'list--checked', 'watsonx.governance'),
   S(/^lakehouse$/, 'AI', 'data-vis--1', 'watsonx.data'),
   S(/^conversation$/, 'AI', 'bot', 'watsonx Assistant'),
+  S(/^watsonx-orchestrate$/, 'AI', 'bot', 'watsonx Orchestrate'),
+  S(/^discovery$/, 'AI', 'search', 'Watson Discovery'),
   S(/watsonx|^natural-language|^speech-to-text$|^text-to-speech$/, 'AI', 'machine-learning-model'),
   S(/^kms$/, 'Security', 'password', 'Key Protect'),
   S(/^hs-crypto$/, 'Security', 'password', 'Hyper Protect Crypto'),
@@ -226,6 +228,7 @@ const SERVICE_LANES = [
   S(/^continuous-delivery$/, 'Integration', 'continuous-integration', 'Continuous Delivery'),
   S(/^codeengine$/, 'Compute', 'container-software', 'Code Engine'),
   S(/^containers-kubernetes$/, 'Compute', 'kubernetes--pod', 'Kubernetes Service'),
+  S(/^power-iaas$/, 'Compute', 'chip', 'Power workspace'),
   S(/^container-registry$/, 'Compute', 'package', 'Container Registry'),
   S(/^is$/, 'Networking', 'network--3', 'VPC'),
   S(/^transit$/, 'Networking', 'router', 'Transit Gateway'),
@@ -235,7 +238,7 @@ const SERVICE_LANES = [
 ];
 
 /** A Databases for X / Messages for X service, short enough for a node ("databases-for-postgresql" → "PostgreSQL database"). */
-const DB_NAMES = { postgresql: 'PostgreSQL', mysql: 'MySQL', mongodb: 'MongoDB', redis: 'Redis', elasticsearch: 'Elasticsearch', etcd: 'etcd', rabbitmq: 'RabbitMQ', 'enterprisedb': 'EnterpriseDB', 'mongodb-enterprise': 'MongoDB EE', datastax: 'DataStax' };
+const DB_NAMES = { postgresql: 'PostgreSQL', mysql: 'MySQL', mongodb: 'MongoDB', redis: 'Redis', valkey: 'Valkey', elasticsearch: 'Elasticsearch', etcd: 'etcd', rabbitmq: 'RabbitMQ', 'enterprisedb': 'EnterpriseDB', 'mongodb-enterprise': 'MongoDB EE', datastax: 'DataStax' };
 function serviceProduct(svc) {
   const m = /^(databases|messages)-for-([a-z0-9-]+)$/.exec(svc);
   if (m) return `${DB_NAMES[m[2]] || m[2]} ${m[1] === 'databases' ? 'database' : 'messaging'}`;

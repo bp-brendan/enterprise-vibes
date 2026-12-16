@@ -3,6 +3,8 @@ import { upstreamError } from '../upstream.js';
 import { withDeployProfileInputs } from '../deployProfileInputs.js';
 import { allowedResourceGroups, mergeResourceGroupVars, resourceGroupIds, withResourceGroupPolicy } from '../resourceGroups.js';
 import { classifyOffering, DEPLOYABLE_TYPE, offeringType, versionFlavorLabel } from '../offeringTypes.js';
+import { parseCostEstimate } from '../costEstimate.js';
+import { SAMPLE_COST_ESTIMATES, SAMPLE_DIAGRAMS } from '../sampleCostEstimates.js';
 
 const CURATED_IBM_ARCHITECTURES = [
   {
@@ -199,7 +201,8 @@ function lowerTags(entry) {
 
 /**
  * The cost badge. "$0 on free plans" only with evidence: a `free` or `lite` pricing type, or a `free` or
- * `lite` catalog tag. Anything else is "Cost: see estimate", linking to the offering's estimate or the
+ * `lite` catalog tag. Anything else has no label here: withCostTags adds "Cost: see estimate" when the version the tile
+ * stands for publishes one. The link goes to the offering's estimate or the
  * IBM Cloud cost estimator.
  */
 export function costBadge(entry) {
@@ -207,7 +210,7 @@ export function costBadge(entry) {
   const tags = lowerTags(entry);
   const free = ['free', 'lite'].includes(pricing) || tags.includes('free') || tags.includes('lite');
   const estimate = [entry?.estimateUrl, entry?.metadata?.pricing?.url].find((u) => typeof u === 'string' && /^https:\/\//i.test(u));
-  return free ? { free: true, label: '$0 on free plans' } : { free: false, label: 'Cost: see estimate', url: estimate || ESTIMATOR_URL };
+  return free ? { free: true, label: '$0 on free plans' } : { free: false, label: '', url: estimate || ESTIMATOR_URL };
 }
 
 /** True when the catalog marks the offering as IBM's: provider IBM, or a verified badge or tag. */
@@ -399,17 +402,23 @@ function cleanQuery(raw) {
   return String(raw || '').replace(/[^\w\s.-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
-/** Diagrams (URL, caption, description) from a Catalog Management version or an ibm_catalog.json flavor. */
-export function diagramsFrom(holder) {
+/** Catalog text as plain text (publishers write <b> and <br> in captions and descriptions), at most `max` long. */
+function plainText(v, max) {
+  const t = String(v || '').slice(0, 8000).replace(/<\/?[a-z][^<>]{0,200}>/gi, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/\s+([.,;:])/g, '$1').replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : t;
+}
+
+/** Diagrams (URL, caption, description) from a Catalog Management version or an ibm_catalog.json flavor: 3, or `max`. */
+export function diagramsFrom(holder, max = 3) {
   const list = holder?.solution_info?.architecture?.diagrams || holder?.solution_info?.architecture_diagrams || holder?.architecture?.diagrams || [];
   return (Array.isArray(list) ? list : [])
     .map((d) => ({
       url: String(d?.diagram?.url || d?.diagram?.url_proxy?.url || d?.url || '').trim(),
-      caption: String(d?.diagram?.caption || d?.caption || '').trim().slice(0, 200),
-      description: String(d?.description || '').trim().slice(0, 400)
+      caption: plainText(d?.diagram?.caption || d?.caption, 200),
+      description: plainText(d?.description, 400)
     }))
     .filter((d) => /^https:\/\//i.test(d.url))
-    .slice(0, 3);
+    .slice(0, max);
 }
 
 /** Map Catalog Management / ibm_catalog.json configuration entries into normalized input variables. */
@@ -549,6 +558,20 @@ export function isCuratedArchitecture(entry) {
  */
 export function isFoundByName(entry, catalogId) {
   return isCuratedArchitecture(entry) && !/^(ibm|cr)-/.test(String(entry?.id || '')) && String(catalogId || '') !== PUBLIC_CATALOG_ID;
+}
+
+/**
+ * The newest version of each flavor, by flavor name, in the order the flavors first appear. Catalog Management doesn't
+ * list versions in order, and a flavor may have had other labels over time: its newest version says what it's called.
+ */
+export function newestPerFlavor(versions) {
+  const out = new Map();
+  for (const v of Array.isArray(versions) ? versions : []) {
+    const key = String(v?.flavor?.name || v?.flavor?.label || '').trim().toLowerCase();
+    const best = out.get(key);
+    if (!best || compareVersions(v?.version, best.version) > 0) out.set(key, v);
+  }
+  return [...out.values()];
 }
 
 /** True when a Catalog Management version is the named flavor (by name or label, case ignored). */
@@ -949,13 +972,26 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   let ibmCache = null;
   const ibmItems = new Map();
   const ibmFlavorLocators = new Map();
+  // Every live version a listed public or community template has: picker item ID → [{ version, locator, flavor, ready }].
+  const publishedVersions = new Map();
+  // From the Community catalog only ready versions count, as for an import (readUpstream in src/catalogImport.js).
+  const notePublished = (id, versions, catalogId) => publishedVersions.set(id, versions.filter((v) => v?.version && v.deprecated !== true && (catalogId !== COMMUNITY_CATALOG_ID || isReadyVersion(v)) && /^[\w.-]{1,160}$/.test(String(v.version_locator || ''))).map((v) => ({ version: String(v.version), locator: v.version_locator, flavor: v.flavor })));
+  /** Each variation once, by its newest version's name: { name, label, bestFor }. */
+  const variationsOf = (versions) => newestPerFlavor(versions).filter((v) => v?.flavor?.label || v?.flavor?.name).slice(0, 10).map((v) => {
+    const name = String(v.flavor.name || v.flavor.label).trim();
+    const label = String(v.flavor.label || v.flavor.name).trim();
+    return { name: name.slice(0, 48), label: label.slice(0, 48), bestFor: bestForLine(name, v.flavor.description || v.flavor.short_description || v.short_description || '').slice(0, 72) };
+  });
   const versionCache = new Map();
+  const VERSION_CACHE_MAX = 200;
 
   /** A public Catalog Management deployable architecture (digest) as a picker item. */
   function fromIbmOffering(o) {
     const versions = (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : []));
     const live = versions.filter((v) => v?.deprecated !== true);
-    const variations = [...new Set(live.map((v) => String(v?.flavor?.label || v?.flavor?.name || '').trim()).filter(Boolean))].slice(0, 10);
+    // Each variation's name, label and "Best for" line, for the one-variation picker.
+    const variationInfo = variationsOf(live);
+    const variations = variationInfo.map((v) => v.label);
     const name = String(o.name).trim().slice(0, 80);
     const offeringId = String(o.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 70);
     const catalogId = String(o.catalog_id || PUBLIC_CATALOG_ID).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60);
@@ -963,23 +999,16 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const latest = live[live.length - 1] || null;
     // The latest version of each flavor (up to 3): their configuration decides One click.
     const byFlavor = new Map();
-    for (const v of live) if (locatorOk(v?.version_locator)) byFlavor.set(String(v?.flavor?.name || v?.flavor?.label || ''), v.version_locator);
+    for (const v of newestPerFlavor(live.filter((x) => locatorOk(x?.version_locator)))) byFlavor.set(String(v?.flavor?.name || v?.flavor?.label || ''), v.version_locator);
     const id = `ibm-${offeringId}`;
     ibmFlavorLocators.set(id, [...byFlavor.values()].slice(-3));
+    notePublished(id, live, catalogId);
     const provider = String(o?.provider_info?.name || (typeof o?.provider === 'string' ? o.provider : o?.provider?.name) || '').slice(0, 60);
-    // Each variation's name, label and "Best for" line, for the one-variation picker.
-    const variationInfo = [];
-    for (const v of live) {
-      const label = String(v?.flavor?.label || v?.flavor?.name || '').trim();
-      if (!label || variationInfo.some((x) => x.label === label)) continue;
-      const desc = v?.flavor?.description || v?.flavor?.short_description || v?.short_description || '';
-      variationInfo.push({ name: String(v?.flavor?.name || label).slice(0, 48), label: label.slice(0, 48), bestFor: bestForLine(v?.flavor?.name || label, desc).slice(0, 72) });
-    }
     const item = {
       id,
       catalogId,
       source: 'ibm',
-      variationInfo: variationInfo.slice(0, 10),
+      variationInfo,
       name,
       label: String(o.label || name).slice(0, 90),
       category: String(o.product_kind_label || 'Deployable architecture').slice(0, 48),
@@ -1062,6 +1091,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     } catch (err) {
       logError('Public catalog version lookup failed', err);
     }
+    if (versionCache.size >= VERSION_CACHE_MAX) versionCache.delete(versionCache.keys().next().value);
     versionCache.set(locator, { at: Date.now(), value });
     return value;
   }
@@ -1076,6 +1106,22 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         const offerings = await Promise.all(locators.map(publicVersion));
         const versions = offerings.flatMap((o) => (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : [])));
         return versions.length ? withOneClick(item, { kinds: [{ versions }] }) : item;
+      }))));
+    }
+    return out;
+  }
+
+  /**
+   * Items with "Cost: see estimate" where the version a tile stands for (the newest of the variation it shows) really has
+   * an estimate "What you'll get" can draw. Free badges stay as they are.
+   */
+  async function withCostTags(items) {
+    const out = [];
+    for (let i = 0; i < items.length; i += 8) {
+      out.push(...(await Promise.all(items.slice(i, i + 8).map(async (item) => {
+        if (item.cost?.free) return item;
+        const { estimate } = await templatePreview({ id: item.id, flavor: item.variationInfo?.[0]?.name || item.variations?.[0] || '' });
+        return { ...item, cost: { ...item.cost, label: estimate ? 'Cost: see estimate' : '' } };
       }))));
     }
     return out;
@@ -1099,7 +1145,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const cache = await ibmOfferings();
     if (cache.items?.length) {
       const all = freeFirst(cache.items.filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.variations.join(' ')} ${c.keywords.join(' ')}`, words)));
-      const items = await withLiveOneClick(all.slice(off, off + lim));
+      const items = await withCostTags(await withLiveOneClick(all.slice(off, off + lim)));
       return {
         architectures: markInTeam(items, consoleConfig),
         total: all.length,
@@ -1111,7 +1157,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       };
     }
     const all = freeFirst(CURATED_IBM_ARCHITECTURES.map(withBadges).filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.category}`, words)));
-    const items = all.slice(off, off + lim);
+    const items = await withCostTags(all.slice(off, off + lim));
     return {
       architectures: markInTeam(items, consoleConfig),
       total: all.length,
@@ -1145,7 +1191,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         }
         if (found && !out.some((o) => o.name === found.name)) out.push({ ...found, categories: rec.categories, recommended: true });
       }
-      recommendedCache = { at: Date.now(), value: freeFirst(out) };
+      recommendedCache = { at: Date.now(), value: freeFirst(await withCostTags(out)) };
     }
     return markInTeam(recommendedCache.value, consoleConfig);
   }
@@ -1159,14 +1205,18 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   function fromCommunityOffering(o) {
     const versions = (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : []));
     const live = versions.filter((v) => v?.deprecated !== true);
-    const variations = [...new Set(live.map((v) => String(v?.flavor?.label || v?.flavor?.name || '').trim()).filter(Boolean))].slice(0, 10);
+    const ready = live.filter(isReadyVersion);
+    const variationInfo = variationsOf(ready.length ? ready : live);
+    const variations = variationInfo.map((v) => v.label);
     const name = String(o.name).trim().slice(0, 80);
     const offeringId = String(o.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 70);
     const latest = live[live.length - 1] || null;
+    notePublished(`cr-${offeringId}`, versions, COMMUNITY_CATALOG_ID);
     const item = {
       id: `cr-${offeringId}`,
       catalogId: COMMUNITY_CATALOG_ID,
       source: 'community',
+      variationInfo,
       name,
       label: String(o.label || name).slice(0, 90),
       category: 'Community',
@@ -1250,7 +1300,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     if (!cache.items) throw cache.error || httpError(502, COMMUNITY_UNAVAILABLE);
     const words = query.toLowerCase().split(' ').filter(Boolean);
     const all = freeFirst(cache.items.filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.variations.join(' ')} ${c.keywords.join(' ')}`, words)));
-    const items = all.slice(off, off + lim);
+    const items = await withCostTags(all.slice(off, off + lim));
     return {
       architectures: markInTeam(items, consoleConfig),
       total: all.length,
@@ -1294,6 +1344,99 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const ibm = ibmItems.get(key);
     if (ibm) return communityArchitecture(ibm);
     return getArchitecture(key).catch(() => null);
+  }
+
+  /** The picker item (IBM Cloud catalog or community registry) a team catalog entry or picker ID stands for, or ''. */
+  async function publishedIdOf(item, id) {
+    const up = item ? upstreamOf(item) : null;
+    // The team's own offering: a public one that happens to share its name says nothing about it.
+    if (item?.liveOffering && !up) return '';
+    const key = up ? (up.source === 'community' ? `cr-${up.offeringId}` : `ibm-${up.offeringId}`) : String(id || '');
+    const name = String(item?.name || curatedFor(key)?.name || '').toLowerCase();
+    if (key.startsWith('cr-')) await communityOfferings();
+    else await ibmOfferings();
+    if (publishedVersions.has(key)) return key;
+    return [...ibmItems.values()].find((x) => name && String(x.name).toLowerCase() === name)?.id || '';
+  }
+
+  const PREVIEW_DIAGRAMS = 24;
+  const PREVIEW_CACHE_MAX = 200;
+  const previewCache = new Map();
+  /** One version's document from the team catalog (Workplane's token), or null. */
+  async function teamVersion(locator) {
+    if (!iamClient?.isConfigured?.()) return null;
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${config.catalogApiUrl}/api/v1-beta/versions/${encodeURIComponent(locator)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
+    return res.ok ? res.json() : null;
+  }
+  const versionIn = (offering, locator) => {
+    const all = (Array.isArray(offering?.kinds) ? offering.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : [])).filter(Boolean);
+    return all.find((v) => v.version_locator === locator) || all[0] || null;
+  };
+
+  /**
+   * What a template's preview shows, for one variation and exactly the version it would deploy: { version, flavor,
+   * diagrams (the publisher's), estimate (parseCostEstimate, or null) }.
+   * - A team catalog entry (`item`): its imported version of that variation. Workplane's copy is made from the source
+   *   package, so it may come without the publisher's estimate or diagrams; those then come from the published version
+   *   with the same version number and variation, never from another one.
+   * - A picker ID (`id`): the version an import would pick, the newest of that variation.
+   * Cached 15 minutes (a failure for a minute).
+   */
+  async function templatePreview({ item = null, id = '', flavor = '' } = {}) {
+    const key = JSON.stringify([item ? `team:${item.id}:${item.version || ''}:${(item.privateVersions || []).map((v) => v.locator).join()}` : `pub:${id}`, String(flavor).toLowerCase()]);
+    const hit = previewCache.get(key);
+    if (hit && Date.now() - hit.at < (hit.ok ? ARCH_CACHE_MS : COMMUNITY_RETRY_MS)) return hit.value;
+    const curated = curatedFor(id) || curatedFor(item?.id) || curatedFor(item?.name);
+    const want = String(flavor || item?.variation?.name || item?.flavor || '');
+    let version = '';
+    let label = want;
+    let diagrams = [];
+    let estimate = null;
+    let ok = true;
+    const take = (v) => {
+      if (!v) return;
+      if (!diagrams.length) diagrams = diagramsFrom(v, PREVIEW_DIAGRAMS);
+      if (!estimate) estimate = parseCostEstimate(v.solution_info?.cost_estimate);
+    };
+    if (config.demoMode) {
+      estimate = parseCostEstimate(SAMPLE_COST_ESTIMATES[curated?.name]);
+      diagrams = SAMPLE_DIAGRAMS[curated?.name] || [];
+    } else {
+      try {
+        const imported = item?.privateVersions || [];
+        // The same choice a deploy makes (POST /api/projects): the variation asked for, else the first one.
+        const mine = imported.find((v) => [v.flavor, v.label].some((f) => f && String(f).toLowerCase() === want.toLowerCase())) || imported[0] || null;
+        if (mine) {
+          const v = versionIn(await teamVersion(mine.locator), mine.locator);
+          version = String(v?.version || mine.version || item.version || '');
+          label = mine.label || mine.flavor || want;
+          take(v);
+        }
+        if (!diagrams.length || !estimate) {
+          const pubId = await publishedIdOf(item, id);
+          const of = (f) => (publishedVersions.get(pubId) || []).filter((v) => flavorMatches(v, f));
+          const pinned = version || (item && (item.version || item.targetVersion)) || '';
+          const choices = of(mine?.flavor || want).filter((v) => (!pinned || compareVersions(v.version, pinned) === 0));
+          const pick = choices.sort((a, b) => compareVersions(b.version, a.version))[0];
+          if (pick) {
+            const doc = await publicVersion(pick.locator);
+            ok = Boolean(doc);
+            take(versionIn(doc, pick.locator));
+            version ||= pick.version;
+            label = String(pick.flavor?.label || pick.flavor?.name || label);
+          }
+        }
+      } catch (err) {
+        logError('Template preview lookup failed', err);
+        ok = false;
+      }
+    }
+    if (!diagrams.length) diagrams = (item?.diagrams?.length ? item.diagrams : curated?.diagrams) || [];
+    const value = { version: version.replace(/^v/i, ''), flavor: label, diagrams, estimate };
+    if (previewCache.size >= PREVIEW_CACHE_MAX) previewCache.delete(previewCache.keys().next().value);
+    previewCache.set(key, { at: Date.now(), ok, value });
+    return value;
   }
 
   /** The curated set with badges (the picker's offline list and getTeamCatalog's curatedOfferings). */
@@ -1907,6 +2050,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     searchCommunityDAs,
     recommendedDAs,
     previewArchitecture,
+    templatePreview,
     addDaToTeamCatalog,
     removeDaFromTeamCatalog
   };

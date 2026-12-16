@@ -8,7 +8,7 @@
 //
 //   node smoke.mjs [workplane|clubhouse ...]     (default: both)
 //   SCREENSHOT_DIR=shots  AXE_ALLOW=rule-id,rule-id (temporarily downgrade named axe rules to warnings)
-//   THEMES=light,dark,high-contrast  VIEWPORTS=360,768,1440 (subsets for local runs)
+//   ONLY=start-form (just the start form checks)  THEMES=light,dark,high-contrast  VIEWPORTS=360,768,1440 (subsets for local runs)
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -433,6 +433,296 @@ async function askAttachments(page, at, vp) {
 }
 
 /**
+ * A template's preview in Start a project (Workplane demo): the publisher's diagram and "What you'll get", each opened
+ * in the viewer and closed again. The publisher's site is out of reach in CI, so its files are stood in for here: one
+ * SVG that would run a script if it were ever inlined, and one that's missing.
+ */
+async function templatePreviews(page, { app, vp, theme, errors, close }) {
+  const label = `${app} ${vp.name} ${theme.name} template-preview`;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900"><script>window.top.pwned = true</script><rect width="1600" height="900" fill="#fff"/><rect x="80" y="80" width="1440" height="740" fill="#e5f6ff" stroke="#1192e8" onload="window.top.pwned = true"/></svg>';
+  await page.route('https://raw.githubusercontent.com/**', (r) => (!r.request().url().endsWith('/deployable-architecture-ocp-cluster.svg') ? r.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: svg }) : r.fulfill({ status: 404, body: 'gone' })));
+  const root = page.locator('#tc-drawer');
+  const need = async (locator, what) => locator.first().waitFor({ state: 'visible', timeout: 6000 }).then(() => true, () => { fail(`${label}: ${what}`); return false; });
+  const check = async (step) => {
+    await shot(page, app, vp, `${theme.name}-template-${step}`);
+    await axe(page, `${label} › ${step}`, '#tc-drawer', theme);
+  };
+  await page.locator('#tc-btn-new-project').first().click();
+  await root.locator('[role="tab"]:has-text("IBM Cloud")').first().click();
+  const card = root.locator('.tc-da-card', { has: page.locator('.tc-da-title:text-is("Red Hat OpenShift Landing Zone")') }).first();
+  if (!(await card.isVisible().catch(() => false))) await root.locator('.tc-filter-chip:has-text("All")').first().click().catch(() => {});
+  if (!(await need(card, 'the OpenShift template is not listed'))) return close();
+  await card.locator('.tc-overflow-btn').click();
+  await root.locator('[role="menuitem"]:has-text("Preview diagram and cost")').first().click();
+  const open = card.locator('.tc-arch-preview-btn');
+  if (!(await need(open, 'no preview'))) return close();
+  // Coming back from a viewer: the same panel, scrolled where it was, focus on what opened it.
+  const place = () => page.evaluate(() => [document.querySelector('#tc-drawer-title').textContent, Math.round(document.querySelector('#tc-drawer-body').scrollTop), document.activeElement?.className].join(' | '));
+  const roundTrip = async (step, inside) => {
+    await open.first().scrollIntoViewIfNeeded();
+    await open.first().focus();
+    const before = await place();
+    await page.keyboard.press('Enter');
+    if (await need(root.locator('.tc-arch-canvas'), `${step}: the viewer did not open`)) await inside();
+    await page.locator('#tc-drawer-close').click();
+    await need(card, `${step}: closing the viewer did not bring the panel back`);
+    await page.waitForTimeout(250);
+    const after = await place();
+    if (after !== before) fail(`${label}: ${step}: came back to a different place (${before} → ${after})`);
+  };
+  await check('publisher');
+  await roundTrip('publisher viewer', async () => {
+    const img = root.locator('.tc-arch-world img');
+    if (!(await need(img, 'the publisher’s picture did not load'))) return;
+    const facts = await page.evaluate(() => ({ svg: document.querySelectorAll('#tc-drawer .tc-arch-world svg').length, pwned: Boolean(window.pwned), bg: getComputedStyle(document.querySelector('#tc-drawer .tc-arch-canvas')).backgroundColor, referrer: document.querySelector('#tc-drawer .tc-arch-world img').referrerPolicy }));
+    if (facts.svg || facts.pwned) fail(`${label}: the publisher’s SVG was inlined or ran a script`);
+    if (facts.bg !== 'rgb(255, 255, 255)') fail(`${label}: the publisher’s picture is not on White (${facts.bg})`);
+    if (facts.referrer !== 'no-referrer') fail(`${label}: the picture sends a referrer`);
+    const zoom = root.locator('.tc-arch-zoom');
+    const was = await zoom.textContent();
+    await root.locator('.tc-arch-canvas').focus();
+    await page.keyboard.press('+');
+    if ((await zoom.textContent()) === was) fail(`${label}: + does not zoom the publisher’s picture`);
+    await page.keyboard.press('0');
+    await check('publisher-viewer');
+    const saved = page.waitForEvent('download', { timeout: 6000 }).catch(() => null);
+    await root.locator('.tc-arch-download .tc-overflow-btn').click();
+    await root.locator('.tc-overflow-item', { hasText: /^PNG$/ }).click({ timeout: 3000 }).catch(() => {});
+    if (!/-publisher-diagram\.png$/.test((await saved)?.suggestedFilename() || '')) fail(`${label}: the publisher’s picture can’t be saved as a PNG`);
+    await page.locator('#tc-toast').waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+    // The second diagram is missing: said plainly, with the original's link, and the first one still works.
+    await root.locator('.tc-pub-pick select').selectOption('1');
+    await need(root.locator('.tc-pub-status:has-text("didn’t load")'), 'a missing picture is not explained');
+    await check('publisher-missing');
+    // Its buttons work with a mouse (the canvas captures the pointer for panning, but not from them).
+    const again = page.waitForRequest((r) => r.url().endsWith('/deployable-architecture-ocp-cluster.svg'), { timeout: 4000 }).catch(() => null);
+    const tryAgain = root.locator('.tc-pub-status button:has-text("Try again")');
+    await tryAgain.click();
+    if (!(await again)) fail(`${label}: clicking Try again does not load the picture again`);
+    await need(root.locator('.tc-pub-status:has-text("didn’t load")'), 'the second failure is not explained');
+    const popup = page.waitForEvent('popup', { timeout: 4000 }).catch(() => null);
+    await root.locator('.tc-pub-status a:has-text("Open original")').click();
+    const tab = await popup;
+    if (!tab) fail(`${label}: clicking Open original opens nothing`);
+    await tab?.close();
+    await root.locator('.tc-pub-pick select').selectOption('0');
+    await need(img, 'the first diagram did not come back');
+  });
+  await card.locator('[data-preview-tab="estimate"]').click();
+  await need(card.locator('.tc-est-summary:has-text("a month plus usage")'), 'no estimate total');
+  await check('estimate');
+  await roundTrip('estimate viewer', async () => {
+    if (await root.locator('.tc-arch-world .arch-edge').count()) fail(`${label}: the estimate draws connectors`);
+    await root.locator('.tc-arch-world [data-node-id]').first().focus();
+    await page.keyboard.press('Enter');
+    await need(root.locator('.tc-est-parts li'), 'selecting a service shows no cost parts');
+    await check('estimate-viewer');
+  });
+  // The start form has the same preview, and typed values survive a visit to the viewer.
+  await root.locator('[role="tab"]').first().click();
+  const start = root.locator('button:text-is("Configure & launch")').first();
+  if (await start.isVisible().catch(() => false)) {
+    await start.click();
+    const typed = root.locator('form input[type="text"]').first();
+    await typed.fill('typed-before');
+    await root.locator('form button:has-text("Diagram and cost")').first().click();
+    const formPreview = root.locator('form .tc-arch-preview-btn').first();
+    if (await formPreview.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
+      await formPreview.click();
+      await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 4000 });
+      await page.locator('#tc-drawer-close').click();
+      await typed.waitFor({ state: 'visible', timeout: 4000 });
+      if ((await typed.inputValue()) !== 'typed-before') fail(`${label}: the start form lost what was typed`);
+    }
+    await typed.fill('');
+    await root.locator('.tc-back-btn').first().click();
+  }
+  checkErrors(errors, label);
+  await page.unroute('https://raw.githubusercontent.com/**');
+  await close();
+  summary.push(`${label}: publisher’s diagram and estimate, there and back`);
+}
+
+/**
+ * The start form with a template that holds several variations, its team catalog and create request stood in for here:
+ * the preview is of the variation the form submits; an updated template shows its new version in an open panel; and a
+ * project created while the viewer covers the panel comes back as created, never as a form to submit again. A form left
+ * open follows its template's update, and what's typed in it is never dropped without asking.
+ */
+async function templateStartForm(browser, srv) {
+  const label = 'workplane 1440 start-form';
+  const [{ parseCostEstimate }, { SAMPLE_COST_ESTIMATES }, { DEFAULT_DIAGRAM_STYLE }] = await Promise.all(['src/costEstimate.js', 'src/sampleCostEstimates.js', 'public/architectureLayout.js'].map((f) => import(new URL(`../../team-console-app/${f}`, import.meta.url))));
+  const estimate = parseCostEstimate(SAMPLE_COST_ESTIMATES['deploy-arch-ibm-slz-ocp']);
+  await setWorkplaneTheme(srv.base, 'carbon-white');
+  const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 }, srv.base, { colorScheme: 'light' });
+  let version = '1.0.0';
+  let creates = 0;
+  let finish = () => {};
+  const entry = (extra) => ({ catalogId: 'team', description: 'Smoke test template', region: 'us-south', inTeamCatalog: true, source: 'custom', importState: 'ready', deployable: true, oneClick: false, tags: [], variables: [], ...extra });
+  await page.route('**/api/catalog', async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    // The second one keeps "importing", so the panel keeps refreshing.
+    body.privateOfferings = [
+      entry({ id: 'smoke-two', name: 'smoke-two', label: 'Two variations', flavor: 'Quickstart', version, privateVersions: [['standard', 'Standard'], ['quickstart', 'Quickstart']].map(([flavor, l]) => ({ flavor, label: l, locator: `t.${flavor}-${version}` })) }),
+      entry({ id: 'smoke-busy', name: 'smoke-busy', label: 'Still importing', importState: 'importing', flavor: 'Standard' })
+    ];
+    await r.fulfill({ response: res, json: body });
+  });
+  await page.route('**/api/catalog/architecture-preview?*', (r) => {
+    const flavor = new URL(r.request().url()).searchParams.get('flavor');
+    const diagrams = ['One', 'Two'].map((caption) => ({ url: `https://raw.githubusercontent.com/smoke/${caption}.svg`, caption, description: '' }));
+    return r.fulfill({ json: { architecture: { version, flavor: /standard/i.test(flavor) ? 'Standard' : 'Quickstart', diagrams }, estimate, style: DEFAULT_DIAGRAM_STYLE } });
+  });
+  await page.route('https://raw.githubusercontent.com/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#e5f6ff"/></svg>' }));
+  await page.route('**/api/projects', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    creates += 1;
+    const sent = r.request().postDataJSON();
+    if (sent.flavorName !== 'Quickstart') fail(`${label}: the form submitted ${sent.flavorName}`);
+    await new Promise((resolve) => { finish = resolve; });
+    return r.fulfill({ status: 201, json: { project: { id: 'smoke-project', name: sent.name, region: 'us-south', configCount: 1, statusLabel: 'Draft', statusTone: 'neutral', outputs: [], consoleUrl: 'https://cloud.ibm.com/projects/smoke-project' } } });
+  });
+  const root = page.locator('#tc-drawer');
+  const says = async (locator, text, what) => {
+    const ok = await locator.filter({ hasText: text }).first().waitFor({ state: 'visible', timeout: 12000 }).then(() => true, () => false);
+    if (!ok) fail(`${label}: ${what}`);
+    return ok;
+  };
+  try {
+    await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
+    await page.locator('#tc-btn-new-project').first().click();
+    const card = root.locator('.tc-da-card', { has: page.locator('.tc-da-title:text-is("Two variations")') });
+    await card.locator('.tc-overflow-btn').click();
+    await root.locator('[role="menuitem"]:has-text("Preview diagram and cost")').first().click();
+    await says(card, 'For Quickstart · version 1.0.0', 'the tile preview does not start on the variation it deploys');
+    await card.locator('.tc-pub-pick select').first().selectOption('standard');
+    await says(card, 'For Standard · version 1.0.0', 'the tile preview does not switch variation');
+    await says(card, 'starts Quickstart', 'the tile does not say which variation its button starts');
+    // An update arrives while the panel is open.
+    version = '2.0.0';
+    await says(card, 'For Standard · version 2.0.0', 'an updated template still shows its old version in an open panel');
+
+    await card.locator('button:text-is("Configure & launch")').click();
+    const form = root.locator('form');
+    await says(form, 'Starts the Quickstart variation', 'the form does not say which variation it starts');
+    await form.locator('button:has-text("Diagram and cost")').first().click();
+    await says(form, 'For Quickstart · version 2.0.0', 'the form previews another variation than the one it submits');
+    // Looking around isn't an edit.
+    await form.locator('.tc-pub-pick select').first().selectOption('1');
+    const warns = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    if (await warns()) fail(`${label}: picking a diagram counts as an unsaved edit`);
+    await form.locator('[data-preview-tab="estimate"]').click();
+    const view = async (inside) => {
+      await form.locator('.tc-arch-preview-btn').first().click();
+      await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 5000 });
+      await inside();
+      await page.locator('#tc-drawer-close').click();
+      await root.locator('.tc-arch-canvas').waitFor({ state: 'hidden', timeout: 5000 });
+    };
+    const nameField = form.locator('input[type="text"]').first();
+    await nameField.fill('smoke-project');
+    // The template finishes updating while the form is open.
+    version = '3.0.0';
+    await says(form, 'now version 3.0.0', 'the form does not say its template was updated');
+    await says(form, 'For Quickstart · version 3.0.0', 'the form still shows the old version’s preview after an update');
+    if ((await nameField.inputValue()) !== 'smoke-project') fail(`${label}: an update cleared what was typed`);
+    // Something else opens while the viewer covers the form (Open project in a toast, a link in the header): it asks.
+    const openElsewhere = () => page.evaluate(() => document.querySelector('#tc-btn-activity').click());
+    const prompt = page.locator('.tc-unsaved-prompt');
+    const coverForm = async () => {
+      await form.locator('.tc-arch-preview-btn').first().click();
+      await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 5000 });
+    };
+    await coverForm();
+    await openElsewhere();
+    if (await says(prompt, 'unsaved changes in the template inputs', 'opening another panel from the viewer drops the form without asking')) {
+      await prompt.locator('button:has-text("Keep editing")').click();
+      await nameField.waitFor({ state: 'visible', timeout: 5000 });
+      if ((await nameField.inputValue()) !== 'smoke-project') fail(`${label}: Keep editing lost what was typed`);
+    }
+    await view(async () => {
+      if (!(await warns())) fail(`${label}: leaving the page with the viewer open loses typed values without a warning`);
+      await page.emulateMedia({ colorScheme: 'dark' });
+    });
+    if ((await form.locator('.tc-arch-preview-btn svg').first().getAttribute('data-theme')) !== 'dark') fail(`${label}: the thumbnail kept the old theme after the viewer closed`);
+    const start = form.locator('button[type="submit"]');
+    await start.click();
+    await view(async () => {});
+    if (!(await start.isDisabled())) fail(`${label}: Start works again while the project is being created`);
+    await start.click({ force: true }).catch(() => {});
+    await form.locator('.tc-arch-preview-btn').first().click();
+    await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 5000 });
+    finish();
+    await page.waitForTimeout(600);
+    await page.locator('#tc-drawer-close').click();
+    await says(root, 'Created draft "smoke-project"', 'a project created while the viewer was open came back as a form to submit again');
+    if (await form.count()) fail(`${label}: the submitted form is still there`);
+    if (creates !== 1) fail(`${label}: ${creates} create requests for one project`);
+    if (await warns()) fail(`${label}: a submitted form still warns about unsaved edits`);
+    // Discard goes ahead, once.
+    await page.locator('#tc-drawer-close').click();
+    await page.locator('#tc-btn-new-project').first().click();
+    await card.locator('button:text-is("Configure & launch")').click();
+    await nameField.fill('dropped');
+    await form.locator('button:has-text("Diagram and cost")').first().click();
+    await coverForm();
+    await openElsewhere();
+    await prompt.locator('button:has-text("Discard")').click();
+    await page.locator('#tc-drawer-title:has-text("Activity")').waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail(`${label}: Discard did not open the other panel`));
+    if ((await prompt.count()) || (await warns())) fail(`${label}: it still asks after Discard`);
+  } catch (err) {
+    fail(`${label}: ${String(err.message).split('\n')[0]}`);
+  }
+  checkErrors(errors, label);
+  summary.push(label);
+  await context.close();
+}
+
+/**
+ * A one click deploy (demo) that ends while a viewer covers the panel: the template's tile shows how it ended, with the
+ * Deploy confirm gone, and only one project was created.
+ */
+async function deployUnderViewer(browser, srv) {
+  const label = 'workplane 1440 deploy-under-viewer';
+  const before = await (await fetch(`${srv.base}/api/config`)).json();
+  const saved = before.teamCatalogDAs || before.config?.teamCatalogDAs || [];
+  const put = (list) => fetch(`${srv.base}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ teamCatalogDAs: list }) });
+  await put([...saved, { id: 'covered', name: 'deploy-arch-ibm-slz-ocp', label: 'Covered deploy', flavor: 'Quickstart', importState: 'ready', variables: [{ key: 'prefix', default: 'dev' }, { key: 'resource_group_name', default: '' }], team: { oneClick: true } }]);
+  const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 }, srv.base, { colorScheme: 'light' });
+  let creates = 0;
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url() === `${srv.base}/api/projects`) creates += 1; });
+  const root = page.locator('#tc-drawer');
+  const card = root.locator('[data-da-id="covered"]');
+  try {
+    await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
+    await page.locator('#tc-btn-new-project').first().click();
+    await card.waitFor({ state: 'visible', timeout: 8000 });
+    await card.locator('.tc-overflow-btn').click();
+    await root.locator('[role="menuitem"]:has-text("Preview diagram and cost")').first().click();
+    await card.locator('[data-preview-tab="estimate"]').click();
+    await card.locator('.tc-da-actions button:has-text("Deploy")').click();
+    await card.locator('.tc-deploy-confirm button:text-is("Deploy")').click();
+    await card.locator('.tc-deploy-steps').waitFor({ state: 'visible', timeout: 5000 });
+    await card.locator('.tc-arch-preview-btn').first().click();
+    await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 5000 });
+    const ended = () => page.evaluate(async () => ((await (await fetch('/api/projects')).json()).projects || []).some((p) => /covered|slz-ocp/.test(p.name) && p.deployment?.stage === 'deployed'));
+    for (let i = 0; i < 60 && !(await ended()); i += 1) await page.waitForTimeout(1000);
+    await page.waitForTimeout(3000);
+    await page.locator('#tc-drawer-close').click();
+    await card.locator('.tc-deploy-progress:has-text("is deployed"), .tc-deploy-progress:has-text("Deployed")').first().waitFor({ state: 'visible', timeout: 1500 }).catch(() => fail(`${label}: the tile doesn't show that the deploy ended while the viewer was open`));
+    if (await card.locator('.tc-deploy-confirm').count()) fail(`${label}: the confirm came back after Deploy`);
+    if (creates !== 1) fail(`${label}: ${creates} create requests for one deploy`);
+  } catch (err) {
+    fail(`${label}: ${String(err.message).split('\n')[0]}`);
+  }
+  checkErrors(errors, label);
+  summary.push(label);
+  await put(saved);
+  await context.close();
+}
+
+/**
  * The architecture diagram follows the page as it is shown: every theme in themes.js with the system in light and in
  * dark, in the thumbnail (project details) and the viewer, then again when the system setting flips while it's open.
  */
@@ -484,6 +774,10 @@ async function diagramThemes(browser, srv) {
 async function workplane(browser) {
   const srv = await startServer({ name: 'workplane', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
+    if (process.env.ONLY === 'start-form') {
+      await templateStartForm(browser, srv);
+      return await deployUnderViewer(browser, srv);
+    }
     for (const theme of TS_THEMES) {
       await setWorkplaneTheme(srv.base, theme.theme);
       for (const vp of VIEWPORTS) {
@@ -648,13 +942,18 @@ async function workplane(browser) {
         await drawer(page, { ...common, name: 'architecture', open: '#tc-drawer .tc-arch-preview-btn', reveal: openDetailsForDiagram, check: archCheck, close: closeViewer });
         await drawer(page, { ...common, name: 'edit-shortcuts', open: '#tc-btn-edit-shortcuts' });
         if (theme.name === 'light') await panelStability(page, vp, close);
+        await templatePreviews(page, common);
         // Once per theme (wide screens): adding to the team catalog imports in the background.
         if (vp.name === '1440') await catalogImport(page, common);
         await context.close();
       }
     }
-    if (VIEWPORTS.some((v) => v.name === '1440')) await diagramThemes(browser, srv);
-    // Last, because the projects it starts stay in the demo and become Home's first tiles.
+    if (VIEWPORTS.some((v) => v.name === '1440')) {
+      await templateStartForm(browser, srv);
+      await diagramThemes(browser, srv);
+    }
+    // Last, because the projects these start stay in the demo and become Home's first tiles.
+    if (VIEWPORTS.some((v) => v.name === '1440')) await deployUnderViewer(browser, srv);
     for (const theme of TS_THEMES.filter((t) => t.name === 'light')) {
       await setWorkplaneTheme(srv.base, theme.theme);
       for (const vp of VIEWPORTS) {
