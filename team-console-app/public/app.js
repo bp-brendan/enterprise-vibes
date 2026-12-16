@@ -4759,7 +4759,8 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
     const input = el('textarea', {
       class: 'tc-chat-composer-input',
       rows: '2',
-      'data-autofocus': '',
+      // Not when something is sent at once: a phone's keyboard would cover the answer.
+      'data-autofocus': initialPrompt || attachments.length ? null : '',
       placeholder: narrowPlaceholder() ? 'Type / for a skill, or ask…' : 'Type / for a team skill, or ask anything about your team’s work',
       'aria-label': `Ask ${assistantName}`
     });
@@ -11373,9 +11374,7 @@ function wireEvents() {
     const files = heroTray?.items() || [];
     const mentioned = heroMentions?.items() || [];
     if (!q && !files.length) {
-      // Nothing typed: just open the chat, with any earlier messages and what's mentioned, ready to type.
-      heroMentions?.clear();
-      openChatDrawer('', { mentions: mentioned });
+      openChatDrawer(); // nothing typed: just open the chat, with any earlier messages, ready to type
       return;
     }
     if (isAdmin() && q.toLowerCase() === '/add-skill') {
