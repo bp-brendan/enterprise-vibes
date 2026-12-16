@@ -269,7 +269,7 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
   );
 }
 
-export function createWatsonxService(config, { iamClient, store, fetchImpl = globalThis.fetch, aiProvider = null } = {}) {
+export function createWatsonxService(config, { iamClient, store, fetchImpl = globalThis.fetch, aiProvider = null, project = null } = {}) {
   const budgetLock = createMutex();
   const replacedModels = new Map();
 
@@ -528,7 +528,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       return { ...mocked, actions, maxTokens: detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
     }
 
-    const watsonxReady = Boolean(iamClient?.isConfigured() && config.watsonxProjectId);
+    const watsonxReady = Boolean(iamClient?.isConfigured() && (config.watsonxProjectId || project?.configured));
     const external = Boolean(aiProvider?.external);
     if (!external && !watsonxReady) {
       const err = httpError(503, "Ask Workplane can't reach watsonx.ai right now: this deployment has no watsonx.ai project or IAM access configured.", { expose: true });
@@ -582,6 +582,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
   }
 
   async function viaWatsonx(messages, maxTokens, contextData) {
+    let projectId = project ? await project.id() : config.watsonxProjectId;
     const token = await iamClient.getAccessToken();
     const endpoint = `${config.watsonxUrl}/ml/v1/text/chat?version=2025-02-11`;
     const post = (modelId) =>
@@ -594,7 +595,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         },
         body: JSON.stringify({
           model_id: modelId,
-          project_id: config.watsonxProjectId,
+          project_id: projectId,
           messages,
           parameters: { max_tokens: maxTokens, temperature: 0.2 }
         })
@@ -611,8 +612,17 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         res = await post(modelUsed);
       }
     }
+    let detail = res.ok ? '' : await res.text().catch(() => '');
+    if (!res.ok && project ) {
+      // The project may have been deleted or made again since: this throws what to do, or gives the new one.
+      const moved = await project.afterRefusal(res.status);
+      if (moved) {
+        projectId = moved;
+        res = await post(modelUsed);
+        detail = res.ok ? '' : await res.text().catch(() => '');
+      }
+    }
     if (!res.ok) {
-      const detail = await res.text().catch(() => '');
       const err = upstreamError('watsonx.ai', res, { bodyText: detail, message: `watsonx.ai request failed (${res.status}).` });
       logError(`watsonx.ai chat failed (${res.status})`, Object.assign(new Error(detail.slice(0, 200)), { upstream: err.upstream }));
       throw err;

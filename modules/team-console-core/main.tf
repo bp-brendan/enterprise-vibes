@@ -360,20 +360,6 @@ resource "ibm_cos_bucket" "config" {
 # =============================================================================
 # watsonx.ai (Runtime Lite + Studio Free-v1 = 300k tokens/month free)
 # =============================================================================
-# Destroy-order anchor. terraform_data.watsonx_project_member adds the console's trusted profile to the
-# watsonx.ai project as a collaborator, and with non-delegated storage watsonx.ai grants each collaborator
-# access to the project's COS bucket. When the project is deleted, watsonx.ai removes those grants through
-# IAM; if the trusted profile is already gone, IAM answers 400 and the delete fails with
-# "Error cleaning up project storage" (projects_api_delete_storage). Nothing ordered the project before the
-# profile, so on destroy the two were deleted in parallel. The module depends on this anchor, and the anchor
-# on the profile, so the project is deleted first and the profile only after it. The anchor's input is the
-# profile ID, which changes only if the profile is replaced, so the module's data sources are not deferred
-# on ordinary plans.
-resource "terraform_data" "watsonx_destroy_order" {
-  count = local.create_watsonx_ai ? 1 : 0
-  input = ibm_iam_trusted_profile.console.id
-}
-
 module "watsonx_ai" {
   count   = local.create_watsonx_ai ? 1 : 0
   source  = "terraform-ibm-modules/watsonx-ai/ibm"
@@ -388,51 +374,54 @@ module "watsonx_ai" {
   existing_watsonx_ai_runtime_instance_crn = local.module_wx_runtime_crn
   existing_watsonx_ai_studio_instance_crn  = local.module_wx_studio_crn
   enable_cos_kms_encryption                = false
-  project_name                             = "${local.name_prefix}-watsonx"
+  create_watsonx_ai_project                = false # module.watsonx_project below
   cos_instance_crn                         = local.cos_crn
-
-  # Delete the project before the trusted profile it has as a collaborator (see the anchor above).
-  depends_on = [terraform_data.watsonx_destroy_order]
 }
 
-resource "terraform_data" "watsonx_project_member" {
-  count = local.create_watsonx_ai ? 1 : 0
+# The project itself: made by the deploy when there is none, then looked after by the app (modules/watsonx-project).
+module "watsonx_project" {
+  count  = local.create_watsonx_ai ? 1 : 0
+  source = "../watsonx-project"
 
-  triggers_replace = {
-    project_id = local.watsonx_project_id
-    iam_id     = ibm_iam_trusted_profile.console.iam_id
+  name             = local.watsonx_project_name
+  dataplatform_api = local.dataplatform_api
+  dataplatform_ui  = local.dataplatform_ui
+  cos_crn          = local.cos_crn
+  runtime = {
+    name = module.watsonx_ai[0].watsonx_ai_runtime_name
+    guid = module.watsonx_ai[0].watsonx_ai_runtime_guid
+    crn  = module.watsonx_ai[0].watsonx_ai_runtime_crn
   }
+  iam_token = local.deployer_iam_token
+  member    = ibm_iam_trusted_profile.console
+  release   = local.effective_image
+  renew     = var.renew_ai_project
+}
 
-  provisioner "local-exec" {
-    command = <<-EOT
-      set -u
-      body=$(mktemp)
-      for attempt in 1 2 3 4 5 6; do
-        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
-          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON") || code=000
-        case "$code" in
-          2*|409) echo "watsonx.ai project collaborator ready (HTTP $code)"; rm -f "$body"; exit 0 ;;
-        esac
-        sleep 15
-      done
-      rm -f "$body"
-      echo "WARNING: could not add Workplane trusted profile to watsonx.ai project $PROJECT_ID."
-      exit 0
-    EOT
-    environment = {
-      DATAPLATFORM_API = local.dataplatform_api
-      PROJECT_ID       = local.watsonx_project_id
-      IAM_TOKEN        = nonsensitive(local.deployer_iam_token)
-      MEMBERS_JSON = jsonencode({
-        members = [{
-          id        = ibm_iam_trusted_profile.console.id
-          user_name = ibm_iam_trusted_profile.console.id
-          role      = "editor"
-          state     = "ACTIVE"
-          type      = "profile"
-        }]
-      })
-    }
+# The ID an earlier release used. This resource added the app to the project then, and its triggers, kept as they are in the
+# state, still name it. The app goes on with that ID, so an update doesn't depend on finding the project. "" otherwise.
+resource "terraform_data" "watsonx_project_member" {
+  count            = local.create_watsonx_ai ? 1 : 0
+  triggers_replace = { project_id = "" }
+
+  lifecycle {
+    ignore_changes = [triggers_replace]
+  }
+}
+
+# Releases before this one had the project in Terraform's state, under IBM's module. Forget it there and leave the project
+# as it is, without asking watsonx: another deploying identity would be refused. Two steps, because Terraform forgets only
+# what no configuration declares, and IBM's module still declares it.
+moved {
+  from = module.watsonx_ai[0].module.configure_project[0].restapi_object.configure_project
+  to   = restapi_object.watsonx_project_released
+}
+
+removed {
+  from = restapi_object.watsonx_project_released
+
+  lifecycle {
+    destroy = false
   }
 }
 
@@ -817,8 +806,8 @@ resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
 # =============================================================================
 # IBM Cloud Projects needs an authentication method on a configuration before it can validate and deploy it. This
 # follows IBM's documented model (docs: secure-enterprise "Using trusted profiles to authorize a project to deploy"):
-# a trusted profile that trusts each project by its CRN, in an access group whose policies Projects copies to a
-# temporary service ID and API key for each operation. It is separate from the app's own profile, has no users and
+# a trusted profile that trusts each project by its CRN, in an access group. From the profile IBM Cloud makes one service
+# ID (iam-<profile ID>-platform-project-access), keeps it, and gives it a new API key for each operation. It is separate from the app's own profile, has no users and
 # no compute link: only a project it trusts can assume it, and Workplane adds each project it creates (by CRN) to
 # that trust before it creates the configuration. It creates resources only in the Workplane resource group (teams add
 # policies to the Deploys access group for templates that need more), but its IAM Identity Administrator role, which
@@ -838,8 +827,7 @@ resource "ibm_iam_access_group" "deploy" {
   tags        = local.effective_tags
 }
 
-# Projects adds a temporary service ID to this group for each operation; ignore_changes keeps Terraform from
-# removing it (ibm_iam_access_group_members reads back every member).
+# Projects adds the profile's service ID to this group; ignore_changes keeps Terraform from removing it (ibm_iam_access_group_members reads back every member).
 resource "ibm_iam_access_group_members" "deploy" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id
@@ -850,8 +838,8 @@ resource "ibm_iam_access_group_members" "deploy" {
   }
 }
 
-# IBM's documented minimum for the temporary service ID and its per-operation API key: Service ID creator, User API
-# key creator and Administrator on the IAM Identity Service (the service ID doesn't exist yet, so this can't be
+# IBM's documented minimum for the profile's service ID and its per-operation API key: Service ID creator, User API
+# key creator and Administrator on the IAM Identity Service (the service ID doesn't exist before the first use, so this can't be
 # scoped to one resource). This reaches past the resource group: it can manage every service ID, API key and trusted
 # profile in the account.
 resource "ibm_iam_access_group_policy" "deploy_identity" {
@@ -863,7 +851,7 @@ resource "ibm_iam_access_group_policy" "deploy_identity" {
   }
 }
 
-# Projects adds the temporary service ID to this same group: Administrator on this one group, not every group.
+# Projects adds the profile's service ID to this same group: Administrator on this one group, not every group.
 resource "ibm_iam_access_group_policy" "deploy_group" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id
@@ -1221,6 +1209,42 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "WATSONX_PROJECT_ID"
     value = local.watsonx_project_id
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECT_NAME"
+    value = local.create_watsonx_ai ? local.watsonx_project_name : ""
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_KNOWN_PROJECT_ID"
+    value = try(tostring(terraform_data.watsonx_project_member[0].triggers_replace.project_id), "")
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_STORAGE_GUID"
+    value = split(":", local.cos_crn)[7]
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_RUNTIME_GUID"
+    value = local.watsonx_runtime_guid
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECTS_API"
+    value = local.dataplatform_api
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECTS_UI"
+    value = local.dataplatform_ui
   }
   run_env_variables {
     type  = "literal"

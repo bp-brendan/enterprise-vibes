@@ -31,7 +31,9 @@ export function buildAdminLinks(config = {}) {
         { label: 'Spending notifications', url: 'https://cloud.ibm.com/billing/spending-notifications', hint: 'Get an email before costs grow' },
         ...(config.watsonxProjectId
           ? [{ label: 'watsonx.ai project (Ask Workplane)', url: `https://dataplatform.cloud.ibm.com/projects/${enc(config.watsonxProjectId)}?context=wx` }]
-          : [])
+          : config.watsonxProjectName
+            ? [{ label: 'watsonx.ai project (Ask Workplane)', url: `${config.watsonxProjectsUi || 'https://dataplatform.cloud.ibm.com'}/projects?context=wx`, hint: config.watsonxProjectName }]
+            : [])
       ]
     }
   ];

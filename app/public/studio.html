@@ -327,6 +327,7 @@
         </div>
 
         <div id="wxDisabledNotice" class="wx-notice hidden" role="note"></div>
+        <div id="wxProjectNotice" class="wx-notice hidden" role="note"></div>
         <div id="wxLimitNotice" class="wx-limit hidden" role="note">
           <div class="wx-limit-title">You've used this month's free AI tokens</div>
           <p class="wx-limit-text">The built-in AI builder resets on the 1st. Keep building now: connect the coding agent you already use (Claude Code, IBM Bob, Cursor, Codex and others) and it can edit and publish this site for you. Or upgrade watsonx.ai to a paid plan in IBM Cloud for more tokens.</p>
@@ -771,6 +772,17 @@
         <button id="closePostureBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
       </div>
       <div id="postureGrid" class="posture-grid"></div>
+      <section id="aiProjectBox" class="ai-project hidden" aria-labelledby="aiProjectTitle">
+        <h3 id="aiProjectTitle">AI project</h3>
+        <p id="aiProjectText"></p>
+        <p id="aiProjectSteps" class="hidden"></p>
+        <p id="aiProjectMsg" role="status" aria-live="polite"></p>
+        <div class="ai-project-actions">
+          <a id="aiProjectLink" class="bx-btn bx-btn--secondary bx-btn--sm hidden" target="_blank" rel="noopener noreferrer">Open in watsonx</a>
+          <button id="aiProjectAddBtn" class="bx-btn bx-btn--primary bx-btn--sm hidden" type="button">Add me as an Admin</button>
+          <button id="aiProjectDeleteBtn" class="bx-btn bx-btn--secondary bx-btn--sm hidden" type="button">Delete AI project</button>
+        </div>
+      </section>
     </div>
   </div>
 

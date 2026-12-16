@@ -94,11 +94,55 @@ module "watsonx_ai" {
   existing_watsonx_ai_runtime_instance_crn = local.module_wx_runtime_crn
   existing_watsonx_ai_studio_instance_crn  = local.module_wx_studio_crn
   enable_cos_kms_encryption                = false
-  project_name                             = "${local.name_prefix}-watsonx"
+  create_watsonx_ai_project                = false # module.watsonx_project below
   cos_instance_crn                         = local.cos_crn
-  # watsonx_ai_new_project_members is intentionally not used: the module keys its for_each on the member
-  # email, which for a trusted profile must equal its iam_id, and that id is unknown until apply. The studio
-  # profile is added as a project collaborator by terraform_data.watsonx_project_member below instead.
+}
+
+# The project itself: made by the deploy when there is none, then looked after by the app (modules/watsonx-project).
+module "watsonx_project" {
+  count  = local.create_watsonx_ai ? 1 : 0
+  source = "../../modules/watsonx-project"
+
+  name             = local.watsonx_project_name
+  dataplatform_api = local.dataplatform_api
+  dataplatform_ui  = local.dataplatform_ui
+  cos_crn          = local.cos_crn
+  runtime = {
+    name = module.watsonx_ai[0].watsonx_ai_runtime_name
+    guid = module.watsonx_ai[0].watsonx_ai_runtime_guid
+    crn  = module.watsonx_ai[0].watsonx_ai_runtime_crn
+  }
+  iam_token = local.deployer_iam_token
+  member    = ibm_iam_trusted_profile.studio
+  release   = local.effective_image
+  renew     = var.renew_ai_project
+}
+
+# The ID an earlier release used. This resource added the app to the project then, and its triggers, kept as they are in the
+# state, still name it. The app goes on with that ID, so an update doesn't depend on finding the project. "" otherwise.
+resource "terraform_data" "watsonx_project_member" {
+  count            = local.create_watsonx_ai ? 1 : 0
+  triggers_replace = { project_id = "" }
+
+  lifecycle {
+    ignore_changes = [triggers_replace]
+  }
+}
+
+# Releases before this one had the project in Terraform's state, under IBM's module. Forget it there and leave the project
+# as it is, without asking watsonx: another deploying identity would be refused. Two steps, because Terraform forgets only
+# what no configuration declares, and IBM's module still declares it.
+moved {
+  from = module.watsonx_ai[0].module.configure_project[0].restapi_object.configure_project
+  to   = restapi_object.watsonx_project_released
+}
+
+removed {
+  from = restapi_object.watsonx_project_released
+
+  lifecycle {
+    destroy = false
+  }
 }
 
 # =============================================================================
@@ -519,59 +563,6 @@ resource "ibm_iam_trusted_profile_policy" "site_data" {
   }
 }
 
-# Inference with a project_id requires the caller to be a collaborator of the watsonx.ai project.
-# Only done for projects this deployment creates; for an existing project see the
-# existing_watsonx_ai_project_id input description for the manual step.
-resource "terraform_data" "watsonx_project_member" {
-  count = local.create_watsonx_ai ? 1 : 0
-
-  triggers_replace = {
-    project_id = local.watsonx_project_id
-    iam_id     = ibm_iam_trusted_profile.studio.iam_id
-    # Bumped in v2.0.3 so deployments where the earlier member request was rejected retry it on upgrade.
-    member_format = "profile-id"
-  }
-
-  provisioner "local-exec" {
-    # The watsonx.ai projects API identifies a trusted profile by its profile ID ("Profile-..."), in both
-    # id and user_name; the IAM ID ("iam-Profile-...") is rejected with HTTP 400 "not a valid IAM Trusted
-    # Profile". Retry briefly in case the new project or profile is not visible yet, and print IBM's
-    # response. A failure only disables the AI assistant, so warn instead of failing the deploy.
-    # IAM_TOKEN is passed nonsensitive() so Terraform shows this step's output; the token is never printed.
-    command = <<-EOT
-      set -u
-      body=$(mktemp)
-      for attempt in 1 2 3 4 5 6 7 8 9 10; do
-        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
-          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON") || code=000
-        case "$code" in
-          2*|409) echo "watsonx.ai project collaborator ready (HTTP $code)"; rm -f "$body"; exit 0 ;;
-        esac
-        echo "Adding the studio to watsonx.ai project $PROJECT_ID, attempt $attempt: HTTP $code $(head -c 600 "$body" | tr -d '\n')"
-        sleep 30
-      done
-      rm -f "$body"
-      echo "WARNING: the studio could not be added to watsonx.ai project $PROJECT_ID. Everything else is deployed. To turn on the AI assistant, open the project in watsonx.ai > Manage > Access control > Add collaborators > Add trusted profiles, and add $PROFILE_NAME as Editor."
-      exit 0
-    EOT
-    environment = {
-      DATAPLATFORM_API = local.dataplatform_api
-      PROJECT_ID       = local.watsonx_project_id
-      PROFILE_NAME     = ibm_iam_trusted_profile.studio.name
-      IAM_TOKEN        = nonsensitive(local.deployer_iam_token)
-      MEMBERS_JSON = jsonencode({
-        members = [{
-          id        = ibm_iam_trusted_profile.studio.id
-          user_name = ibm_iam_trusted_profile.studio.id
-          role      = "editor"
-          state     = "ACTIVE"
-          type      = "profile"
-        }]
-      })
-    }
-  }
-}
-
 # =============================================================================
 # IBM Cloud Code Engine (Always-Free Tier, Scale-to-Zero, Non-Root UID 1000)
 # =============================================================================
@@ -836,6 +827,42 @@ resource "ibm_code_engine_app" "studio" {
     type  = "literal"
     name  = "WATSONX_PROJECT_ID"
     value = local.watsonx_project_id
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECT_NAME"
+    value = local.create_watsonx_ai ? local.watsonx_project_name : ""
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_KNOWN_PROJECT_ID"
+    value = try(tostring(terraform_data.watsonx_project_member[0].triggers_replace.project_id), "")
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_STORAGE_GUID"
+    value = split(":", local.cos_crn)[7]
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_RUNTIME_GUID"
+    value = local.watsonx_runtime_guid
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECTS_API"
+    value = local.dataplatform_api
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECTS_UI"
+    value = local.dataplatform_ui
   }
   run_env_variables {
     type  = "literal"

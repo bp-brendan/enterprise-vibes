@@ -61,8 +61,13 @@ output "cbr_rule_id" {
   value       = var.enable_cbr ? ibm_cbr_rule.cos_guard[0].id : ""
 }
 
+output "watsonx_ai_project_name" {
+  description = "Name of the watsonx.ai project this deployment makes for the AI assistant (empty when it's off, or with an existing project)."
+  value       = try(module.watsonx_project[0].name, "")
+}
+
 output "watsonx_ai_project_id" {
-  description = "watsonx.ai project ID configured for in-browser Granite vibe coding (empty if disabled)."
+  description = "ID of the existing watsonx.ai project given in existing_watsonx_ai_project_id. Empty for the project this deployment makes: see watsonx_ai_project_name, and the studio's Security Posture for its address."
   value       = local.watsonx_project_id
 }
 
@@ -108,7 +113,7 @@ output "getting_started" {
     local.data_enabled ? "Vibes Data is on: hosted pages save data with <script src=\"_data/client.js\"></script> (relative path). Create collections and their access rules in the studio's Data panel. Data lives in the Cloudant database ${local.cloudant_db_name}${var.cloudant_plan == "lite" ? " (Lite: 1 GB, about 10 writes and 20 reads a second; IBM may delete Lite instances after 30 days without activity)" : ""}; Export ZIP includes it as _vibes/data.json." : "",
     var.enable_watsonx_ai ? "5. The Vibe assistant uses watsonx.ai Granite (300,000 free tokens a month)." : "5. watsonx.ai is turned off (enable_watsonx_ai = false), so the Vibe assistant is unavailable.",
     local.data_enabled ? "6. Back up often: IBM may delete Lite services after 30 days without development activity. Export ZIP in the studio saves the site and your data; upload it again to restore the site, and use Data > Restore for the data. The Versions list covers site rollbacks." : "6. Back up often: IBM may delete Lite services after 30 days without development activity. Use Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and the Versions list for rollbacks.",
-    "Before you undeploy: deployments in one account share its free Lite instances. Undeploying the deployment that created an instance deletes everything in it, including other deployments' sites and data, so export first and undeploy that one last. ${local.create_watsonx_ai ? "The account-wide watsonx setting force_account_scope, which watsonx.ai setup turned on, stays on. " : ""}See https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/undeploy.md",
+    "Before you undeploy: deployments in one account share its free Lite instances. Undeploying the deployment that created an instance deletes everything in it, including other deployments' sites and data, so export first and undeploy that one last. ${try("${module.watsonx_project[0].undeploy_note} ", "")}${local.create_watsonx_ai ? "The account-wide watsonx setting force_account_scope, which watsonx.ai setup turned on, stays on. " : ""}See https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/undeploy.md",
     local.manage_appid_settings ? "" : "7. You reused an existing App ID instance without letting this deployment manage it: add ${ibm_code_engine_app.studio.endpoint}/auth/callback to that instance's web redirect URLs.",
     var.design_system == "carbon" ? "Carbon mode is on: the studio and connected agents build pages from IBM Carbon components, and every save is checked (${var.design_enforcement == "enforce" ? "pages with errors are refused" : var.design_enforcement == "off" ? "checks are turned off" : "problems are listed, saves still go through"})." : "",
     local.sso_enabled ? "Company SSO is on: give your identity provider the sso_sp_metadata output (App ID's service provider metadata), with NameID format emailAddress and signed assertions. Then the App ID sign-in page shows '${module.saml_sso[0].display_name}'. Only the emails your studio allows can get in. See docs/sso.md." : (local.sso_requested ? "Company SSO inputs are set but were not applied: this deployment does not manage the existing App ID instance (set manage_existing_appid_settings = true)." : ""),

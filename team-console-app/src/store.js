@@ -764,6 +764,7 @@ const PROJECT_OWNERS_KEY = '_meta/project-owners.json';
 const DEPLOYMENTS_KEY = '_meta/deployments.json';
 const MAX_DEPLOYMENTS = 50;
 // Projects Workplane couldn't add to its deploy profile's trust: { [projectId]: { reason, at } }, shown on the tile.
+const WATSONX_PROJECT_KEY = '_meta/watsonx-project.json';
 const DEPLOY_TRUST_KEY = '_meta/deploy-trust.json';
 const MAX_DEPLOY_TRUST = 50;
 const AGENT_ACTIONS_KEY = '_meta/agent-actions.json';
@@ -1664,6 +1665,9 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       return kept;
     });
   }
+  // The watsonx.ai project this deployment made (src/watsonxProject.js): its ID, and which Admin was last offered to it.
+  const getWatsonxProject = () => readJson(WATSONX_PROJECT_KEY, null);
+  const saveWatsonxProject = (value) => writeLock.run(() => writeJson(WATSONX_PROJECT_KEY, value));
   async function getDeployTrust() {
     const rec = await readJson(DEPLOY_TRUST_KEY, null);
     return rec?.issues && typeof rec.issues === 'object' ? rec.issues : {};
@@ -1836,6 +1840,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getDeployments,
     updateDeployments,
     getDeployTrust,
+    getWatsonxProject,
+    saveWatsonxProject,
     updateDeployTrust,
     updateAgentRequests,
     getAgentActions,

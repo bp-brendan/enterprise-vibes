@@ -14,6 +14,11 @@ output "launch_link_issued_at" {
   value       = one([for e in ibm_code_engine_app.console.run_env_variables : e.value if e.name == "BOOTSTRAP_TOKEN_ISSUED_AT"])
 }
 
+output "watsonx_project_note" {
+  description = "What an undeploy does with the watsonx.ai project behind Ask (empty without one)."
+  value       = try(module.watsonx_project[0].undeploy_note, "")
+}
+
 output "team_catalog_id" {
   description = "ID of the dedicated Private Team Catalog."
   value       = ibm_cm_catalog.team_catalog.id

@@ -839,6 +839,24 @@ input:disabled {
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px;
 }
+.ai-project {
+  margin-top: 16px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.ai-project h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.ai-project p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.ai-project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .posture-item {
   background: var(--cds-bg);
   border: 1px solid var(--cds-border-subtle);

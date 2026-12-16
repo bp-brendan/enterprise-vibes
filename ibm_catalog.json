@@ -810,6 +810,14 @@
               "description": "Optional IPv4 addresses, CIDR subnets or ranges added to the CBR zone (e.g. 203.0.113.10, 203.0.113.0/24, 203.0.113.0-203.0.113.255)."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "type": "string",
               "required": false,
@@ -924,8 +932,12 @@
               "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
+              "key": "watsonx_ai_project_name",
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+            },
+            {
               "key": "watsonx_ai_project_id",
-              "description": "watsonx.ai project ID for Granite inference."
+              "description": "ID of the existing watsonx.ai project you gave. Empty for the project this deployment makes."
             },
             {
               "key": "project_console_url",
@@ -1725,6 +1737,14 @@
               "description": "Optional IPv4 addresses, CIDR subnets or ranges added to the CBR zone (e.g. 203.0.113.10, 203.0.113.0/24, 203.0.113.0-203.0.113.255)."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "type": "string",
               "required": false,
@@ -1839,8 +1859,12 @@
               "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
+              "key": "watsonx_ai_project_name",
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+            },
+            {
               "key": "watsonx_ai_project_id",
-              "description": "watsonx.ai project ID for Granite inference."
+              "description": "ID of the existing watsonx.ai project you gave. Empty for the project this deployment makes."
             },
             {
               "key": "project_console_url",
@@ -2640,6 +2664,14 @@
               "description": "Optional IPv4 addresses, CIDR subnets or ranges added to the CBR zone (e.g. 203.0.113.10, 203.0.113.0/24, 203.0.113.0-203.0.113.255)."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "type": "string",
               "required": false,
@@ -2754,8 +2786,12 @@
               "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
+              "key": "watsonx_ai_project_name",
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+            },
+            {
               "key": "watsonx_ai_project_id",
-              "description": "watsonx.ai project ID for Granite inference."
+              "description": "ID of the existing watsonx.ai project you gave. Empty for the project this deployment makes."
             },
             {
               "key": "project_console_url",
@@ -3592,14 +3628,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects uses a service ID made from the profile, with a new API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its service ID there)."
             },
             {
               "service_name": "All Identity and Access enabled services",
@@ -4178,6 +4214,14 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "display_name": "New Launch Link",
               "type": "string",
@@ -4655,14 +4699,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects uses a service ID made from the profile, with a new API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its service ID there)."
             },
             {
               "service_name": "All Identity and Access enabled services",
@@ -5241,6 +5285,14 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
+            },
+            {
               "key": "rotate_bootstrap_token",
               "display_name": "New Launch Link",
               "type": "string",
@@ -5718,14 +5770,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects uses a service ID made from the profile, with a new API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its service ID there)."
             },
             {
               "service_name": "All Identity and Access enabled services",
@@ -6302,6 +6354,14 @@
               "hidden": true,
               "default_value": "",
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
+            },
+            {
+              "key": "renew_ai_project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Change to any new value to have the next deploy make a new watsonx.ai project for the AI assistant, after the old one was deleted or couldn't be made. With the project in place it changes nothing."
             },
             {
               "key": "rotate_bootstrap_token",
