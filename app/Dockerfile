@@ -1,7 +1,8 @@
 # Hardened, zero-external-dependency Node.js 22 container
 # Maximizes IBM Cloud Container Registry Vulnerability Advisor score
-# node:22-alpine multi-arch index digest (pinned 2026-12-10; bump deliberately)
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS runtime
+# Docker's official node:22-alpine, multi-arch index digest (pinned 2026-12-10; bump deliberately). From Amazon's public
+# mirror of the official images, because Docker Hub often refuses CI (401, 429). The digest is the same on both.
+FROM public.ecr.aws/docker/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS runtime
 
 LABEL org.opencontainers.image.title="Enterprise Vibes Clubhouse" \
       org.opencontainers.image.description="Single-user IBM Cloud vibe coding studio and static web host with watsonx.ai Granite integration" \
