@@ -6,7 +6,7 @@
 # inside) although the identity was the one that made it. The cause of that 403 isn't known. So a script makes the project
 # when there is none yet, with the app's trusted profile as its Admin (on an older project too, when the deploying identity
 # may), and from then on the app looks after it (finds it among its own projects, adds the owner, deletes it when asked).
-# Terraform never reads, changes or deletes it, and an undeploy leaves it unless it was deleted in the app first.
+# Nothing about it is in Terraform's state. On an undeploy, ./cleanup tries to delete it, and never fails the undeploy.
 resource "terraform_data" "this" {
   # On a first deploy, or when one of these changes. Not on an app update, which must leave the project alone: watsonx may
   # take a second project with the same name, and the app then can't tell which is its own. So neither the release nor the

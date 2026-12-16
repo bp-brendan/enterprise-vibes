@@ -72,7 +72,7 @@ What stays the same: the allowance, the per-person caps, the meter (from the pro
 
 ### The AI project behind Ask
 
-Every watsonx.ai call runs in a watsonx.ai project. The deploy makes one (`<prefix>-<id>-watsonx`) and Workplane looks after it. **Customize → AI → Team AI assistant → AI project** shows Admins whether it's there, opens it in watsonx, and deletes it. An undeploy leaves it, so delete it there first if you want nothing left behind; it costs nothing by itself. **Add me as an Admin** adds the signed-in Admin to it in watsonx; removing someone from Workplane doesn't remove them there. If the project was deleted, Ask says so: change the hidden input `renew_ai_project` to any new value and deploy to get a new one. [If Workplane can't delete it](undeploy.md#delete-an-ai-project-the-studio-cant-delete), an Admin of the project can.
+Every watsonx.ai call runs in a watsonx.ai project. The deploy makes one (`<prefix>-<id>-watsonx`) and Workplane looks after it. **Customize → AI → Team AI assistant → AI project** shows Admins whether it's there, opens it in watsonx, and deletes it. An undeploy tries to delete it too, but [it can stay](undeploy.md#the-ai-project); it costs nothing by itself. **Add me as an Admin** adds the signed-in Admin to it in watsonx; removing someone from Workplane doesn't remove them there. If the project was deleted, Ask says so: change the hidden input `renew_ai_project` to any new value and deploy to get a new one. [If Workplane can't delete it](undeploy.md#delete-an-ai-project-the-studio-cant-delete), an Admin of the project can.
 
 ### Ask about a file
 

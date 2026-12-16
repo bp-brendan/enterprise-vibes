@@ -38,6 +38,10 @@ var tarIncludePatterns = []string{
 	quickstartSolutionDir + "/*.tf",
 	quickstartSolutionDir + "/logo.png",
 	"modules/saml-sso/*.tf", // local module used by the quickstart (../../modules/saml-sso)
+	"modules/watsonx-project/*.tf",
+	"modules/watsonx-project/scripts/*.sh",
+	"modules/watsonx-project/cleanup/*.tf",
+	"modules/watsonx-project/cleanup/scripts/*.sh",
 }
 
 func skipWithoutAPIKey(t *testing.T) {
