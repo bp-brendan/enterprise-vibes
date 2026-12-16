@@ -16,7 +16,7 @@ export const OWNER_TAG = 'workplane-owner';
 export const TORN_DOWN_TAG = 'workplane-torn-down';
 export const TEARDOWN_FAILED_TAG = 'workplane-teardown-failed';
 export const TEARDOWN_TXN_TAG = 'workplane-teardown-txn';
-/** The teardown job asked for an undeploy, for the timer in its value (an extended timer starts over). */
+/** The teardown job asked for a configuration's undeploy (src/teardown.js says what the value holds). */
 export const TEARDOWN_ASKED_TAG = 'workplane-teardown-asked';
 /** Private Catalog offering tag that marks a template as eligible. */
 export const EPHEMERAL_READY_TAG = 'workplane:ephemeral_ready';
@@ -71,21 +71,32 @@ function tagValue(tags, name) {
   return hit ? hit.slice(prefix.length) : '';
 }
 
-/** What a project's tags say about its timer. */
+const tagValues = (tags, name) => (Array.isArray(tags) ? tags : []).map((t) => String(t || '').trim()).filter((t) => t.toLowerCase().startsWith(`${name}:`)).map((t) => t.slice(name.length + 1));
+
+/** What a teardown round leaves on a project: a new or extended timer starts without them. */
+export function teardownMarks(tags = []) {
+  const names = [TORN_DOWN_TAG, TEARDOWN_FAILED_TAG, TEARDOWN_TXN_TAG, TEARDOWN_ASKED_TAG];
+  return tags.filter((t) => names.some((n) => String(t).toLowerCase().startsWith(`${n}:`)));
+}
+/** Every expiry tag on a project: one, or two while a timer is being restarted. */
+export const expiryTags = (tags = []) => tags.filter((t) => String(t).toLowerCase().startsWith(`${EXPIRES_TAG}:`));
+
+/** What a project's tags say about its timer. With two expiry tags the later one counts: it never ends early. */
 export function selfDestructFromTags(tags = []) {
-  const expires = parseExpiry(tagValue(tags, EXPIRES_TAG));
-  if (!expires) return null;
+  const [expiry] = tagValues(tags, EXPIRES_TAG).map((value) => ({ value, at: parseExpiry(value) })).filter((x) => x.at).sort((a, b) => b.at - a.at);
+  if (!expiry) return null;
   const tornDown = tagValue(tags, TORN_DOWN_TAG);
   const failed = tagValue(tags, TEARDOWN_FAILED_TAG);
-  const asked = tagValue(tags, TEARDOWN_ASKED_TAG);
+  const asks = tagValues(tags, TEARDOWN_ASKED_TAG);
   return {
-    expiresAt: expires.toISOString(),
-    expiresTag: `${EXPIRES_TAG}:${tagValue(tags, EXPIRES_TAG)}`,
+    expiresAt: expiry.at.toISOString(),
+    expiresTag: `${EXPIRES_TAG}:${expiry.value}`,
     owner: tagValue(tags, OWNER_TAG) || '',
     tornDownAt: tornDown ? parseExpiry(tornDown)?.toISOString() || tornDown : '',
     teardownFailedAt: failed ? parseExpiry(failed)?.toISOString() || failed : '',
     teardownTransactionId: tagValue(tags, TEARDOWN_TXN_TAG),
-    ...(asked ? { teardownAskedFor: asked } : {})
+    ...(tornDown ? { tornDownTag: `${TORN_DOWN_TAG}:${tornDown}` } : {}),
+    ...(asks.length ? { teardownAsks: asks } : {})
   };
 }
 
@@ -187,9 +198,10 @@ export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new
         projectId: p.id,
         projectName: p.name,
         badge: 'Teardown failed',
-        text: `${p.name}: the self-destruct timer ran out but undeploying didn't finish. Check the project's Schematics workspace in IBM Cloud Projects.${txn}`,
-        actionType: 'external',
+        text: `${p.name}: the self-destruct timer ran out, but it may still have resources: undeploying didn't finish, or it was deployed again. Check it in IBM Cloud Projects${canExtend ? ', or extend the timer to keep it' : ''}.${txn}`,
+        actionType: canExtend ? 'extend' : 'external',
         url: p.consoleUrl,
+        ...extend,
         ...(sd.teardownTransactionId ? { transactionId: sd.teardownTransactionId } : {})
       });
       continue;
