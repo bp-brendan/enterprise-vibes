@@ -4,6 +4,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
+- **Undeploying Workplane through IBM Cloud Projects works.** It could fail on Workplane's own watsonx.ai project, which only a member may delete. The undeploy now finishes and leaves that project when it can't delete it, and the first Admin is made an Admin of new ones. [What stays behind](../docs/undeploy.md#what-stays-behind).
 - **See what a template sets up, and roughly what it costs, before you start** ([docs](../docs/team-console.md#preview-a-template)). **⋯ → Preview diagram and cost** on any template, and **Diagram and cost** on the start form, show two views for the chosen variation, at exactly the version that would deploy. Members see both for team catalog templates.
   - **Publisher's diagram** opens in the same viewer as project diagrams, with zoom, pan, minimap, full screen and download, and closing it brings the panel back where you were. Templates with several diagrams let you switch. The picture always sits on white, and stays a picture: nothing in a publisher's file can run.
   - **What you'll get** draws the publisher's cost estimate in Workplane's diagram style: each service with its plan and monthly cost, the total, and the cost parts when you select one. It says what the total leaves out (services billed by usage, items with no price listed) and when the estimate was made, and never calls anything free.

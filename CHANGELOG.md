@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **Undeploying through IBM Cloud Projects works.** It failed on the watsonx.ai project ("Cannot delete the project due to failure retrieving active jobs and runtimes"), because only a member may delete one and IBM Cloud Projects uses a new identity each time. Such an undeploy now finishes and leaves the AI project for you to delete. When a person deployed last and is a member, it's deleted as before.
+- **You're an Admin of your AI project.** New deployments add the owner, so you can open the project in watsonx and delete it. If that can't be done, the deploy says so and goes on.
+- **Updating changes nothing in your AI project:** it's the same project, and the assistant keeps working. Update and deploy once before you undeploy. [If nobody can open the project of an older deployment](docs/undeploy.md#delete-a-watsonxai-project-nobody-can-open), an administrator can join it.
+
 ## v2.5.1
 
 - **The catalog's product version matches the release.** Clubhouse and its two add-ons said 2.1.2, which IBM's *Add product* offered as the version when they were added to another catalog. CI now keeps them equal.

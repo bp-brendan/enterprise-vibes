@@ -120,7 +120,7 @@ locals {
   explicit_wx_runtime_crn = var.existing_watsonx_ai_runtime_crn != null ? trimspace(var.existing_watsonx_ai_runtime_crn) : ""
   module_wx_runtime_crn   = local.explicit_wx_runtime_crn != "" ? local.explicit_wx_runtime_crn : local.auto_wx_runtime_crn
   module_wx_studio_crn    = local.auto_wx_studio_crn
-  watsonx_project_id      = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_project_id : var.existing_watsonx_ai_project_id) : ""
+  watsonx_project_id      = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_project[0].project_id : var.existing_watsonx_ai_project_id) : ""
   watsonx_runtime_guid    = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_runtime_guid : (local.explicit_wx_runtime_crn != "" ? split(":", local.explicit_wx_runtime_crn)[7] : "")) : ""
   watsonx_runtime_bound   = var.enable_watsonx_ai && (local.create_watsonx_ai || local.explicit_wx_runtime_crn != "")
   watsonx_url             = "https://${var.region}.ml.cloud.ibm.com"
@@ -133,6 +133,13 @@ locals {
     "au-syd"   = "https://api.au-syd.dai.cloud.ibm.com"
   }
   dataplatform_api = local.dataplatform_api_map[var.region]
+  dataplatform_ui = {
+    "us-south" = "https://dataplatform.cloud.ibm.com"
+    "eu-gb"    = "https://eu-gb.dataplatform.cloud.ibm.com"
+    "eu-de"    = "https://eu-de.dataplatform.cloud.ibm.com"
+    "jp-tok"   = "https://jp-tok.dataplatform.cloud.ibm.com"
+    "au-syd"   = "https://au-syd.dai.cloud.ibm.com"
+  }[var.region]
 
   lite_plan_ids = {
     cos        = "2fdf0c08-2d32-4f46-84b5-32e0c92fffd8" # cloud-object-storage "lite"

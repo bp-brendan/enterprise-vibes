@@ -94,11 +94,40 @@ module "watsonx_ai" {
   existing_watsonx_ai_runtime_instance_crn = local.module_wx_runtime_crn
   existing_watsonx_ai_studio_instance_crn  = local.module_wx_studio_crn
   enable_cos_kms_encryption                = false
-  project_name                             = "${local.name_prefix}-watsonx"
+  create_watsonx_ai_project                = false # module.watsonx_project below
   cos_instance_crn                         = local.cos_crn
   # watsonx_ai_new_project_members is intentionally not used: the module keys its for_each on the member
   # email, which for a trusted profile must equal its iam_id, and that id is unknown until apply. The studio
   # profile is added as a project collaborator by terraform_data.watsonx_project_member below instead.
+}
+
+# The project apart from that module, which fails an undeploy it isn't allowed to delete the project for.
+module "watsonx_project" {
+  count  = local.create_watsonx_ai ? 1 : 0
+  source = "../../modules/watsonx-project"
+
+  name             = "${local.name_prefix}-watsonx"
+  dataplatform_api = local.dataplatform_api
+  dataplatform_ui  = local.dataplatform_ui
+  cos_crn          = local.cos_crn
+  runtime = {
+    name = module.watsonx_ai[0].watsonx_ai_runtime_name
+    guid = module.watsonx_ai[0].watsonx_ai_runtime_guid
+    crn  = module.watsonx_ai[0].watsonx_ai_runtime_crn
+  }
+  iam_token       = local.deployer_iam_token
+  deployer_iam_id = try(local.jwt_claims["iam_id"], "")
+  account_id      = local.deployer_account_id
+  owner_email     = local.owner_email_known ? local.resolved_admin_email : ""
+
+  # Deleted, when it is, before the trusted profile it has as a collaborator.
+  depends_on = [ibm_iam_trusted_profile.studio]
+}
+
+# The same project as before, under its own address: nothing is created or deleted by the upgrade.
+moved {
+  from = module.watsonx_ai[0].module.configure_project[0].restapi_object.configure_project
+  to   = module.watsonx_project[0].restapi_object.this
 }
 
 # =============================================================================

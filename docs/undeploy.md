@@ -22,7 +22,8 @@ Undeploying a deployment that only *reuses* instances is safe for the others: it
 
 ## What is deleted
 
-- Both Code Engine apps and their project, the site bucket with all versions, the Vibes Data database, and the watsonx.ai project this deployment created.
+- Both Code Engine apps and their project, the site bucket with all versions, and the Vibes Data database.
+- The watsonx.ai project this deployment created, **if a person deployed it last** and is a member of it. Deployed through IBM Cloud Projects, it stays behind (see below).
 - The App ID instance, if this deployment created it, with every account in it.
 - The trusted profiles, their access policies, and the network rule (CBR) if there is one.
 - **Every Lite instance this deployment created**, with everything inside.
@@ -31,6 +32,7 @@ Undeploying a deployment that only *reuses* instances is safe for the others: it
 
 | What | Why | How to remove it |
 | --- | --- | --- |
+| The watsonx.ai project (`<prefix>-<id>-watsonx`), after a deploy through IBM Cloud Projects or with a service ID | Only a member may delete it. IBM Cloud Projects makes a new identity for every operation, so the one that undeploys isn't the one that created the project | The owner is an Admin of projects made by v2.5.2 or later: delete it in [watsonx](https://dataplatform.cloud.ibm.com/projects) (its files go too). For an older one, see [below](#delete-a-watsonxai-project-nobody-can-open) |
 | The account-wide watsonx setting `force_account_scope` (watsonx resources limited to your own account) | IBM's watsonx.ai Terraform module turns it on and has no undo step | It is a sensible default, and other watsonx work may rely on it. An account admin can change it in the watsonx administration settings |
 | The deploying user's watsonx profile | The same module registers the user, with no undo step | Harmless; leave it |
 | Invited colleagues' accounts, on an App ID instance you reused | The studio created them, not Terraform | **Remove** each person in **People** before you undeploy, or delete them afterwards in App ID → Cloud Directory → Users |
@@ -38,5 +40,16 @@ Undeploying a deployment that only *reuses* instances is safe for the others: it
 | The deleted Code Engine project, restorable for 7 days | IBM Cloud keeps it, and it counts toward the 20-project limit | `ibmcloud resource reclamations`, then `ibmcloud resource reclamation-delete <id>` |
 | Lite instances this deployment reused | Another deployment, or you, created them | Delete them in the resource list when nothing uses them |
 | The IBM Cloud project and its configuration | Undeploying removes resources, not the project | Delete the project in IBM Cloud Projects |
+
+## Delete a watsonx.ai project nobody can open
+
+Deployments before v2.5.2 that went through IBM Cloud Projects have a watsonx.ai project whose only Admin was a temporary identity. You get `Authenticated user is not a member of the project`. Undeploying those versions fails with `Cannot delete the project due to failure retrieving active jobs and runtimes`.
+
+1. An account administrator gives you the **Manager** role on the **IBM Cloud Pak for Data** service in IAM. It lets you [manage every watsonx project in the account](https://www.ibm.com/docs/en/DSXDOC/wsj/admin/admin-manage-projects.html), so take it away again afterwards.
+2. In [watsonx → Projects](https://dataplatform.cloud.ibm.com/projects) (pick the region you deployed to), show all active projects, find `<prefix>-<id>-watsonx` and choose **Join as admin**.
+3. Delete the project, or keep it and only stay a member.
+4. If an undeploy had failed on it, undeploy again in IBM Cloud Projects: a project that's gone no longer stops it.
+
+**To avoid this:** update the configuration to v2.5.2 or later and deploy once before you undeploy. The update keeps the same AI project and changes nothing in it.
 
 If you changed App ID settings through `manage_existing_appid_settings = true` on a reused instance, undeploying resets them to App ID's defaults. That can stop sign-in for other apps on that instance.
