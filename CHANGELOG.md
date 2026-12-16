@@ -5,7 +5,7 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 ## Unreleased
 
 - **Undeploying through IBM Cloud Projects works.** It failed on the watsonx.ai project ("Cannot delete the project due to failure retrieving active jobs and runtimes"): watsonx refused a check it makes before deleting, for a reason we don't know. The studio now looks after its AI project itself, and neither an update nor an undeploy depends on it.
-- **Your AI project stays when you undeploy, unless you delete it first.** It costs nothing by itself. Open **⋯ → Security Posture → AI project → Delete AI project** before you undeploy. [What stays behind](docs/undeploy.md#what-stays-behind).
+- **Your AI project stays when you undeploy, unless you delete it first.** It costs nothing by itself. Open **⋯ → Security Posture → AI project → Delete AI project** before you undeploy. watsonx may refuse, as it did for the undeploy; then the studio says so and who can delete it, and you can undeploy all the same. [What stays behind](docs/undeploy.md#what-stays-behind).
 - **The studio says what's wrong with its AI project.** If it was deleted or couldn't be made, the AI builder says so and what to do. The next deploy makes a new one; a deploy never fails because of it. Turning `enable_watsonx_ai` off and on again works too.
 - **You're added to your AI project.** In new deployments the studio makes you an Admin of it when you open the studio. If watsonx doesn't accept that, **Security Posture** shows the steps and who can do them.
 - **Changed outputs:** `watsonx_ai_project_id` is now empty unless you gave an existing project. `watsonx_ai_project_name` is new.
@@ -13,7 +13,7 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 **Updating an existing deployment**
 
 - Your AI project, its ID and the assistant stay as they are. Terraform only stops keeping track of the project.
-- The studio may use that project but not delete it, because only the identity that first deployed is its Admin. [How to delete it](docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete).
+- The update also makes the studio an Admin of that project, so it can add you and delete it when you ask. That works when the update is deployed with the same trusted profile, or by the same person, as the first deploy. Otherwise the assistant works as before, and **Security Posture** says [how to delete the project](docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete).
 - **Earlier Terraform state holds storage keys.** Until now Terraform saved watsonx's full description of your AI project, which includes keys to that project's own storage bucket. The update takes it out of the current state, but earlier versions of the state in IBM Cloud Schematics may still have it. Anyone who can read that state can read the keys. To replace them, [delete the AI project](docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete) and deploy again: watsonx deletes the bucket and its keys with the project, and the new project's keys never reach Terraform. Your site is in another bucket and isn't affected.
 
 ## v2.5.1

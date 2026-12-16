@@ -40,7 +40,8 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(ms)
     });
-    return { status: res.status, ok: res.ok, data: await res.json().catch(() => null) };
+    const trace = ['x-global-transaction-id', 'transaction-id'].map((h) => String(res.headers.get(h) || '').replace(/[^\w.-]/g, '').slice(0, 80)).find(Boolean) || '';
+    return { status: res.status, ok: res.ok, trace, data: await res.json().catch(() => null) };
   }
   const read = (path) => call('GET', path).catch((err) => { logError('watsonx project request failed', err); throw unreadable(); });
 
@@ -166,10 +167,11 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
     if (!managed) throw httpError(409, "This deployment uses a watsonx.ai project you chose, so it isn't deleted here.");
     const projectId = await id();
     const res = await call('DELETE', `/transactional/v2/projects/${encodeURIComponent(projectId)}`, null, DELETE_MS).catch((err) => { logError('Deleting the watsonx project', err); return { ok: false, status: 0 }; });
-    if (!res.ok && res.status !== 404) {
-      logError(`watsonx didn't delete the AI project (${res.status})`, new Error('project not deleted'));
-      if ([401, 403].includes(res.status)) throw httpError(409, `watsonx doesn't let ${appName} delete this project. Delete it in watsonx, as an Admin of the project: ${urlOf(projectId)}. If you can't open it: ${joinSteps}`, { expose: true });
-      throw httpError(502, `watsonx didn't confirm that the project was deleted${res.status ? ` (status ${res.status})` : ''}. Check in a few minutes whether it's still there, and try again.`, { expose: true });
+    // Refused or no answer: look whether it's gone all the same. watsonx has refused deletes it should allow.
+    if (!res.ok && res.status !== 404 && (await membersOf(projectId).catch(() => [])) !== null) {
+      logError(`watsonx didn't delete the AI project (${res.status}${res.trace ? `, transaction ${res.trace}` : ''})`, new Error('project not deleted'));
+      const why = res.status ? `watsonx refused to delete the AI project (status ${res.status}${res.trace ? `, transaction ID ${res.trace}` : ''}), so it's still there.` : "watsonx didn't answer in time, so the AI project may still be there. Look again in a few minutes.";
+      throw httpError(502, `${why} You can undeploy all the same: the project just stays, and costs nothing by itself. To delete it, open it in watsonx as an Admin of the project. If you aren't one, use the Join as admin steps shown with the project.`, { expose: true });
     }
     found = '';
     missingUntil = now() + RECHECK_MS;

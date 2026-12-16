@@ -697,7 +697,11 @@ test('data API: CSRF, JSON-only, selector injection, size and collection limits,
         assert.equal((await t.data(ownerSite, 'POST', '/_data/notes', body)).status, 400, JSON.stringify(body));
       }
       // Filters and pagination work.
-      for (let i = 0; i < 5; i += 1) await t.data(ownerSite, 'POST', '/_data/notes', { n: i, even: i % 2 === 0 });
+      for (let i = 0; i < 5; i += 1) {
+        await t.data(ownerSite, 'POST', '/_data/notes', { n: i, even: i % 2 === 0 });
+        // Items made in the same millisecond have no order of their own (then the random ID decides).
+        for (const at = Date.now(); Date.now() === at;) await new Promise((r) => setTimeout(r, 1));
+      }
       const evens = await (await t.data(ownerSite, 'POST', '/_data/notes/_query', { where: { even: true } })).json();
       assert.equal(evens.items.length, 3);
       const p1 = await (await t.data(ownerSite, 'GET', '/_data/notes?limit=2&order=asc')).json();

@@ -15,7 +15,7 @@ const NAME = 'clubhouse-ab12-watsonx';
 const PROFILE = 'Profile-11111111-2222-3333-4444-555555555555';
 const OWNER = { email: 'owner@workplane.example' };
 const CONFIG = { watsonxEnabled: true, watsonxMock: false, watsonxProjectId: '', watsonxProjectName: NAME, watsonxProjectsApi: 'https://wx.example', watsonxProjectsUi: 'https://wx-ui.example', trustedProfileId: PROFILE };
-const SECRET = 'cos-hmac-not-for-anyone';
+const SECRET = 'cos-hmac-not-for-anyone'; // pragma: allowlist secret
 
 /** A watsonx with projects and members. `hooks.answer(method, path)` may replace an answer with a status. */
 function fakeWatsonx({ role = 'admin', pending = true } = {}) {
@@ -32,7 +32,7 @@ function fakeWatsonx({ role = 'admin', pending = true } = {}) {
     w.calls.push(`${method} ${u.pathname}`);
     const forced = w.hooks.answer?.(method, u.pathname);
     if (forced === 'down') throw new Error('connect ECONNREFUSED');
-    if (forced) return json({ reason: 'forced' }, forced);
+    if (forced) return new Response(JSON.stringify({ reason: 'forced' }), { status: forced, headers: { 'x-global-transaction-id': 'txn-7' } });
     const member = (p) => p?.members.some((m) => m.id === PROFILE);
     if (u.pathname === '/v2/projects') {
       const all = [...w.projects].filter(([, p]) => member(p)).map(([id, p]) => ({ metadata: { guid: id }, entity: { name: p.name, storage: { properties: { credentials: { admin: { secret_access_key: SECRET } } } } } }));
@@ -89,7 +89,7 @@ test('an updated deployment: the app is an Editor of its old project, AI works, 
   assert.match(s.joinSteps, /Manager role on the IBM Cloud Pak for Data service .* Join as admin/);
   assert.match(s.deleteNote, /Delete it in watsonx/);
   assert.deepEqual(writes(w), [], 'nothing is tried that cannot work');
-  await assert.rejects(app.remove(), (e) => e.statusCode === 409 && /Join as admin/.test(e.message));
+  await assert.rejects(app.remove(), (e) => e.expose && /refused to delete the AI project \(status 403\)/.test(e.message) && /You can undeploy all the same/.test(e.message) && /Join as admin/.test(e.message));
 });
 
 test('the owner becomes an Admin by email alone; if watsonx refuses, the Join as admin step shows, and it is tried once a day', async () => {
@@ -161,8 +161,13 @@ test('never made, deleted in watsonx, or watsonx silent: each says what to do, a
   refusing.add();
   refusing.hooks.answer = (m) => (m === 'DELETE' ? 500 : undefined);
   const r = refusing.app();
-  await assert.rejects(r.remove(), (e) => e.statusCode === 502 && e.expose);
+  await assert.rejects(r.remove(), (e) => e.expose && /status 500, transaction ID txn-7/.test(e.message) && /still there/.test(e.message) && /You can undeploy all the same/.test(e.message) && /Join as admin/.test(e.message));
   assert.equal((await r.status(OWNER)).state, 'ready', 'still there');
+  // An error, but the project is gone: that's a delete.
+  const odd = fakeWatsonx();
+  const oddId = odd.add();
+  odd.hooks.answer = (m) => (m === 'DELETE' ? (odd.projects.delete(oddId), 500) : undefined);
+  assert.deepEqual(await odd.app().remove(), { ok: true });
 });
 
 test('a project the owner chose is used as it is and never deleted or changed; AI off has no project', async () => {
@@ -242,7 +247,7 @@ printf '%s' "$line" | cut -f 1 | tr -d '\\n'
 exit "$(printf '%s' "$line" | cut -f 2)"
 `, { mode: 0o755 });
   const result = await new Promise((resolve) => {
-    execFile('/bin/sh', [path.join(ROOT, 'modules/watsonx-project/scripts/ensure-project.sh')], { env: { PATH: `${dir}:/usr/bin:/bin`, API: 'https://wx.example', UI: 'https://wx-ui.example', PROJECT_NAME: NAME, PROFILE_ID: PROFILE, PROFILE_NAME: 'studio-profile', IAM_TOKEN: 'Bearer very-secret', PROJECT: '{"name":"x"}', MEMBERS: '{"members":[]}' } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: stdout + stderr }));
+    execFile('/bin/sh', [path.join(ROOT, 'modules/watsonx-project/scripts/ensure-project.sh')], { env: { PATH: `${dir}:${process.env.PATH}`, API: 'https://wx.example', UI: 'https://wx-ui.example', PROJECT_NAME: NAME, PROFILE_ID: PROFILE, PROFILE_NAME: 'studio-profile', IAM_TOKEN: 'Bearer very-secret', PROJECT: '{"name":"x"}', MEMBERS: '{"members":[]}', MEMBER_UPDATE: '{"members":[1]}' } }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: stdout + stderr }));
   });
   const args = (await fs.readFile(path.join(dir, 'args'), 'utf8')).trim().split('\n');
   const stdin = await fs.readFile(path.join(dir, 'stdin'), 'utf8');
@@ -252,10 +257,20 @@ exit "$(printf '%s' "$line" | cut -f 2)"
 const ID = 'b2549f22-7565-4193-9434-9b77e15757cc';
 const MADE = [201, `{"location":"/v2/projects/${ID}","transaction_detail":{"id":"dcff12a9-3f9e-4d10-b4c4-f121f681d81b"}}`];
 
+const TAKEN = [400, '{"reason":"Project name is not unique"}'];
+const LIST = [200, JSON.stringify({ resources: [{ metadata: { guid: 'x' }, entity: { name: `${NAME}-2` } }, { metadata: { guid: ID }, entity: { name: NAME, storage: { properties: { key: SECRET } } } }] })];
+const AS = (role, id = PROFILE) => [200, JSON.stringify({ members: [{ id, user_name: id, role }] })];
+
 test('the deploy step makes the project once with the app as Admin, and never fails the deploy', async () => {
   const cases = [
     ['new', [MADE, [200, '{}']], 2, /is ready\.$/],
-    ['there already', [[400, '{"reason":"Project name is not unique"}']], 1, /is there already\.$/],
+    ['there already, the app an Admin', [TAKEN, LIST, AS('admin')], 3, /is there already, with the app as Admin\.$/],
+    ['an older project: the app becomes Admin', [TAKEN, LIST, AS('editor'), [200]], 4, /app is now an Admin of it/],
+    ['an older project the app was never added to', [TAKEN, LIST, AS('viewer', 'Profile-other'), [200]], 4, /app is now an Admin of it/],
+    ['an older project on the second page', [TAKEN, [200, '{"resources":[{"metadata":{"guid":"x"},"entity":{"name":"other"}}],"bookmark":"a b"}'], LIST, AS('admin')], 4, /app as Admin\.$/],
+    ['an older project, refused', [TAKEN, LIST, AS('editor'), [403, '{"reason":"no"}']], 4, /couldn't be made an Admin of it \(HTTP 403/],
+    ['an older project, another deployer', [TAKEN, [200, '{"resources":[]}']], 2, /isn't a member of it, so the app's role in it stays as it is/],
+    ['an older project, no list', [TAKEN, [500, 'x']], 2, /is there already/],
     ['another 400', [[400, '{"reason":"storage is invalid"}']], 1, /WARNING: .*storage is invalid/],
     ['not allowed', [[403, '{"reason":"no"}']], 1, /WARNING: .*Administrator and Manager on the Object Storage instance/],
     ['no answer in time: may exist, so no second try', [['000', '', 28]], 1, /WARNING: .*didn't confirm.*Join as admin/],
@@ -270,6 +285,7 @@ test('the deploy step makes the project once with the app as Admin, and never fa
     assert.equal(r.code, 0, name);
     assert.equal(r.asked.length, calls, `${name}: ${r.asked}`);
     assert.match(r.out.trim(), says, name);
+    assert.ok(!r.out.includes(SECRET), 'no key of the project in the log');
     assert.ok(r.args.every((a) => /--connect-timeout \d+ -m \d+/.test(a)), 'every call has a time limit');
     assert.ok(!r.args.join().includes('very-secret') && !r.out.includes('very-secret') && r.stdin.includes('very-secret'), 'the token goes over stdin only');
   }

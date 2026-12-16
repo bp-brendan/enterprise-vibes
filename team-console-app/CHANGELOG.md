@@ -2,13 +2,16 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## Unreleased, after tc-v2.8.5
 
 - **Undeploying Workplane through IBM Cloud Projects works.** It could fail on the watsonx.ai project behind Ask, as it did for Enterprise Vibes Clubhouse. Workplane now looks after that project itself, and neither an update nor an undeploy depends on it.
-  - **It stays when you undeploy, unless you delete it first** in **Customize → AI → Team AI assistant**. It costs nothing by itself. [What stays behind](../docs/undeploy.md#what-stays-behind).
+  - **It stays when you undeploy, unless you delete it first** in **Customize → AI → Team AI assistant**. It costs nothing by itself. If watsonx refuses, Workplane says so and who can delete it, and you can undeploy all the same. [What stays behind](../docs/undeploy.md#what-stays-behind).
   - If it's gone, Ask says so and what to do. The next deploy makes a new one, and a deploy never fails because of it. Admins are added to new projects when they open that panel.
-  - **Updating:** the same project stays in use. Workplane may not delete a project an earlier release made; [an Admin of it can](../docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete).
+  - **Updating:** the same project stays in use. The update also makes Workplane an Admin of it when it's deployed with the same trusted profile, or by the same person, as the first deploy. Otherwise Workplane may use the project but not delete it; [an Admin of it can](../docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete).
   - **Earlier Terraform state holds storage keys.** Terraform used to save watsonx's full description of the project, with keys to its own storage bucket. The update takes it out of the current state, but earlier versions of the state in IBM Cloud Schematics may still have it. To replace the keys, delete the AI project and deploy Workplane again. Workplane's own data is in another bucket.
+
+## Unreleased
+
 - **See what a template sets up, and roughly what it costs, before you start** ([docs](../docs/team-console.md#preview-a-template)). **⋯ → Preview diagram and cost** on any template, and **Diagram and cost** on the start form, show two views for the chosen variation, at exactly the version that would deploy. Members see both for team catalog templates.
   - **Publisher's diagram** opens in the same viewer as project diagrams, with zoom, pan, minimap, full screen and download, and closing it brings the panel back where you were. Templates with several diagrams let you switch. The picture always sits on white, and stays a picture: nothing in a publisher's file can run.
   - **What you'll get** draws the publisher's cost estimate in Workplane's diagram style: each service with its plan and monthly cost, the total, and the cost parts when you select one. It says what the total leaves out (services billed by usage, items with no price listed) and when the estimate was made, and never calls anything free.

@@ -20,6 +20,36 @@ call() {
     -w '%{http_code}' -X "$method" "$API$path" -H 'Content-Type: application/json' "$@") || failed=$?
 }
 
+# An earlier release's project has the app as Editor only: it may use the project, but not delete it or add its owner. When
+# this deploy has the identity that made the project, or another Admin of it, make the app an Admin too.
+use_existing() {
+  there="The watsonx.ai project $PROJECT_NAME is there already"
+  bookmark='' id='' page=0
+  PATH="$PATH:/tmp" # where IBM's watsonx-ai module puts jq when there is none
+  command -v jq > /dev/null 2>&1 || done_ "$there."
+  while [ "$page" -lt 10 ]; do
+    page=$((page + 1))
+    call 30 GET "/v2/projects?limit=100${bookmark:+&bookmark=$bookmark}"
+    [ "$code" = 200 ] || break
+    id=$(jq -r --arg name "$PROJECT_NAME" 'first(.resources[]? | select(.entity.name == $name) | .metadata.guid) // empty' "$body" 2> /dev/null)
+    bookmark=$(jq -r '.bookmark // empty | @uri' "$body" 2> /dev/null)
+    if [ -n "$id" ] || [ -z "$bookmark" ]; then break; fi
+  done
+  [ -n "$id" ] || done_ "$there. This deploy's identity isn't a member of it, so the app's role in it stays as it is."
+  call 30 GET "/v2/projects/$id/members"
+  role=$(jq -r --arg id "$PROFILE_ID" 'first(.members[]? | select(.id == $id or .user_name == $id) | .role) // "none"' "$body" 2> /dev/null)
+  case "$code/$role" in
+    200/admin) done_ "$there, with the app as Admin." ;;
+    200/none) call 30 POST "/v2/projects/$id/members" "$MEMBERS" ;;
+    200/*) call 30 PATCH "/v2/projects/$id/members" "$MEMBER_UPDATE" ;;
+    *) done_ "$there." ;;
+  esac
+  case "$code" in
+    2*) done_ "$there. The app is now an Admin of it, so it can add the owner and delete it when asked." ;;
+    *) done_ "$there. The app couldn't be made an Admin of it (HTTP $code: $(reason)), so its role stays as it is." ;;
+  esac
+}
+
 for attempt in 1 2 3; do
   call 90 POST '/transactional/v2/projects?verify_unique_name=true' "$PROJECT"
   # Tried again only when nothing can have been made: too many requests, or no connection.
@@ -28,7 +58,7 @@ done
 case "$code" in
   2*) ;;
   400)
-    if reason | grep -qiE 'unique|already|exist|duplicate'; then done_ "The watsonx.ai project $PROJECT_NAME is there already."; fi
+    if reason | grep -qiE 'unique|already|exist|duplicate'; then use_existing; fi
     warn "No watsonx.ai project was made (HTTP 400: $(reason)). If $PROJECT_NAME is there already, that's fine; otherwise the app's AI is off."
     ;;
   401 | 403) warn "No watsonx.ai project was made, so the app's AI is off: the deploying identity may not (HTTP $code: $(reason)). It needs Administrator and Manager on the Object Storage instance. Then deploy again." ;;

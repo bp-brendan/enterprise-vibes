@@ -8211,7 +8211,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         });
 
       // The watsonx.ai project behind Ask. An undeploy leaves it, so Admins can open and delete it from here.
-      const aiProjectBox = el('div', { class: 'tc-field', hidden: true });
+      const aiProjectBox = el('div', { class: 'tc-field', style: 'overflow-wrap:anywhere;', hidden: true });
       const showAiProject = async (said = '') => {
         const { project: p } = await api('/api/ai/project').catch(() => ({ project: null }));
         aiProjectBox.hidden = !p;
