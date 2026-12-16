@@ -371,12 +371,19 @@ jobs:
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
           tflint_version: v0.66.0
+      # Its download fails now and then, so it gets a second try.
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        id: trivy
+        continue-on-error: true
+        with:
+          version: v0.77.0
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        if: steps.trivy.outcome == 'failure'
         with:
           version: v0.77.0
       - name: Install hadolint (checksum-verified) and pre-commit
         run: |
-          curl -sSfL -o "$RUNNER_TEMP/hadolint" "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          curl -sSfL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/hadolint" "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64"
           echo "${HADOLINT_SHA256}  $RUNNER_TEMP/hadolint" | sha256sum -c -
           install -m 0755 "$RUNNER_TEMP/hadolint" /usr/local/bin/hadolint
           shellcheck --version | head -2
@@ -396,12 +403,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: bridgecrewio/checkov-action@99bb2caf247dfd9f03cf984373bc6043d4e32ebf # v12.1347.0
-        with:
-          directory: .
-          framework: terraform
-          soft_fail: true
-          quiet: true
+      # From PyPI, at the version .pre-commit-config.yaml uses. The official action runs an old version from Docker Hub.
+      - run: pipx run --spec checkov==3.4.3 checkov --directory . --framework terraform --soft-fail --quiet --compact
 
   go-vet:
     name: Go Tests Vet (no cloud)
@@ -468,6 +471,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1 # not Docker Hub, which often refuses CI
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -534,6 +539,8 @@ jobs:
           grep -Eq "release_version *= *\"${want}\"" modules/team-console-core/release.tf \
             || { echo "::error::modules/team-console-core/release.tf release_version is not ${want}"; exit 1; }
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=public.ecr.aws/vend/moby/buildkit:buildx-stable-1 # not Docker Hub, which often refuses CI
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
