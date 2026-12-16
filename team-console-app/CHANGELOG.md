@@ -11,7 +11,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Clearer catalog tiles.** **Cost: see estimate** shows only when the version a tile stands for has an estimate to see, and **Add to team catalog** lists each variation once, by its current name.
 - **Agents:** `list_team_catalog` takes `includeCostEstimates` for a short summary of each template's published estimate, marked as an estimate.
 
-## Unreleased
+## v2.8.4
 
 **Starting a project now matches IBM Cloud's APIs at every step.** In 2.8.3, **Deploy** failed on its first call (`401`, "User not authorized"). Update Workplane in IBM Cloud Projects to get the new access.
 

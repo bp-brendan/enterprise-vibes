@@ -2,7 +2,7 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.5.1
 
 - **The catalog's product version matches the release.** Clubhouse and its two add-ons said 2.1.2, which IBM's *Add product* offered as the version when they were added to another catalog. CI now keeps them equal.
 - **[Upgrading an existing workspace to Terraform 1.14](docs/support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027)** has steps that work. The Schematics console can't change the version of a catalog workspace, and updating the catalog version doesn't either; the guide gives the commands to run in IBM Cloud Shell.
