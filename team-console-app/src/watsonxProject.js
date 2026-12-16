@@ -1,6 +1,6 @@
-// The app's own watsonx.ai project. Every AI call names a project its caller is a member of. The deploy makes it (there is
-// none to make if one with its name exists) with the app's trusted profile as Admin, and the app looks after it from then
-// on: it finds it among the projects it's a member of, adds the owner when they ask, and deletes it when they ask.
+// The app's own watsonx.ai project. Every AI call names a project its caller is a member of. The deploy makes it (unless
+// there is one already) with the app's trusted profile as Admin, and the app looks after it from then on: it finds it among
+// the projects it's a member of, adds the owner when they ask, and deletes it when they ask.
 //
 // The same file runs in Enterprise Vibes Clubhouse (app/) and Workplane (team-console-app/): change both (a test compares
 // them). Documented API: https://cloud.ibm.com/apidocs/watson-data-api. A project's own record can hold storage keys, so
@@ -99,8 +99,9 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
     if (found) return found;
     const rec = await record();
     if (rec.id) return (found = rec.id);
-    // From before the app looked after it. Needs no lookup, so an update can't turn the AI off.
-    if (config.watsonxKnownProjectId && config.watsonxKnownProjectId !== rec.goneId) return use(config.watsonxKnownProjectId);
+    // From before the app looked after it. Needs no lookup, so an update can't turn the AI off. It was the app's first
+    // project: once any of them is gone, so is this one.
+    if (config.watsonxKnownProjectId && !rec.goneId) return use(config.watsonxKnownProjectId);
     if (missingUntil <= now()) {
       const hit = await find(rec.goneId);
       if (hit) return use(hit);

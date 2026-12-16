@@ -394,12 +394,14 @@ module "watsonx_project" {
   }
   iam_token = local.deployer_iam_token
   member    = ibm_iam_trusted_profile.console
-  release   = local.effective_image
   renew     = var.renew_ai_project
+
+  known_project_id = local.watsonx_known_project_id
 }
 
 # The ID an earlier release used. This resource added the app to the project then, and its triggers, kept as they are in the
-# state, still name it. The app goes on with that ID, so an update doesn't depend on finding the project. "" otherwise.
+# state, still name it. The app goes on with that ID, so an update doesn't depend on finding the project, and the deploy
+# makes no second one beside it. "" otherwise.
 resource "terraform_data" "watsonx_project_member" {
   count            = local.create_watsonx_ai ? 1 : 0
   triggers_replace = { project_id = "" }
@@ -1220,7 +1222,7 @@ resource "ibm_code_engine_app" "console" {
   run_env_variables {
     type  = "literal"
     name  = "WATSONX_KNOWN_PROJECT_ID"
-    value = try(tostring(terraform_data.watsonx_project_member[0].triggers_replace.project_id), "")
+    value = local.watsonx_known_project_id
   }
 
   run_env_variables {

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Makes the app's watsonx.ai project when there is none with its name, with the app's trusted profile as Admin.
+# Makes the app's watsonx.ai project when there is none yet, with the app's trusted profile as Admin. It looks before it
+# makes one: with two of the same name the app can't tell which is its own, and turns its AI off.
 # The app works without it (only its AI is off), so every problem is a warning and the exit code is always 0.
 set -u
 RETRY="To try again, change the hidden input renew_ai_project to any new value and deploy."
@@ -24,6 +25,14 @@ call() {
     -w '%{http_code}' -X "$method" "$API$path" -H 'Content-Type: application/json' "$@") || failed=$?
 }
 
+# A question changes nothing, so it's asked again when watsonx is busy or doesn't answer.
+get() {
+  for attempt in 1 2 3; do
+    call 30 GET "$1"
+    case "$code" in 429 | 5* | 000 | '') [ "$attempt" = 3 ] || sleep 15 ;; *) return 0 ;; esac
+  done
+}
+
 # IBM Cloud Schematics has jq. Elsewhere: a pinned release, used only when its checksum is right.
 find_jq() {
   jq=$(command -v jq) && return 0
@@ -37,28 +46,38 @@ find_jq() {
   [ "$(sha256sum "$jq" | cut -d ' ' -f 1)" = "$sum" ] && chmod 700 "$jq"
 }
 
-# There is a project with this name. An earlier release made the app its Editor only: it may use the project, but not
-# delete it or add its owner. When this deploy has the identity that made the project, or another Admin of it, make the app
-# an Admin too, and connect the watsonx.ai Runtime if that changed.
-use_existing() {
-  there="The watsonx.ai project $PROJECT_NAME is there already"
-  find_jq || done_ "$there. The app's role in it wasn't checked, because there is no jq here."
-  bookmark='' page=0
+# "same" when a project (jq's input) has this deployment's watsonx.ai Runtime, or doesn't say; otherwise "other".
+# shellcheck disable=SC2016 # jq's variables
+RUNTIME_OF='(if any(.entity.compute[]?; .guid == $runtime) or ((.entity.compute // []) | length) == 0 then "same" else "other" end)'
+
+# Lists this identity's projects with this name and storage: an ID and a runtime a line, in $tmp/ids. Fails, with the
+# reason in $why, when the list can't be read to its end.
+look() {
   : > "$tmp/ids"
+  why="there is no jq here"
+  find_jq || return 1
+  bookmark='' page=0
   while [ "$page" -lt 10 ]; do
     page=$((page + 1))
-    call 30 GET "/v2/projects?limit=100${bookmark:+&bookmark=$bookmark}"
-    [ "$code" = 200 ] || done_ "$there. The app's role in it wasn't checked (HTTP $code)."
+    get "/v2/projects?limit=100${bookmark:+&bookmark=$bookmark}"
+    why="HTTP $code"
+    [ "$code/$failed" = 200/0 ] || return 1
+    why="an answer that can't be read"
     # shellcheck disable=SC2016 # jq's variables
-    "$jq" -r --arg name "$PROJECT_NAME" --arg storage "$STORAGE_GUID" --arg runtime "$RUNTIME_GUID" '.resources[]? | select(.entity.name == $name and ((.entity.storage.guid // $storage) == $storage)) | [.metadata.guid, (if any(.entity.compute[]?; .guid == $runtime) or ((.entity.compute // []) | length) == 0 then "same" else "other" end)] | join(" ")' "$body" >> "$tmp/ids" 2> /dev/null
+    "$jq" -r --arg name "$PROJECT_NAME" --arg storage "$STORAGE_GUID" --arg runtime "$RUNTIME_GUID" '.resources[] | select(.entity.name == $name and ((.entity.storage.guid // $storage) == $storage)) | [.metadata.guid, '"$RUNTIME_OF"'] | join(" ")' "$body" >> "$tmp/ids" 2> /dev/null || return 1
     bookmark=$("$jq" -r '.bookmark // empty | @uri' "$body" 2> /dev/null)
-    [ -n "$bookmark" ] || break
+    [ -n "$bookmark" ] || return 0
   done
-  case "$(grep -c . "$tmp/ids")" in
-    0) done_ "$there. This deploy's identity isn't a member of it, or it uses other storage, so nothing was changed in it." ;;
-    1) read -r id runtime < "$tmp/ids" ;;
-    *) warn "There are several watsonx.ai projects named $PROJECT_NAME, so none was changed. Rename or delete the ones that aren't this deployment's." ;;
-  esac
+  why="too many projects"
+  return 1
+}
+
+# use_existing <id> <runtime: same or other>
+# The project is there. An earlier release made the app its Editor only: it may use the project, but not delete it or add
+# its owner. When this deploy has the identity that made the project, or another Admin of it, make the app an Admin too,
+# and connect the watsonx.ai Runtime if that changed.
+use_existing() {
+  id=$1 runtime=$2
   if [ "$runtime" = other ]; then
     call 30 PATCH "/v2/projects/$id" "$COMPUTE"
     case "$code" in
@@ -81,6 +100,38 @@ use_existing() {
   esac
 }
 
+there="The watsonx.ai project $PROJECT_NAME is there already"
+
+# An earlier release's project: the app goes on with this ID, so a second project is never made beside it. Only when watsonx
+# says it doesn't exist (404) is there room for a new one. A 403 can also mean this identity isn't a member.
+if [ -n "${KNOWN_PROJECT_ID:-}" ]; then
+  get "/v2/projects/$KNOWN_PROJECT_ID"
+  kept="The watsonx.ai project from an earlier release ($KNOWN_PROJECT_ID) couldn't be checked (HTTP $code), so nothing was changed and no new one was made. If the app's AI works, there's nothing to do."
+  case "$code" in
+    200)
+      find_jq || done_ "$there. The app's role in it wasn't checked, because there is no jq here."
+      runtime=$("$jq" -r --arg runtime "$RUNTIME_GUID" "$RUNTIME_OF" "$body" 2> /dev/null) || runtime=same
+      use_existing "$KNOWN_PROJECT_ID" "$runtime"
+      ;;
+    404) echo "The watsonx.ai project from an earlier release ($KNOWN_PROJECT_ID) no longer exists." ;;
+    403) done_ "$kept This deploy's identity may not see it. If the AI is off: $HOW, and adds the trusted profile $PROFILE_NAME as Admin. If no such project is there, they make one with that name and this deployment's Object Storage and watsonx.ai Runtime, and add the trusted profile to it." ;;
+    *) warn "$kept $RETRY" ;;
+  esac
+fi
+
+# A list that can't be read doesn't stop a new project: none is known to be there, and a first deploy must get one. watsonx
+# is asked to refuse a name that's taken all the same.
+unread=''
+look || unread=$why
+case "$(grep -c . "$tmp/ids")" in
+  0) [ -z "$unread" ] || echo "This identity's watsonx.ai projects couldn't be listed ($unread), so whether $PROJECT_NAME is there already wasn't checked first." ;;
+  1)
+    read -r id runtime < "$tmp/ids"
+    use_existing "$id" "$runtime"
+    ;;
+  *) warn "There are several watsonx.ai projects named $PROJECT_NAME, so none was changed. Rename or delete the ones that aren't this deployment's." ;;
+esac
+
 for attempt in 1 2 3; do
   call 90 POST '/transactional/v2/projects?verify_unique_name=true' "$PROJECT"
   # Tried again only when nothing can have been made: too many requests, or no connection.
@@ -89,7 +140,10 @@ done
 case "$code" in
   2*) ;;
   400)
-    if reason | grep -qiE 'unique|already|exist|duplicate'; then use_existing; fi
+    if reason | grep -qiE 'unique|already|exist|duplicate'; then
+      [ -z "$unread" ] || done_ "$there. The app's role in it wasn't checked."
+      done_ "$there. This deploy's identity isn't a member of it, or it uses other storage, so nothing was changed in it."
+    fi
     warn "No watsonx.ai project was made (HTTP 400: $(reason)). If $PROJECT_NAME is there already, that's fine; otherwise the app's AI is off. $RETRY"
     ;;
   401) warn "No watsonx.ai project was made, so the app's AI is off: the deploy's sign-in had expired or wasn't accepted (HTTP 401). $RETRY" ;;
@@ -102,7 +156,7 @@ id=$(grep -oE 'projects/[0-9a-f]{8}-[0-9a-f-]{27}' "$body" | head -n 1 | cut -d 
 
 for attempt in 1 2 3 4 5 6; do
   call 30 POST "/v2/projects/$id/members" "$MEMBERS"
-  case "$code" in 2* | 409) done_ "The watsonx.ai project $PROJECT_NAME is ready." ;; esac
+  case "$code" in 2* | 409) done_ "The watsonx.ai project $PROJECT_NAME was made and is ready." ;; esac
   why="HTTP $code: $(reason)"
   [ "$attempt" = 6 ] || sleep 15 # a new profile may not be known there yet
 done
