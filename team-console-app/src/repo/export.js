@@ -29,7 +29,8 @@ import { agentsJsonFromConfig, sanitizeAgentsPolicy } from '../agentActions.js';
 import { sanitizeNotifications } from '../../public/notificationEvents.js';
 import { isFoundByName } from '../services/ibmCatalog.js';
 import { cleanActivityTypes } from '../../public/activityTypes.js';
-import { CARD_LIMITS, cleanPins } from '../../public/cardTypes.js';
+import { CARD_LIMITS, cleanPins, NO_CHIP, pinsWithoutChip } from '../../public/cardTypes.js';
+import { STARTER_CARDS } from '../cards/starters.js';
 
 export const REPO_FILES = ['console.json', 'notes.md', 'catalog.json', 'README.md'];
 
@@ -392,6 +393,11 @@ export function modelFromFiles(files) {
     const res = validateCardFile(name, files.get(file));
     errors.push(...res.errors);
     cards[name] = { card: res.card, enabled: res.enabled };
+  }
+
+  // Home shows chips only, so a team pin must lead to a card that has one (a starter keeps its own without a file here).
+  for (const { index, card } of pinsWithoutChip(consoleRes.value?.cards?.teamPins, { ...Object.fromEntries(Object.entries(STARTER_CARDS).map(([n, c]) => [n, { card: c }])), ...Object.fromEntries(Object.entries(cards || {}).filter(([, c]) => c.card)) })) {
+    errors.push({ file: 'console.json', path: `/cards/teamPins/${index}`, message: `${card} ${NO_CHIP}` });
   }
 
   for (const file of files.keys()) {

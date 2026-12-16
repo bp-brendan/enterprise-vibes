@@ -147,7 +147,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     aiAllowanceRequests: true,
     aiAttachments: true,
     notesMode: 'everyone',
-    cards: { enabled: true, teamPins: [] },
+    // Nothing is pinned until someone pins it; the local demo shows a few.
+    cards: { enabled: true, teamPins: config.demoMode ? ['failed-deploys', 'needs-attention', 'timers-ending-soon', 'ai-allowance-left'].map((card) => ({ card })) : [] },
     // Who sees Activity (everyone) and which types members don't see (none).
     activityAdminsOnly: false,
     activityHiddenTypes: [],

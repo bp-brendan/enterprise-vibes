@@ -38,6 +38,7 @@ import {
 import { cardFileText, DEFAULT_PR_REQUIRED_FOR, EVERYDAY_CATEGORIES, GOVERNANCE_CATEGORIES, parseFrontmatter, stripEnabledFlag, validateCardFile, withEnabledFlag } from './schemas.js';
 import { createFakeGithub } from './fakeGithub.js';
 import { STARTER_CARDS } from '../cards/starters.js';
+import { pinsWithoutChip } from '../../public/cardTypes.js';
 import { createGithubClient, isValidBranch, isValidFolder, isValidRepoName } from './github.js';
 import { architectureFromIbmCatalogJson, hasTeamSettings, sanitizeTeamSettings } from '../services/ibmCatalog.js';
 
@@ -265,6 +266,9 @@ export function createRepoSync({
     const consoleJson = consoleJsonFromConfig(cfg);
     // The repo's governance section has no console setting; carry it so exports keep it.
     if (st.governance) consoleJson.governance = structuredClone(st.governance);
+    // A locked fleet policy can name a card that has no chip. Home skips it, and the repo's checks would refuse the file.
+    const flat = pinsWithoutChip(consoleJson.cards?.teamPins, cards).map((p) => p.index);
+    if (flat.length) consoleJson.cards.teamPins = consoleJson.cards.teamPins.filter((_, i) => !flat.includes(i));
     return {
       console: consoleJson,
       notes: { title: notes.title, markdown: notes.markdown },

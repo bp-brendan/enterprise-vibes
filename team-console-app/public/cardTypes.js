@@ -80,7 +80,8 @@ export const CARD_SOURCE_IDS = Object.keys(CARD_SOURCES);
 export const CARD_LIMITS = { title: 60, word: 24, empty: 120, value: 80, rows: 50, days: 90, rules: 6, cards: 40, pins: 12, own: 6 };
 export const CARD_NAME_PATTERN = '^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$';
 const NAME_RE = new RegExp(CARD_NAME_PATTERN);
-export const isCardName = (name) => NAME_RE.test(String(name || ''));
+/** `constructor` is out: looked up in a plain object, it would find something that isn't a card. */
+export const isCardName = (name) => NAME_RE.test(String(name || '')) && name !== 'constructor';
 
 /** "Failed deploys!" → "failed-deploys", for a new card's file name. */
 export const cardNameFrom = (title) => String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '');
@@ -143,16 +144,27 @@ export function cardProblems(card) {
     if (card.group !== undefined) bad('/group', 'is only for charts');
     if (card.style !== undefined) bad('/style', 'is only for charts');
   }
-  if (card.type === 'micro') {
-    if (!card.otherwise) bad('/otherwise', 'says what to show when no rule matches');
-    for (const [i, rule] of (card.states || []).entries()) if (!Object.keys(rule?.when || {}).length) bad(`/states/${i}/when`, 'needs a comparison');
-  } else {
-    if (card.states !== undefined) bad('/states', 'is only for micro cards');
-    if (card.otherwise !== undefined) bad('/otherwise', 'is only for micro cards');
-  }
+  // State rules: a micro card's own, and what gives any other card its chip for Home.
+  if (!card.otherwise && (card.type === 'micro' || card.states !== undefined)) bad('/otherwise', 'says what to show when no rule matches');
+  for (const [i, rule] of (card.states || []).entries()) if (!Object.keys(rule?.when || {}).length) bad(`/states/${i}/when`, 'needs a comparison');
   if (card.sort && !Object.hasOwn(fields, card.sort.by)) bad('/sort/by', `isn't a field of ${source}`);
   return out;
 }
+
+/**
+ * A card's chip: the one-line form, and the only form Home shows. A micro card is its own chip. Any other card has one when
+ * it has state rules: they read its measure, or how many rows it has. Null when a card has no single value to show.
+ */
+export function chipOf(card) {
+  if (!card?.otherwise) return null;
+  if (card.type === 'micro') return card;
+  const { title, source, where, within, states, otherwise } = card;
+  return { title, type: 'micro', source, ...(where ? { where } : {}), ...(within ? { within } : {}), measure: card.measure || 'count', fields: ['label', 'value'], ...(states ? { states } : {}), otherwise };
+}
+
+/** Pins to a card that has no chip: [{ index, card }]. `cards` is { [name]: { card } }; a pin to a card that isn't there is left alone. */
+export const pinsWithoutChip = (pins, cards) => (Array.isArray(pins) ? pins : []).flatMap((p, index) => (Object.hasOwn(cards, p?.card || '') && !chipOf(cards[p.card].card) ? [{ index, card: p.card }] : []));
+export const NO_CHIP = 'has no chip, so it can’t be on Home. Add state rules to it first';
 
 /** The state of a micro card: the first rule that fits, else `otherwise`. Anything that isn't a number is unknown. */
 export function stateFor(card, value) {

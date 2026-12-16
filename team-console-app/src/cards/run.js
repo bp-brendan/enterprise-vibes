@@ -42,7 +42,7 @@ function series(card, rows, now) {
 }
 
 /**
- * A card's result from its source's rows. `data` is { rows, asOf, partial?, unavailable? }: `partial` means some of it
+ * A card's result from its source's rows. `data` is { rows, asOf, partial?, since?, unavailable? }: `partial` means some of it
  * couldn't be read, so a reassuring answer isn't safe and a good or neutral state becomes unknown.
  * Numbers are counted here, from Workplane's own data; nothing a model wrote gets in.
  */
@@ -56,7 +56,9 @@ export function runCard(card, data, { now = Date.now(), full = false } = {}) {
   const total = rows.length;
   const ids = [...new Set(rows.map((r) => r.projectId).filter(Boolean))];
   if (base.opens.to === 'projects') base.opens = ids.length === 1 ? { to: 'project', id: ids[0] } : { to: 'card' };
-  if (data.partial) base.partial = true;
+  // `since`: the source only reaches back that far, so an earlier window (or none) isn't fully covered.
+  const partial = Boolean(data.partial || (data.since && (!card.within?.days || now - card.within.days * DAY < Date.parse(data.since))));
+  if (partial) base.partial = true;
 
   if ((card.type === 'number' || card.type === 'micro') && !full) {
     const measure = card.measure || 'count';
@@ -65,7 +67,7 @@ export function runCard(card, data, { now = Date.now(), full = false } = {}) {
     const unit = fields[measure]?.unit || '';
     if (!isMicro) return { ...base, value, unit, caption: measure === 'count' ? '' : fields[measure].label };
     let found = stateFor(card, value);
-    if (data.partial && (found.state === 'good' || found.state === 'neutral')) found = { state: 'unknown', word: 'Unknown' };
+    if (partial && (found.state === 'good' || found.state === 'neutral')) found = { state: 'unknown', word: 'Unknown' };
     return { ...base, ...form, value, unit, ...found };
   }
   if (card.type === 'chart' && !full) {

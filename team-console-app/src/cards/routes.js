@@ -1,4 +1,4 @@
-import { cleanPins, CARD_LIMITS, contradicts, filterProblems, filterText, isCardName, withFilters } from '../../public/cardTypes.js';
+import { chipOf, cleanPins, CARD_LIMITS, contradicts, filterProblems, filterText, isCardName, NO_CHIP, pinKey, pinsWithoutChip, withFilters } from '../../public/cardTypes.js';
 import { httpError } from '../errors.js';
 import { cardErrors } from '../repo/schemas.js';
 import { cardsPrompt, DRAFT_PROMPT, mockCardLine, mockDraft, readCardLine, readDraft, skillCardsPrompt } from './ask.js';
@@ -31,8 +31,19 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
   async function result(reader, name, card, filters = {}, opts = {}) {
     const narrowed = withFilters(card, filters);
     const extra = filterText(card.source, filters);
-    return { ...runCard(narrowed, await reader(card.source), { now: now(), ...opts }), name, ...(extra ? { filters: extra } : {}) };
+    const data = await reader(card.source);
+    const at = { now: now() };
+    return {
+      ...runCard(narrowed, data, { ...at, ...opts }),
+      name,
+      pinnable: Boolean(chipOf(card)),
+      // The full card of a number or chart: the card itself, above the rows behind it.
+      ...(opts.full && (card.type === 'number' || card.type === 'chart') ? { view: runCard(narrowed, data, at) } : {}),
+      ...(extra ? { filters: extra } : {})
+    };
   }
+  /** What Home shows of a card: its chip, or null when it has none. */
+  const chip = async (reader, name, card, filters) => (chipOf(card) ? result(reader, name, chipOf(card), filters) : null);
 
   /** Filters from a URL, a pin or the assistant, checked against the card; null when they don't fit it. */
   function filtersFor(card, { where, within } = {}) {
@@ -41,23 +52,24 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
   }
 
   /** Results for a list of { card, where, within }, skipping what's gone, switched off, or not for this person. */
-  async function resultsFor(pins, session, cfg, cards, reader) {
+  async function resultsFor(pins, cards, reader, show = result) {
     const out = await Promise.all(cleanPins(pins).map(async (pin) => {
       const entry = cards[pin.card];
       const filters = entry && filtersFor(entry.card, pin);
-      return filters ? { pin, result: await result(reader, pin.card, entry.card, filters) } : null;
+      return { pin, result: filters ? await show(reader, pin.card, entry.card, filters) : null };
     }));
-    return out.filter(Boolean);
+    return out.filter((r) => r.result);
   }
 
+  /** Home: chips only, whatever the pins say (a team file, an old pin or the fleet policy can't put a full card there). */
   async function home(session, cfg) {
     const [cards, prefs] = await Promise.all([usable(session, cfg), store.getUserPrefs(session.email)]);
     const reader = forViewer({ session, cfg });
-    const team = await resultsFor(cfg.cards?.teamPins, session, cfg, cards, reader);
-    const keys = new Set(team.map((t) => JSON.stringify(t.pin)));
-    const mine = (await resultsFor(prefs.cardPins, session, cfg, cards, reader)).filter((m) => !keys.has(JSON.stringify(m.pin)));
+    const team = await resultsFor(cfg.cards?.teamPins, cards, reader, chip);
+    const keys = new Set(team.map((t) => pinKey(t.pin)));
+    const mine = (await resultsFor(prefs.cardPins, cards, reader, chip)).filter((m) => !keys.has(pinKey(m.pin)));
     // Cards a person made for themselves: only ever read as them.
-    const own = featureOn(cfg) ? await Promise.all(prefs.ownCards.filter((c) => c.visibility !== 'admins' || isAdmin(session)).map(async (card, i) => ({ own: i, card, pin: { card: '' }, result: await result(reader, '', card) }))) : [];
+    const own = featureOn(cfg) ? await Promise.all(prefs.ownCards.filter((c) => c.visibility !== 'admins' || isAdmin(session)).map(async (card, i) => ({ own: i, card, pin: { card: '' }, result: await chip(reader, '', card, {}) }))) : [];
     return { enabled: featureOn(cfg), cards: [...team.map((t) => ({ ...t, team: true })), ...mine, ...own] };
   }
 
@@ -66,7 +78,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     const shown = featureOn(cfg) || isAdmin(session) ? Object.entries(all).filter(([, e]) => visible(e, session) && (e.enabled || isAdmin(session))) : [];
     return {
       enabled: featureOn(cfg),
-      cards: shown.map(([name, e]) => ({ name, card: e.card, enabled: e.enabled, starter: e.starter, replaces: !e.starter && Boolean(STARTER_CARDS[name]) })),
+      cards: shown.map(([name, e]) => ({ name, card: e.card, pinnable: Boolean(chipOf(e.card)), enabled: e.enabled, starter: e.starter, replaces: !e.starter && Boolean(STARTER_CARDS[name]) })),
       pins: { mine: prefs.cardPins, team: cleanPins(cfg.cards?.teamPins) },
       own: prefs.ownCards
     };
@@ -84,6 +96,11 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     if (!isCardName(name)) throw httpError(400, 'A card name is 1 to 48 lowercase letters, digits or hyphens.');
     return name;
   };
+  /** A card on everyone's Home keeps its chip: without one the team's pins would point at nothing to show. */
+  function assertKeepsChip(name, before, after, cfg) {
+    if ((before && !chipOf(before)) || (after && chipOf(after))) return;
+    if (after && pinsWithoutChip(cfg.cards?.teamPins, { [name]: { card: after } }).length) throw httpError(400, `${after.title} is on everyone’s Home as a chip. Keep its state rules, or take it off everyone’s Home first.`);
+  }
   const editAnswer = async (name, session) => {
     const e = (await store.getAllCards())[name];
     return { name, ...(e && visible(e, session) ? { card: e.card, enabled: e.enabled, starter: e.starter } : {}) };
@@ -102,7 +119,8 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
       if (!featureOn(cfg)) throw httpError(403, 'Cards are turned off in this Workplane.');
       const body = await readBody();
       const card = cardFrom(body);
-      return { result: await result(forViewer({ session, cfg }), '', card, {}, { full: body.full === true }) };
+      const reader = forViewer({ session, cfg });
+      return { result: await result(reader, '', card, {}, { full: body.full === true }), chip: await chip(reader, '', card, {}) };
     }
 
     // A person's own pins: their Home only, never the repo.
@@ -116,6 +134,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
         // A pin kept from before may be for a card that's off right now; a new one must work.
         if (before.has(JSON.stringify(p))) continue;
         if (!cards[p.card] || !filtersFor(cards[p.card].card, p)) throw httpError(400, "That card can't be pinned: it isn't available to you, or its filters don't fit it.");
+        if (!chipOf(cards[p.card].card)) throw httpError(400, `${cards[p.card].card.title} ${NO_CHIP}.`);
       }
       return { pins: (await store.updateUserPrefs(session.email, { cardPins: asked })).cardPins };
     }
@@ -124,7 +143,10 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
       const asked = (await readBody())?.cards;
       if (!Array.isArray(asked)) throw httpError(400, 'cards must be a list.');
       if (asked.length > CARD_LIMITS.own) throw httpError(400, `You can keep up to ${CARD_LIMITS.own} cards of your own. Remove one first.`);
-      return { cards: (await store.updateUserPrefs(session.email, { ownCards: asked.map((card) => cardFrom({ card })) })).ownCards };
+      const own = asked.map((card) => cardFrom({ card }));
+      const flat = own.find((card) => !chipOf(card));
+      if (flat) throw httpError(400, `${flat.title} ${NO_CHIP}.`);
+      return { cards: (await store.updateUserPrefs(session.email, { ownCards: own })).ownCards };
     }
 
     const dataMatch = pathname.match(/^\/api\/cards\/([^/]+)\/data$/);
@@ -171,6 +193,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
       const existing = (await store.getAllCards())[name];
       // "Add" must not replace a card by accident; the form says so and asks for another name.
       if (existing && body.replace !== true) throw httpError(409, `There's already a card called ${name}. Choose another title.`);
+      assertKeepsChip(name, existing?.card, card, cfg);
       const edit = await managedEdit({
         session,
         what: `update the ${name} card`,
@@ -189,6 +212,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
       const entry = (await store.getAllCards())[name];
       if (!entry) throw httpError(404, `Card not found: ${name}`);
       if (entry.starter) throw httpError(400, 'Cards that come with Workplane can be switched off, not deleted.');
+      assertKeepsChip(name, entry.card, STARTER_CARDS[name], cfg);
       const edit = await managedEdit({
         session,
         what: `delete the ${name} card`,
@@ -213,7 +237,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     const mine = await usable(session, cfg);
     const reader = forViewer({ session, cfg });
     const makes = skill?.fallbackMode === 'card_form';
-    const above = (await resultsFor((skill?.cards || []).map((card) => ({ card })), session, cfg, mine, reader)).map((r) => r.result);
+    const above = (await resultsFor((skill?.cards || []).map((card) => ({ card })), mine, reader)).map((r) => r.result);
     const picks = !skill && !plain && Object.keys(mine).length > 0;
     const context = makes
       ? { cardsPrompt: DRAFT_PROMPT, mockCards: mockDraft }
@@ -241,7 +265,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     const form = (draft) => [{ type: 'open-card-form', label: draft ? 'Change it in the form' : 'Open the form', ...(draft ? { draft } : {}) }];
     if (!featureOn(cfg)) return { reply: 'Cards are turned off in this Workplane.', actions: [] };
     const read = readDraft(reply);
-    if (read.card) return { reply: `Here's a draft of **${read.card.title}**, with your team's data. Nothing is saved until you choose to.`, draft: { card: read.card, result: await result(reader, '', read.card) }, actions: form(read.card) };
+    if (read.card) return { reply: `Here's a draft of **${read.card.title}**, with your team's data. Nothing is saved until you choose to.`, draft: { card: read.card, result: await result(reader, '', read.card), chip: await chip(reader, '', read.card, {}) }, actions: form(read.card) };
     if (read.errors) return { reply: `That draft doesn't work yet:\n\n${read.errors.map((e) => `- ${e}`).join('\n')}\n\nSay it another way, or build it in the form.`, actions: form(null) };
     return { reply: String(reply || '').slice(0, 600) || "I couldn't draft a card from that.", actions: form(null) };
   }

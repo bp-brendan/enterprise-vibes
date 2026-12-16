@@ -51,7 +51,7 @@ test('cards read Workplane’s own data: the numbers, where they lead, and windo
 
 test('each viewer sees only what they may: Admin cards, hidden Activity types, secret outputs, own allowance', async () => {
   await withServer(async ({ srv, call }) => {
-    const activity = { title: 'Changes', type: 'list', source: 'activity', fields: ['change', 'who'], limit: 10 };
+    const activity = { title: 'Changes', type: 'list', source: 'activity', fields: ['change', 'who'], limit: 10, otherwise: { state: 'neutral' } };
     await srv.store.putCard('changes', activity);
     await srv.store.putCard('admin-only', { ...activity, visibility: 'admins' });
     await srv.store.putCard('keys', { title: 'Outputs', type: 'table', source: 'outputs', fields: ['output', 'value'] });
@@ -98,7 +98,7 @@ test('what can’t be read is Unknown, never green, and one broken source leaves
 
 test('Home reads each source once, pins are personal, and the limits hold', async () => {
   await withServer(async ({ srv, call, reads }) => {
-    const pins = [{ card: 'failed-deploys' }, { card: 'needs-attention' }, { card: 'projects-by-status' }, { card: 'failed-deploys', where: { region: 'eu-de' } }];
+    const pins = [{ card: 'failed-deploys' }, { card: 'needs-attention' }, { card: 'timers-ending-soon' }, { card: 'failed-deploys', where: { region: 'eu-de' } }];
     assert.deepEqual((await call(ME, '/api/me/card-pins', { method: 'PUT', body: { pins } })).data.pins, pins);
     const before = reads();
     assert.equal((await call(ME, '/api/cards/home')).data.cards.length, 4);

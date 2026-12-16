@@ -37,7 +37,9 @@ One JSON object, nothing else. If no source can show what they want, one sentenc
 | `list`, `table`: which ones? | `fields`: what to show, up to 6; optional `sort` and `limit` (1 to 50) |
 | `chart`: how is it spread? | `group`: the field to count by; `style`: `bar`, or `line` when `group` is a date |
 
-States are `good`, `warning`, `bad` and `neutral`, each with an optional `word` of up to 24 characters. Comparisons are `lt`, `lte`, `gt`, `gte` and `eq`. Workplane shows Unknown by itself when it can't read the data.
+States are `good`, `warning`, `bad` and `neutral`, each with an optional `word` of up to 24 characters and no digits. Comparisons are `lt`, `lte`, `gt`, `gte` and `eq`. Workplane shows Unknown by itself when it can't read the data.
+
+Home shows only chips: a title, a value and a state on one line. A `micro` card is one already. Any other type gets one from `otherwise` and `states`, which then read its `measure` or its number of rows. Leave them out when one value says nothing.
 
 ## Sources
 | Source | Fields |

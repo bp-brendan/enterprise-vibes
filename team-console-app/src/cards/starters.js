@@ -28,6 +28,8 @@ export const STARTER_CARDS = {
     fields: ['project', 'state', 'region'],
     sort: { by: 'project', direction: 'asc' },
     limit: 5,
+    states: [{ when: { gte: 1 }, state: 'warning', word: 'Needs a look' }],
+    otherwise: { state: 'good', word: 'None' },
     empty: 'Nothing needs attention right now.'
   },
   'timers-ending-soon': {
@@ -38,6 +40,8 @@ export const STARTER_CARDS = {
     fields: ['project', 'ends', 'owner'],
     sort: { by: 'ends', direction: 'asc' },
     limit: 10,
+    states: [{ when: { gte: 1 }, state: 'warning', word: 'Ending soon' }],
+    otherwise: { state: 'neutral', word: 'None' },
     empty: 'No self-destruct timers end in the next 3 days.'
   },
   'projects-by-status': {

@@ -21,7 +21,6 @@ button.tc-micro:hover { border-color: var(--tc-accent-blue); }
 .tc-micro.is-bad { --tc-card-cut: var(--tc-status-red-bg); background: var(--tc-status-red-bg); border-color: var(--tc-status-red-border); color: var(--tc-status-red-ink); }
 .tc-micro.is-unknown { border-style: dashed; border-color: var(--tc-ink-secondary); background: var(--tc-surface-subtle); }
 
-.tc-dcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 0.85rem; align-items: start; }
 .tc-dcard { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; padding: 0.9rem 1rem; border: 1px solid var(--tc-border); border-radius: var(--tc-radius-tile); background: var(--tc-surface); color: var(--tc-ink-primary); }
 .tc-dcard-head { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; min-height: 44px; }
 .tc-dcard-title { min-width: 0; }

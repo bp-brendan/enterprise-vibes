@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { sanitizeNotifications } from '../public/notificationEvents.js';
 import { cleanActivityTypes } from '../public/activityTypes.js';
-import { CARD_LIMITS, cleanPins, isCardName } from '../public/cardTypes.js';
+import { CARD_LIMITS, chipOf, cleanPins, isCardName, NO_CHIP, pinsWithoutChip } from '../public/cardTypes.js';
 import { STARTER_CARDS } from './cards/starters.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -374,6 +374,8 @@ export const HOME_SECTIONS = ['ask', 'glance', 'cards', 'apps', 'projects', 'sho
 export function sanitizeHomeLayout(raw = {}) {
   const known = (list) => [...new Set((Array.isArray(list) ? list : []).map((s) => String(s || '').trim()))].filter((s) => HOME_SECTIONS.includes(s));
   const order = known(raw.order);
+  // A layout saved before cards existed gets them in their usual place, not at the bottom of the page.
+  if (order.includes('glance') && !order.includes('cards')) order.splice(order.indexOf('glance') + 1, 0, 'cards');
   for (const id of HOME_SECTIONS) if (!order.includes(id)) order.push(id);
   return { order, hidden: known(raw.hidden) };
 }
@@ -749,8 +751,8 @@ const MCP_TOKENS_KEY = '_meta/mcp-tokens.json';
 const OAUTH_KEY = '_meta/oauth.json';
 const USER_PREFS_KEY = '_meta/user-prefs.json';
 const CARDS_KEY = 'cards.json';
-/** Cards one person keeps for themselves (never in the repo): valid ones only, up to 6. */
-const cleanOwnCards = (list) => (Array.isArray(list) ? list : []).filter((c) => !cardErrors(c).length).slice(0, CARD_LIMITS.own);
+/** Cards one person keeps on their own Home (never in the repo): valid ones with a chip only, up to 6. */
+const cleanOwnCards = (list) => (Array.isArray(list) ? list : []).filter((c) => !cardErrors(c).length && chipOf(c)).slice(0, CARD_LIMITS.own);
 /** A copy with object keys in order, so two cards compare equal whatever order their files use. */
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
 const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
@@ -916,6 +918,14 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return applyLocks(sanitizeConsoleConfig(saved, fallback), fleetPolicy);
   }
 
+  /** Everyone's Home holds chips only: refuse a new team pin to a card that has none. */
+  async function assertTeamPins(patch, current) {
+    if (!Array.isArray(patch?.cards?.teamPins) || JSON.stringify(patch.cards.teamPins) === JSON.stringify(current.cards?.teamPins)) return;
+    const cards = await getAllCards();
+    const [bad] = pinsWithoutChip(patch.cards.teamPins, cards);
+    if (bad) throw httpError(400, `${cards[bad.card].card.title} ${NO_CHIP}.`);
+  }
+
   async function updateConfig(patch) {
     await ensureInitialized();
     const linksManifest = await getResolvedLinks();
@@ -923,6 +933,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       const current = await getConfig();
       patch = withThemeTokens(patch, current);
       assertNotLocked(patch, current, fleetPolicy);
+      await assertTeamPins(patch, current);
       const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
       const updated = sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
       await writeJson(CONFIG_KEY, updated);
@@ -954,6 +965,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const current = await getConfig();
     patch = withThemeTokens(patch, current);
     assertNotLocked(patch, current, fleetPolicy);
+    await assertTeamPins(patch, current);
     const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
     return sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
   }

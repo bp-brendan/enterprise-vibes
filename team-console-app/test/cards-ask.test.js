@@ -113,7 +113,7 @@ test('make-a-card: a draft is checked, previewed from real data and never saved'
 
 test('cards of one’s own: checked, limited, and nobody else’s business', async () => {
   await withModel([''], async ({ srv }) => {
-    const card = { title: 'Mine', type: 'number', source: 'projects' };
+    const card = { title: 'Mine', type: 'number', source: 'projects', otherwise: { state: 'neutral' } };
     const call = (email, path, method = 'GET', body) => fetch(`${srv.baseUrl}${path}`, { method, headers: { Cookie: srv.cookieFor(email, email === ADMIN ? 'admin' : 'user'), 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, data: await r.json() }));
     assert.equal((await call(ME, '/api/me/cards', 'PUT', { cards: [card] })).status, 200, 'a member keeps one without any team change');
     const home = (await call(ME, '/api/cards/home')).data.cards;

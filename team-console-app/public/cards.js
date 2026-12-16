@@ -106,6 +106,9 @@ function chart(result) {
   return el('div', { class: 'tc-cardchart' }, [table, root]);
 }
 
+/** Nothing to list is only good news when everything could be read. */
+const emptyText = (result) => (result.partial ? 'Unknown: some of this couldn’t be read.' : result.empty);
+
 /** What a card shows, without its frame. */
 export function cardBody(result) {
   const { el, ui } = h;
@@ -115,8 +118,8 @@ export function cardBody(result) {
     const known = result.value !== null && result.value !== undefined;
     return el('p', { class: 'tc-cardnumber' }, [el('strong', { text: known ? number(result.value, result.unit) : 'Unknown' }), result.caption ? el('span', { class: 'tc-muted-sm', text: ` ${result.caption}` }) : null]);
   }
-  if (result.type === 'chart') return result.points.length ? chart(result) : ui.emptyState({ compact: true, text: result.empty });
-  if (!result.rows.length) return ui.emptyState({ compact: true, text: result.empty });
+  if (result.type === 'chart') return result.points.length ? chart(result) : ui.emptyState({ compact: true, text: emptyText(result) });
+  if (!result.rows.length) return ui.emptyState({ compact: true, text: emptyText(result) });
   const first = (row) => {
     const text = cellText(row.cells[0], result.columns[0]);
     return row.projectId && result.columns[0].key === 'project' ? el('button', { type: 'button', class: 'tc-link-btn', text, onClick: () => h.openProject(row.projectId) }) : text;
@@ -178,21 +181,22 @@ export async function setTeamPin(pin, on) {
   await loadHomeCards();
 }
 
-/** "Pin to Home" / "Unpin", said by its text and not only by a pressed state. */
+/** "Pin chip to Home" / "Unpin chip", said by its text and not only by a pressed state. Null when the card has no chip. */
 export function pinButton(result, filters = null, { onChange = null } = {}) {
+  if (!result.pinnable || !result.name) return null;
   const pin = pinOf(result, filters);
   const btn = h.el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs' });
   const draw = () => {
     const on = isPinned(pin);
-    btn.textContent = on ? 'Unpin' : 'Pin to Home';
-    btn.setAttribute('aria-label', on ? `Unpin ${result.title} from Home` : `Pin ${result.title} to Home`);
+    btn.textContent = on ? 'Unpin chip' : 'Pin chip to Home';
+    btn.setAttribute('aria-label', on ? `Unpin chip: ${result.title}, from Home` : `Pin chip to Home: ${result.title}`);
   };
   btn.addEventListener('click', async () => {
     const on = !isPinned(pin);
     btn.disabled = true;
     try {
       await setPin(pin, on);
-      h.showToast(on ? `${result.title} is on your Home` : `${result.title} is off your Home`);
+      h.showToast(on ? `The ${result.title} chip is on your Home` : `The ${result.title} chip is off your Home`);
       onChange?.();
     } catch (err) {
       h.showError(err);
@@ -212,8 +216,14 @@ export function openFullCard(result, filters = null) {
     body.append(wrap);
     const load = async () => {
       try {
-        const data = result.draft ? { ...(await h.api('/api/cards/preview', { method: 'POST', body: JSON.stringify({ card: result.draft, full: true }) })).result } : await fetchCard(result.name, filters || result.asked, { full: true });
-        wrap.replaceChildren(...(result.type === 'micro' ? [el('div', { class: 'tc-micro-row' }, [microStatic(result)])] : []), cardView(data, { badge: result.draft ? 'Only you' : '', actions: result.draft ? [] : [pinButton(data, filters || result.asked)] }), el('p', { class: 'tc-muted-sm', text: `Read at ${clock(data.asOf)}.` }));
+        const data = result.draft ? (await h.api('/api/cards/preview', { method: 'POST', body: JSON.stringify({ card: result.draft, full: true }) })).result : await fetchCard(result.name, filters || result.asked, { full: true });
+        wrap.replaceChildren(...[
+          result.type === 'micro' ? el('div', { class: 'tc-micro-row' }, [microStatic(result)]) : null,
+          // A number or chart: the card itself, then the rows behind it.
+          data.view ? cardView(data.view) : null,
+          cardView(data.view ? { ...data, title: 'What’s behind it' } : data, { badge: result.draft ? 'Only you' : '', actions: result.draft ? [] : [pinButton(data, filters || result.asked)] }),
+          el('p', { class: 'tc-muted-sm', text: `Read at ${clock(data.asOf)}.` })
+        ].filter(Boolean));
       } catch (err) {
         wrap.replaceChildren(ui.errorState({ compact: true, title: 'Couldn’t load this card', text: err.message, onRetry: load }));
       }
@@ -260,7 +270,7 @@ export async function loadHomeCards() {
   renderHomeCards();
 }
 
-/** Micro cards share one row at the top; the others follow as cards. */
+/** Home's cards: chips only, in one row that wraps. Selecting one opens the full card. */
 export function renderHomeCards() {
   const host = document.getElementById('tc-cards');
   const section = host?.closest('[data-home-section]');
@@ -273,28 +283,22 @@ export function renderHomeCards() {
     host.replaceChildren(cardState.homeError ? ui.errorState({ compact: true, title: 'Couldn’t load your cards', text: 'The rest of Home is fine.', onRetry: loadHomeCards }) : ui.skeletonChips({ count: 3, height: 44 }));
     return;
   }
-  const focused = host.contains(document.activeElement) ? document.activeElement.getAttribute('data-card-focus') : null;
-  const items = home.cards.map((c) => ({ ...c, result: { ...c.result, asked: { where: c.pin.where, within: c.pin.within }, ...(c.card ? { draft: c.card } : {}) } }));
-  const micro = items.filter((c) => c.result.type === 'micro');
-  const rest = items.filter((c) => c.result.type !== 'micro');
-  if (!items.length) {
+  if (!home.cards.length) {
     host.replaceChildren(h.emptyView('cards', {}, () => h.openCardsPanel()));
     return;
   }
-  const unpin = (c) => el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Unpin', 'aria-label': `Unpin ${c.result.title} from your Home`, onClick: () => setPin(c.pin, false).catch(h.showError) });
-  host.replaceChildren(
-    ...(micro.length ? [el('ul', { class: 'tc-micro-row' }, micro.map((c) => {
-      const btn = microCard(c.result);
-      btn.setAttribute('data-card-focus', c.card ? `own-${c.own}` : pinKey(c.pin));
-      return el('li', {}, [btn]);
-    }))] : []),
-    ...(rest.length ? [el('div', { class: 'tc-dcards' }, rest.map((c) => cardView(c.result, { badge: c.team ? 'For the team' : c.card ? 'Only you' : '', actions: [c.team || c.card ? null : unpin(c)] })))] : [])
-  );
+  const focused = host.contains(document.activeElement) ? document.activeElement.getAttribute('data-card-focus') : null;
+  host.replaceChildren(el('ul', { class: 'tc-micro-row' }, home.cards.map((c) => {
+    const result = { ...c.result, asked: { where: c.pin.where, within: c.pin.within }, ...(c.card ? { draft: c.card } : {}) };
+    const btn = microCard(result, { onSelect: () => openFullCard(result) });
+    btn.setAttribute('data-card-focus', c.card ? `own-${c.own}` : pinKey(c.pin));
+    return el('li', {}, [btn]);
+  })));
   if (focused) [...host.querySelectorAll('[data-card-focus]')].find((n) => n.getAttribute('data-card-focus') === focused)?.focus();
 }
 
 /* ---------- Ask ---------- */
-/** Cards in a chat answer, each with Pin to Home. */
+/** Cards in a chat answer: every type as it is, with Pin chip to Home on those that have a chip. */
 export function chatCards(results) {
   const { el } = h;
   return el('div', { class: 'tc-chat-cards' }, results.map((r) => cardView(r, { actions: [pinButton(r, r.asked)] })));

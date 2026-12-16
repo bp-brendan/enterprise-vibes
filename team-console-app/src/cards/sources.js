@@ -4,7 +4,7 @@ import { canViewActivity, memberEntries } from '../activityView.js';
 
 /**
  * Rows for each card source, read from the same services as the rest of Workplane and as one viewer sees them. Every
- * reader returns { rows, partial?, unavailable? } and nothing here widens what that person already sees:
+ * reader returns { rows, partial?, since?, unavailable? } and nothing here widens what that person already sees:
  * - activity goes through the member view (hidden types, Admins only, own actions);
  * - outputs marked sensitive never give their value;
  * - status is the viewer's own Status pulse; the allowance is theirs and the team's totals, never another person's.
@@ -45,7 +45,9 @@ export function createCardSources({ listProjects, statusPulse, auditLog, teamCat
         if (!canViewActivity(cfg, admin)) return { unavailable: 'Activity is for Admins in this Workplane.' };
         const all = await auditLog();
         const seen = admin ? all : memberEntries(all, cfg, session?.email);
-        return { rows: seen.map((e) => ({ change: activityHeadline(e), kind: activityTypes(e)[0] || 'unknown', who: personName(e.actor), at: e.at || null })) };
+        // The log keeps its newest entries only: once it's full, it can't speak for anything older.
+        const since = all.length >= 200 ? all.map((e) => e.at || '').filter(Boolean).sort()[0] : '';
+        return { ...(since ? { since } : {}), rows: seen.map((e) => ({ change: activityHeadline(e), kind: activityTypes(e)[0] || 'unknown', who: personName(e.actor), at: e.at || null })) };
       },
       async status() {
         const pulse = await statusPulse(session, cfg);

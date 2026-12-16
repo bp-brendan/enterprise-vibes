@@ -4031,6 +4031,7 @@ const HOME_SECTION_IDS = HOME_SECTIONS.map((s) => s.id);
 function homeLayout(cfg = state.config) {
   const raw = cfg?.homeLayout || {};
   const order = (Array.isArray(raw.order) ? raw.order : []).filter((id) => HOME_SECTION_IDS.includes(id));
+  if (order.includes('glance') && !order.includes('cards')) order.splice(order.indexOf('glance') + 1, 0, 'cards');
   for (const id of HOME_SECTION_IDS) if (!order.includes(id)) order.push(id);
   const hidden = (Array.isArray(raw.hidden) ? raw.hidden : []).filter((id) => HOME_SECTION_IDS.includes(id));
   return { order: [...new Set(order)], hidden: [...new Set(hidden)] };

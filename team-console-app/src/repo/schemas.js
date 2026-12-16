@@ -71,7 +71,8 @@ export const MAX_CARD_BYTES = 8 * 1024;
 const plainText = (maxLength) => ({ type: 'string', minLength: 1, maxLength, pattern: '^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2069\\ufeff]+$' });
 const cardFilters = { type: 'object', maxProperties: 5, propertyNames: { pattern: '^[A-Za-z]{1,24}$' }, additionalProperties: { anyOf: [{ type: 'boolean' }, plainText(CARD_LIMITS.value)] } };
 const cardWindow = { type: 'object', additionalProperties: false, required: ['days'], properties: { days: { type: 'integer', minimum: 1, maximum: CARD_LIMITS.days } } };
-const cardState = { state: { enum: CARD_STATE_IDS }, word: plainText(CARD_LIMITS.word) };
+// A state's word is fixed text, so it can't hold a number that looks like a count.
+const cardState = { state: { enum: CARD_STATE_IDS }, word: { ...plainText(CARD_LIMITS.word), pattern: plainText(1).pattern.replace('[^', '[^0-9') } };
 const cardField = { type: 'string', pattern: '^[A-Za-z]{1,24}$' };
 export const CARD_SCHEMA = {
   $id: 'workplane/card.json',
@@ -372,7 +373,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['activity.adminsOnly', 'activityAdminsOnly', 'Activity: Admins only'],
     ['activity.hiddenTypes', 'activityHiddenTypes', 'Activity: types hidden from members'],
     ['cards.enabled', 'cards.enabled', 'Cards'],
-    ['cards.teamPins', 'cards.teamPins', 'Cards on everyone’s Home'],
+    ['cards.teamPins', 'cards.teamPins', 'Chips on everyone’s Home'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['assistant.attachments', 'aiAttachments', 'Ask attachments'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
@@ -641,7 +642,7 @@ export function validate(schema, value, path = '') {
       if (schema.propertyNames) {
         errors.push(...validate({ type: 'string', ...schema.propertyNames }, key, childPath).map((e) => ({ ...e, message: `key ${e.message}` })));
       }
-      if (schema.properties && key in schema.properties) {
+      if (schema.properties && Object.hasOwn(schema.properties, key)) {
         errors.push(...validate(schema.properties[key], value[key], childPath));
       } else if (schema.additionalProperties === false) {
         errors.push({ path: childPath, message: 'is not allowed' });

@@ -899,7 +899,7 @@ A Platform Team running many Workplanes can set Admin settings for all of them w
 | `activity.adminsOnly` | Activity: Admins only | boolean | `false` | yes |
 | `activity.hiddenTypes` | Activity: types hidden from members | array | none | yes |
 | `cards.enabled` | Cards | boolean | `true` | yes |
-| `cards.teamPins` | Cards on everyone’s Home | array | none | yes |
+| `cards.teamPins` | Chips on everyone’s Home | array | none | yes |
 | `assistant.model` | Ask model | string (model id) | deployment default | yes |
 | `assistant.attachments` | Ask attachments | boolean | `true` | yes |
 | `mcp.enabled` | MCP server | boolean | `true` | yes |

@@ -40,7 +40,9 @@ test('card schema: the starters are valid; anything that could carry code, marku
     'long word': { ...micro, otherwise: { state: 'good', word: 'x'.repeat(25) } },
     'value without its label': { ...micro, fields: ['value'] },
     'micro with nothing to fall back to': { ...micro, otherwise: undefined },
-    'states on a list': { ...list, states: [] }
+    'rules with nothing to fall back to': { ...list, otherwise: undefined },
+    'a digit in a state’s word': { ...micro, otherwise: { state: 'good', word: '0 failed' } },
+    'inherited name as a key': JSON.parse(`{"constructor":1,${JSON.stringify(list).slice(1)}`)
   };
   for (const [why, card] of Object.entries(bad)) assert.ok(cardErrors(JSON.parse(JSON.stringify(card))).length, why);
   for (const odd of [null, [], 'x', 5]) assert.ok(cardErrors(odd).length);
