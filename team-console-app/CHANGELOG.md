@@ -2,7 +2,7 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased (after v2.8.4)
+## Unreleased
 
 - **See what a template sets up, and roughly what it costs, before you start** ([docs](../docs/team-console.md#preview-a-template)). **⋯ → Preview diagram and cost** on any template, and **Diagram and cost** on the start form, show two views for the chosen variation, at exactly the version that would deploy. Members see both for team catalog templates.
   - **Publisher's diagram** opens in the same viewer as project diagrams, with zoom, pan, minimap, full screen and download, and closing it brings the panel back where you were. Templates with several diagrams let you switch. The picture always sits on white, and stays a picture: nothing in a publisher's file can run.
