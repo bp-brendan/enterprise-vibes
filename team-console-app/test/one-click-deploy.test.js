@@ -209,9 +209,9 @@ test('copy: honest words at every stage; drafts say how to finish', () => {
   assert.match(f.toast, /didn't deploy: Plan failed/);
   assert.match(DRAFT_NEXT_STEP, /^Draft — choose Deploy here: Workplane validates, approves and deploys it\.$/);
   assert.equal(deployActive(at('deploying', { active: true })), true);
-  assert.deepEqual(deploySteps(at('approving')).map((s) => s.state), ['done', 'current', 'todo']);
-  assert.deepEqual(deploySteps(at('failed', { failedStage: 'deploying' })).map((s) => s.state), ['done', 'failed', 'todo']);
-  assert.deepEqual(deploySteps(at('deployed')).map((s) => s.state), ['done', 'done', 'done']);
+  assert.deepEqual(deploySteps(at('approving')).map((s) => s.state), ['done', 'current', 'todo', 'todo']);
+  assert.deepEqual(deploySteps(at('failed', { failedStage: 'deploying' })).map((s) => s.state), ['done', 'done', 'failed', 'todo']);
+  assert.deepEqual(deploySteps(at('deployed')).map((s) => s.state), ['done', 'done', 'done', 'done']);
 });
 
 test('Projects service: validate, approve and deploy call the documented endpoints; polls skip the cache', async () => {
@@ -327,7 +327,7 @@ test('app.js: Deploy sends deploy:true, says "Started validation", and drafts sa
   assert.doesNotMatch(oneClick, /`Deploying \$\{/, 'no "Deploying X" toast before IBM Cloud starts');
   assert.doesNotMatch(oneClick, /statusLabel: 'Deploying…'/);
   assert.match(js, /Created draft "\$\{resp\.project\.name\}"/);
-  assert.match(js, /function watchDeploys\(\)/);
+  assert.match(js, /function watchDeploys\(/);
 });
 
 test('createProject: returns the config ID, adds the deploy trusted profile when set; refusals carry IBM Cloud\'s words', async () => {

@@ -15,6 +15,7 @@ import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
 import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, firstVisitNote, noticesFor, tilePill } from './projectTile.js';
 import { pulseOnlyNotices } from './projectNotices.js';
+import { deployTiming, estimateText, mergeProjects, pulseWork, settleProject, validatedText, workState } from './deployProgress.js';
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -338,7 +339,7 @@ function setSaveState(mode, text) {
   clearTimeout(saveStateTimer);
   node.dataset.state = mode;
   node.textContent = text;
-  node.hidden = false;
+  node.hidden = !text;
   if (mode !== 'saving') {
     saveStateTimer = setTimeout(() => {
       if (!savingCount) node.hidden = true;
@@ -2490,9 +2491,51 @@ function renderStatusPulse() {
       stack.appendChild(link);
     }
   }
+  stack.appendChild(el('div', { id: 'tc-pulse-work', class: 'tc-pulse-work' }));
+  renderPulseWork();
   // All clear (or nothing to report): say what status pulse watches and when it checks again.
   if (!blocks.length || blocks.every((b) => b.id === 'all-healthy')) stack.appendChild(emptyView('status'));
   scrollFade(stack, { axis: 'y' });
+}
+
+/**
+ * What's in progress, as one quiet row below everything that needs attention (several fold into one), then what this
+ * person's deploys just finished. Built from the same projects as the tiles, and never part of the pulse's counts, Ask,
+ * agents' get_urgent_status or notifications.
+ */
+let pulseWorkTimer = null;
+let pulseWorkOpen = false;
+function renderPulseWork() {
+  const host = $('tc-pulse-work');
+  if (!host) return;
+  const imports = (state.catalog?.privateOfferings || []).filter((d) => d.importState === 'importing').map((d) => ({ id: d.id, label: d.label }));
+  const { running, done, summary } = pulseWork(state.projects, { imports: workStale() ? [] : imports, admin: isAdmin(), sinceOf, offline: workStale() });
+  clearTimeout(pulseWorkTimer);
+  if (done.length) pulseWorkTimer = setTimeout(renderPulseWork, Math.max(1000, Math.min(...done.map((d) => d.leavesInMs))));
+  const sig = JSON.stringify([running, done.map((d) => d.id), summary]);
+  if (host.dataset.sig === sig) return;
+  const active = host.contains(document.activeElement) ? document.activeElement : null;
+  const focused = active && (active.dataset.workId || 'toggle');
+  host.dataset.sig = sig;
+  const openWork = (w) => (w.kind === 'import' ? openNewProjectDrawer('team') : w.pending ? openNewProjectDrawer('team') : openProjectOutputsDrawer(w.id));
+  const row = (w, { mark = true, badge = '' } = {}) => el('button', { type: 'button', class: 'tc-status-open', 'data-work-id': w.id, onClick: () => openWork(w) }, [
+    mark ? ui.workMark({ className: 'tc-status-dot' }) : el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
+    el('span', { class: 'tc-status-body' }, [badge ? el('span', { class: 'tc-status-badge', text: badge }) : null, el('span', { class: 'tc-status-text', text: w.text })])
+  ]);
+  const nodes = [];
+  if (running.length === 1) nodes.push(el('div', { class: 'tc-status-block tone-neutral' }, [row(running[0], { badge: 'In progress' })]));
+  else if (running.length) {
+    nodes.push(disclosure({
+      className: 'tc-status-block tone-neutral tc-work-group',
+      open: pulseWorkOpen,
+      onToggle: (o) => { pulseWorkOpen = o; },
+      head: [ui.workMark({ className: 'tc-status-dot' }), el('span', { class: 'tc-status-body' }, [el('span', { class: 'tc-status-badge', text: 'In progress' }), el('span', { class: 'tc-status-text', text: summary })])],
+      body: running.map((w) => row(w))
+    }));
+  }
+  for (const d of done) nodes.push(el('div', { class: 'tc-status-block tone-green' }, [row(d, { mark: false, badge: 'Deployed' })]));
+  host.replaceChildren(...nodes);
+  if (focused) ([...host.querySelectorAll('[data-work-id]')].find((n) => n.dataset.workId === focused) || host.querySelector('button'))?.focus({ preventScroll: true });
 }
 
 /**
@@ -2530,8 +2573,10 @@ async function deployFromWorkplane(projectId, control, ownerEmail) {
     request: () => api(`/api/projects/${encodeURIComponent(projectId)}/deploy`, { method: 'POST', body: JSON.stringify(ownerEmail === undefined ? {} : { ownerEmail }) }),
     reconcile: (resp) => {
       closeProjectStatusPopover();
-      state.projects = (state.projects || []).map((p) => (p.id === projectId ? { ...p, ...resp.project, owner: p.owner } : p));
+      state.projects = (state.projects || []).map((p) => (p.id === projectId ? { ...p, ...resp.project, owner: p.owner, receivedAt: performance.now() } : p));
+      projectsChanged += 1;
       renderProjects();
+      watchDeploys({ started: true });
       if (resp.warning) showError(resp.warning);
     },
     onFailure: (err) => {
@@ -2545,12 +2590,13 @@ async function deployFromWorkplane(projectId, control, ownerEmail) {
 
 /**
  * Deploy on a project: when the template asks for an owner nobody set, the person deploying sees whose it will be
- * (the project's owner, also when an Admin deploys it for them) and can change it first. Otherwise it deploys at once.
+ * (the project's owner, also when an Admin deploys it for them) and can change it first. When its self-destruct timer
+ * ran out, they see when the new one ends. Otherwise it deploys at once.
  */
 async function askOwnerThenDeploy(proj, control) {
   const group = control.closest('.tc-btn-group, .tc-error-note-actions') || control;
   const shown = group.nextElementSibling;
-  if (shown?.classList.contains('tc-owner-confirm')) return shown.querySelector('input')?.focus();
+  if (shown?.classList.contains('tc-owner-confirm')) return shown.querySelector('input, button')?.focus();
   deployErrors.delete(proj.id);
   control.disabled = true;
   let owner;
@@ -2563,7 +2609,7 @@ async function askOwnerThenDeploy(proj, control) {
   } finally {
     control.disabled = false;
   }
-  if (!owner?.needed) return deployFromWorkplane(proj.id, control);
+  if (!owner?.needed && !owner?.timer) return deployFromWorkplane(proj.id, control);
   const input = el('input', { type: 'email', id: 'tc-draft-owner', class: 'tc-input', value: owner.email || '', readonly: owner.canChange ? undefined : true, autocomplete: 'off', 'aria-describedby': 'tc-draft-owner-help' });
   const close = () => {
     box.remove();
@@ -2575,7 +2621,7 @@ async function askOwnerThenDeploy(proj, control) {
     'aria-label': `Deploy ${proj.name}`,
     onSubmit: (ev) => {
       ev.preventDefault();
-      deployFromWorkplane(proj.id, ev.submitter || control, owner.canChange ? input.value.trim() : undefined);
+      deployFromWorkplane(proj.id, ev.submitter || control, owner.needed && owner.canChange ? input.value.trim() : undefined);
     },
     onKeydown: (ev) => {
       if (ev.key !== 'Escape') return;
@@ -2583,9 +2629,12 @@ async function askOwnerThenDeploy(proj, control) {
       close();
     }
   }, [
-    el('label', { class: 'tc-label', for: 'tc-draft-owner', text: 'Owner email' }),
-    input,
-    el('p', { id: 'tc-draft-owner-help', class: 'tc-muted-sm', text: owner.canChange ? 'Who signs in first as the owner of what this deploys. People with access to the project in IBM Cloud Projects can see it.' : 'Who owns what this deploys. Set by your team catalog.' }),
+    ...(owner.needed ? [
+      el('label', { class: 'tc-label', for: 'tc-draft-owner', text: 'Owner email' }),
+      input,
+      el('p', { id: 'tc-draft-owner-help', class: 'tc-muted-sm', text: owner.canChange ? 'Who signs in first as the owner of what this deploys. People with access to the project in IBM Cloud Projects can see it.' : 'Who owns what this deploys. Set by your team catalog.' })
+    ] : []),
+    owner.timer ? el('p', { class: 'tc-deploy-summary', text: `Its self-destruct timer ran out, so a new one starts. It self-destructs ${new Date(owner.timer.expiresAt).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` }) : null,
     el('div', { class: 'tc-btn-group' }, [
       el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-xs', text: 'Deploy' }),
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: close })
@@ -2595,7 +2644,7 @@ async function askOwnerThenDeploy(proj, control) {
   group.hidden = true; // one Deploy at a time
   if (activeStatusPopover?.node.contains(box)) activeStatusPopover.place();
   else box.scrollIntoView?.({ block: 'nearest' });
-  input.focus({ preventScroll: true });
+  (owner.needed ? input : box.querySelector('button')).focus({ preventScroll: true });
 }
 
 /** The last refused Deploy per project or template, shown next to its Deploy button until the next try. */
@@ -2667,9 +2716,15 @@ function statusUrl() {
   return `/api/status${qs ? `?${qs}` : ''}`;
 }
 
+let statusAsked = 0;
 async function refreshStatus() {
-  state.status = await api(statusUrl());
+  const asked = (statusAsked += 1);
+  const status = await api(statusUrl());
+  // Two at once (one deploy starting as another ends): an older answer never replaces a newer one.
+  if (asked !== statusAsked) return;
+  state.status = status;
   renderStatusPulse();
+  syncPanelNotices?.();
   renderApps();
   // Tile pills read the same per-project notices the pulse was built from.
   renderProjects();
@@ -3329,7 +3384,7 @@ function projectStatusDetails(proj) {
     if (words.tone === 'red' && aiOn) {
       actions.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Ask ${assistantName}`, onClick: () => { closeProjectStatusPopover(); openChatDrawer(`Why did the one click deploy of ${proj.name} fail and how should I fix it? IBM Cloud said: ${proj.deployment.reason || 'no reason given'}`); } }));
     }
-    return { title: words.title, summary: words.summary, details: words.ids ? words.ids.split(' · ') : [], actions };
+    return { title: words.title, summary: [words.summary, timingOf(proj)?.text].filter(Boolean).join(' '), details: words.ids ? words.ids.split(' · ') : [], actions };
   }
 
   if (tone === 'red') {
@@ -3423,7 +3478,7 @@ function openProjectStatusPopover(proj, anchorBtn) {
     el('div', { class: 'tc-project-status-pop-head' }, [
       (() => {
         const pill = tilePill(proj, state.status);
-        return el('span', { class: `tc-state-pill tone-${pill?.tone || proj.statusTone || 'neutral'}`, text: pill?.label || info.title });
+        return el('span', { class: `tc-state-pill tone-${pill?.tone || proj.statusTone || 'neutral'}${pill?.working ? ' is-working' : ''}`, text: pill?.label || info.title });
       })(),
       el('button', { type: 'button', class: 'tc-mini-btn', 'aria-label': 'Close status details', text: '✕', onClick: closeProjectStatusPopover })
     ]),
@@ -3481,7 +3536,10 @@ function layoutProjectsGrid() {
   const grid = $('tc-projects-grid');
   if (!grid) return;
   const cards = grid.querySelectorAll('.tc-project-card').length;
-  const width = grid.clientWidth;
+  // The section's width, not the grid's own: a capped grid bleeds to the window's edges, so measuring itself would fit
+  // another column, uncap, narrow, and start over.
+  const section = grid.parentElement || grid;
+  const width = section.clientWidth;
   const gap = parseFloat(getComputedStyle(grid).columnGap) || 15.2;
   const fit = window.matchMedia('(max-width: 600px)').matches
     ? 1
@@ -3491,7 +3549,7 @@ function layoutProjectsGrid() {
   const overflows = cards > fit * PROJECT_ROWS_CAP;
   grid.classList.toggle('is-capped', overflows);
   if (overflows) {
-    const colW = fit === 1 ? Math.min(300, Math.max(240, width * 0.86)) : (width - (fit - 1) * gap) / fit;
+    const colW = fit === 1 ? Math.min(300, Math.max(240, window.innerWidth * 0.86)) : (width - (fit - 1) * gap) / fit;
     grid.style.setProperty('--tc-project-cols', String(Math.ceil(cards / PROJECT_ROWS_CAP)));
     grid.style.setProperty('--tc-project-col-w', `${colW.toFixed(2)}px`);
   } else {
@@ -3503,10 +3561,10 @@ function layoutProjectsGrid() {
     grid.dataset.resizeWired = '1';
     let lastW = width;
     new ResizeObserver(() => {
-      if (Math.abs(grid.clientWidth - lastW) < 2) return;
-      lastW = grid.clientWidth;
+      if (Math.abs(section.clientWidth - lastW) < 2) return;
+      lastW = section.clientWidth;
       layoutProjectsGrid();
-    }).observe(grid);
+    }).observe(section);
   }
 }
 
@@ -3638,7 +3696,8 @@ function renderProjects() {
 
     const previewBox = el('div', { class: 'tc-outputs-preview' });
     if (previewOutputs.length === 0) {
-      previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: emptyCopy('outputs').text }));
+      const clock = timingOf(proj);
+      previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: clock ? clock.text : workState(proj) ? 'Outputs show here when it finishes.' : emptyCopy('outputs').text }));
     } else {
       for (const out of previewOutputs) {
         // One anatomy for every row: label line + one-line value. A link value makes the whole label-and-value block
@@ -3669,7 +3728,7 @@ function renderProjects() {
     const pill = tilePill(proj, state.status);
     const statusBtn = !pill ? el('span', { class: 'tc-sr-only tc-project-healthy', text: `${proj.statusLabel || 'Deployed'}, healthy` }) : el('button', {
       type: 'button',
-      class: `tc-state-pill tc-state-pill-btn tone-${pill.tone}`,
+      class: `tc-state-pill tc-state-pill-btn tone-${pill.tone}${pill.working ? ' is-working' : ''}`,
       text: pill.label,
       title: `${pill.title} — click for details`,
       'data-notice-ids': pill.ids.join(' '),
@@ -4162,6 +4221,8 @@ function stackDrawer(open, onReturn = () => {}) {
     settle();
     // The shell scrolls every panel to its top on the next frame: run after that.
     requestAnimationFrame(() => requestAnimationFrame(settle));
+    // Deploys moved on while this panel was covered: bring its progress up to date.
+    refreshWork();
     onReturn();
   });
 }
@@ -4462,9 +4523,20 @@ function openProjectOutputsDrawer(projectId) {
     // Notices first: the project's one notices model (public/projectNotices.js), served with its architecture so the
     // panel and the diagram's badges always show the same ones. Hidden when there are none.
     const noticesBox = el('div', { class: 'tc-status-stack tc-drawer-status tc-proj-notices', role: 'list', 'aria-label': `Notices for ${proj.name}`, hidden: true });
-    const renderNotices = (served) => {
-      const list = [...served, ...pulseOnlyNotices(proj.id, state.status?.blocks, served)];
+    let served = [];
+    let wasRunning = false;
+    let noticesSig = '';
+    const isRunning = () => Boolean(workState((state.projects || []).find((p) => p.id === proj.id) || proj));
+    const readNotices = () => api(`/api/projects/${encodeURIComponent(proj.id)}/architecture`).then((d) => { served = Array.isArray(d?.notices) ? d.notices : []; renderNotices(); }).catch(() => {});
+    const renderNotices = () => {
+      // A new run is under way: the last one's failure is history here too, as on the tile and in Status pulse.
+      const running = isRunning();
+      const list = [...served, ...pulseOnlyNotices(proj.id, state.status?.blocks, served)].filter((n) => !running || n.kind !== 'failed');
       const extend = (state.status?.blocks || []).find((b) => b.actionType === 'extend' && b.projectId === proj.id);
+      // Drawn again only when something changed, so focus stays on its buttons.
+      const sig = JSON.stringify([list, extend]);
+      if (sig === noticesSig) return;
+      noticesSig = sig;
       noticesBox.replaceChildren(...list.map((n) => {
         const actions = [];
         if (n.kind === 'incident' && n.url) actions.push(createExternalLink(n.url, 'Details ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
@@ -4481,10 +4553,17 @@ function openProjectOutputsDrawer(projectId) {
       noticesBox.hidden = !list.length;
     };
     const deployBox = deployProgressBox(proj);
-    renderNotices([]);
-    if (!proj.pending) {
-      api(`/api/projects/${encodeURIComponent(proj.id)}/architecture`).then((d) => renderNotices(Array.isArray(d?.notices) ? d.notices : [])).catch(() => {});
-    }
+    renderNotices();
+    syncPanelNotices = () => {
+      if (!noticesBox.isConnected) return;
+      const ended = wasRunning && !isRunning();
+      wasRunning = isRunning();
+      // How it ended is in the progress above; the last run's failure never comes back.
+      if (ended) served = served.filter((n) => n.kind !== 'failed');
+      renderNotices();
+      if (ended) readNotices();
+    };
+    if (!proj.pending) readNotices();
 
     function drawOutputs(filter = '') {
       listWrap.textContent = '';
@@ -5186,6 +5265,13 @@ function openImportProjectDrawer() {
   openNewProjectDrawer('import');
 }
 
+/** What an import is doing, from the steps the server records as they start (src/catalogImport.js). */
+const IMPORT_STEP_TEXT = {
+  finding: 'Finding the version to copy…',
+  copying: 'Copying it into your team catalog…',
+  reading: 'Reading its inputs…'
+};
+
 function openNewProjectDrawer(initialTab = 'team') {
   openDrawer('new-project', 'Start a project', 'Create from a template or import an existing IBM Cloud project', 460, (body) => {
     const cat = state.catalog || { privateOfferings: [], curatedOfferings: [], teamCatalogUrl: 'https://cloud.ibm.com/content-mgmt/catalogs' };
@@ -5212,6 +5298,21 @@ function openNewProjectDrawer(initialTab = 'team') {
     const variationPick = new Map();
     // One click deploy tiles whose small Deploy confirm is open.
     const deployConfirm = new Set();
+    // Deploys started here: template id → its project, so the progress takes the confirm's place on that tile.
+    const startedRuns = new Map();
+    const runBoxes = new Map();
+    const MAX_PANEL_RUNS = 3;
+    /** The progress for a deploy started from this tile: one element, kept while the list around it is redrawn. */
+    function startedRunBox(item) {
+      const proj = (state.projects || []).find((p) => p.id === startedRuns.get(item.id));
+      if (!proj) return null;
+      let box = runBoxes.get(item.id);
+      if (!box) runBoxes.set(item.id, (box = deployProgressBox(proj, { inPanel: true })));
+      if (!box) return null;
+      box.dataset.projectId = proj.id;
+      paintProgress(box, proj);
+      return box;
+    }
     const previews = new Map();
     // What each template's preview shows (variation, view, diagram), kept while the drawer is open.
     const previewViews = new Map();
@@ -5259,7 +5360,30 @@ function openNewProjectDrawer(initialTab = 'team') {
     const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter templates...', 'aria-label': 'Filter templates' });
     const content = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
 
+    // An import that failed keeps its mark on the tab until someone looks at the Team catalog tab.
+    let importDoneTimer = null;
+    let importWarn = false;
+    function updateTabMark() {
+      const importing = (cat.privateOfferings || []).filter((d) => d.importState === 'importing').length;
+      if (activeTab === 'team') importWarn = false;
+      if (importing) tabs.setMark('team', 'busy', importing === 1 ? 'Adding a template' : `Adding ${importing} templates`);
+      else if (importWarn) tabs.setMark('team', 'warn', 'An import needs a look');
+      else if (importDoneTimer) tabs.setMark('team', 'done', 'Template added');
+      else tabs.setMark('team', '');
+    }
+    /** Open the Team catalog tab at a template's tile. */
+    function showInTeam(id) {
+      activeTab = 'team';
+      teamFilter = 'all';
+      searchQuery = '';
+      searchIn.value = '';
+      renderTab();
+      const card = [...content.querySelectorAll('[data-da-id]')].find((n) => n.dataset.daId === id);
+      card?.scrollIntoView({ block: 'center' });
+      card?.focus({ preventScroll: true });
+    }
     function updateTabCounts() {
+      updateTabMark();
       tabs.setLabel('team', `Team catalog (${(cat.privateOfferings || []).length})`);
       tabs.setLabel('ibm', `IBM Cloud catalog (${pubTotal})`);
       tabs.setLabel('community', commTotal === null ? 'Community' : `Community (${commTotal})`);
@@ -5331,11 +5455,18 @@ function openNewProjectDrawer(initialTab = 'team') {
         if (d.importState === 'ready' && !d.updating) {
           justReady.add(d.id);
           announce(`${d.label} is ready in the team catalog.`);
-        } else if (d.importState === 'failed' || d.updating?.error) announce(`${d.label} couldn't be imported.`);
+          clearTimeout(importDoneTimer);
+          importDoneTimer = setTimeout(() => { importDoneTimer = null; updateTabMark(); }, 4000);
+        } else if (d.importState === 'failed' || d.updating?.error) {
+          announce(`${d.label} couldn't be imported.`);
+          if (d.importState === 'failed') importWarn = true;
+        }
       }
     }
 
     /** Poll the team catalog every few seconds while something is importing; tiles update in place, forms are left alone. */
+    const importKey = () => JSON.stringify((cat.privateOfferings || []).map((d) => [d.id, d.importState]));
+    let lastImportKey = importKey();
     function scheduleImportPoll() {
       clearTimeout(importPoll);
       if (!(cat.privateOfferings || []).some(catalogBusy)) return;
@@ -5350,7 +5481,13 @@ function openNewProjectDrawer(initialTab = 'team') {
             const fresh = cat.privateOfferings.find((d) => d.id === settingsOffering.id);
             if (fresh && syncStatusEl) syncStatusEl.replaceChildren(...syncStatusParts(fresh));
           }
-          if (!selectedOffering && !settingsOffering && !reviewOffering && !importOpen && activeTab === 'team') renderTab();
+          const importsNow = importKey();
+          const changed = importsNow !== lastImportKey;
+          lastImportKey = importsNow;
+          updateTabCounts();
+          setWorkStale(false);
+          renderPulseWork();
+          if (!selectedOffering && !settingsOffering && !reviewOffering && !importOpen && (activeTab === 'team' || changed)) renderTab();
           else scheduleImportPoll();
         } catch {
           scheduleImportPoll();
@@ -5424,7 +5561,7 @@ function openNewProjectDrawer(initialTab = 'team') {
     function syncStatusParts(item) {
       const st = item.sync?.state;
       if (st === 'synced') return [el('span', { class: 'tc-sync-dot is-ok', 'aria-hidden': 'true' }), 'Synced to IBM Cloud'];
-      if (st === 'pending') return [el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), item.importState === 'ready' ? 'Saved · syncing to IBM Cloud…' : 'Saved · syncs when the import finishes'];
+      if (st === 'pending') return [ui.workMark(), item.importState === 'ready' ? 'Saved · syncing to IBM Cloud…' : 'Saved · syncs when the import finishes'];
       if (st === 'failed') return [el('span', { class: 'tc-sync-dot is-warn', 'aria-hidden': 'true' }), 'Saved in Workplane · IBM Cloud sync will retry'];
       if (st === 'local') return [el('span', { class: 'tc-sync-dot', 'aria-hidden': 'true' }), 'Saved in Workplane'];
       return [];
@@ -5609,6 +5746,7 @@ function openNewProjectDrawer(initialTab = 'team') {
 
     function renderTab() {
       tabs.select(activeTab, { silent: true });
+      updateTabMark();
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
       const adminView = Boolean(settingsOffering || reviewOffering);
       tabs.element.hidden = Boolean(selectedOffering) || importOpen || !isAdmin();
@@ -5645,7 +5783,8 @@ function openNewProjectDrawer(initialTab = 'team') {
           el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back', onClick: () => { selectedOffering = null; renderTab(); } }),
           el('div', { class: 'tc-list-box' }, [
             el('strong', { text: selectedOffering.label }),
-            el('span', { class: 'tc-muted-sm', text: selectedOffering.description })
+            el('span', { class: 'tc-muted-sm', text: selectedOffering.description }),
+            factsLine(selectedOffering)
           ]),
           selectedOffering.teamNote ? ui.notice({ title: 'Team note', text: selectedOffering.teamNote }) : '',
           variationLine(selectedOffering),
@@ -5860,7 +5999,8 @@ function openNewProjectDrawer(initialTab = 'team') {
             failToast: `${payload.name} wasn’t created. The reason is under the form.`,
             request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
             reconcile: (resp) => {
-              state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
+              state.projects = settleProject(state.projects, pendingId, resp.project, performance.now());
+              projectsChanged += 1;
               renderProjects();
               if (resp.warning || resp.notice) showToast(resp.warning || resp.notice);
               if (!panelOpen('new-project') || selectedOffering !== offering) return;
@@ -5874,8 +6014,7 @@ function openNewProjectDrawer(initialTab = 'team') {
                   // Admins-only templates are drafts without Workplane's deploy profile: the Admin finishes them there.
                   resp.project.finishInProjects
                     ? createExternalLink(resp.project.finishInProjects.url || resp.project.consoleUrl, `${resp.project.finishInProjects.text} ↗`, { className: 'tc-pill-cta' })
-                    : deployButton({ ...resp.project, canDeploy: true }),
-                  deployNoteSlot(resp.project.id),
+                    : el('div', { class: 'tc-progress-slot', 'data-progress-slot': resp.project.id }, [deployButton({ ...resp.project, canDeploy: true }), deployNoteSlot(resp.project.id)]),
                   createExternalLink(resp.project.consoleUrl, 'View in IBM Cloud Projects ↗', { className: 'tc-btn-subtle' })
                 ])
               );
@@ -6051,6 +6190,12 @@ function openNewProjectDrawer(initialTab = 'team') {
       content.appendChild(moreWays());
     }
 
+    /** What's known about the exact version a template deploys: whether it was validated, and how long it takes. */
+    function factsLine(item) {
+      const text = [validatedText(item.deployFacts?.validated), estimateText(item.deployFacts?.estimate)].filter(Boolean).join('. ').replace(/([^.])$/, '$1.');
+      return text ? el('p', { class: 'tc-muted-sm tc-da-facts', style: 'margin:0;', text }) : null;
+    }
+
     /** One click deploy: name, flavor, region and timer from the defaults, after a small confirm. */
     function oneClickPayload(item) {
       const sd = item.ephemeralReady ? cat.selfDestruct : null;
@@ -6072,6 +6217,7 @@ function openNewProjectDrawer(initialTab = 'team') {
     function deployNow(item, control) {
       const payload = oneClickPayload(item);
       const pendingId = `pending-${Date.now()}`;
+      const ownGroup = item.deployTarget === 'own-group';
       return optimistic({
         key: `create-project:${payload.name}`,
         control,
@@ -6079,30 +6225,48 @@ function openNewProjectDrawer(initialTab = 'team') {
           state.projects = [{ id: pendingId, name: payload.name, region: payload.region, configCount: 1, statusLabel: 'Creating…', statusTone: 'neutral', outputs: [], pending: true }, ...(state.projects || [])];
           renderProjects();
           deployErrors.delete(`template:${item.id}`);
-          refreshDeployNote(`template:${item.id}`);
-          return () => { state.projects = (state.projects || []).filter((p) => p.id !== pendingId); renderProjects(); };
+          // The progress takes the confirm's place at once; a refusal brings the confirm back with the reason.
+          if (!ownGroup) {
+            startedRuns.set(item.id, pendingId);
+            runBoxes.delete(item.id);
+            renderTab();
+            runBoxes.get(item.id)?.focus({ preventScroll: true });
+            renderPulseWork();
+          } else refreshDeployNote(`template:${item.id}`);
+          return () => {
+            state.projects = (state.projects || []).filter((p) => p.id !== pendingId);
+            startedRuns.delete(item.id);
+            runBoxes.delete(item.id);
+            renderProjects();
+            renderPulseWork();
+          };
         },
         onFailure: (err) => {
           deployErrors.set(`template:${item.id}`, err);
+          renderTab();
           refreshDeployNote(`template:${item.id}`);
         },
         failToast: `${payload.name} wasn’t created. The reason is next to the Deploy button.`,
         request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
         reconcile: (resp) => {
-          state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
+          state.projects = settleProject(state.projects, pendingId, resp.project, performance.now());
+          projectsChanged += 1;
+          const project = state.projects.find((p) => p.id === resp.project.id);
           renderProjects();
           deployConfirm.delete(item.id);
+          const words = deployCopy(project);
+          if (words) startedRuns.set(item.id, project.id);
+          else startedRuns.delete(item.id);
           renderTab();
-          // Honest words: the project exists and validation has started (or failed to); the tile follows each stage.
-          const words = deployCopy(resp.project);
-          const failed = resp.project.deployment?.stage === 'failed';
-          const open = { label: 'Open project', onClick: () => openProjectOutputsDrawer(resp.project.id) };
-          if (failed) {
-            // The project exists: say why it didn't deploy on the template's tile too, with the way to it.
-            deployErrors.set(`template:${item.id}`, { message: words.toast, details: words.ids ? words.ids.split(' · ') : [], actions: () => [el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: open.label, onClick: open.onClick })] });
-            renderTab();
-            showError(words.short, { action: open, details: words.ids ? words.ids.split(' · ') : [] });
-          } else showToast([words?.toast || `Created ${resp.project.name}.`, resp.warning || resp.notice].filter(Boolean).join(' '), { action: open });
+          // Said once here; the progress on this tile, the project's tile and Status pulse follow each stage.
+          const extra = [resp.warning, resp.notice].filter(Boolean).join(' ');
+          const open = { label: 'Open project', onClick: () => openProjectOutputsDrawer(project.id) };
+          if (!words) showToast([`Created ${project.name}.`, extra].filter(Boolean).join(' '), { action: open });
+          else {
+            announce(project.deployment.stage === 'failed' ? words.short : words.toast);
+            if (resp.warning) showError(resp.warning, { action: open });
+            else if (resp.notice) showToast(resp.notice, { action: open });
+          }
           watchDeploys();
         },
         saved: ''
@@ -6116,6 +6280,9 @@ function openNewProjectDrawer(initialTab = 'team') {
       const rows = [['Name', p.name], ['Flavor', cleanFlavorLabel(item.flavor) || 'Default'], ['Region', p.region], ['Resource group', ownGroup ? 'None it fills (Admins only)' : `${group}, set by your Admins`], ['Self-destruct timer', timer]];
       // Who owns what it deploys: the person starting it (the server fills it in), changeable under Change settings.
       if (ownerEmailInput(item) && isEmail(state.me?.user?.email)) rows.push(['Owner', state.me.user.email]);
+      const facts = item.deployFacts || {};
+      if (validatedText(facts.validated)) rows.push(['This version', validatedText(facts.validated)]);
+      if (estimateText(facts.estimate)) rows.push(['Expected time', estimateText(facts.estimate)]);
       if (item.deployProfileNote) rows.push(['Network rule (CBR)', 'Off, set by Workplane']);
       // One line that says what happens: where it goes, under whose rules, and when it self-destructs.
       const summary = ownGroup
@@ -6170,7 +6337,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       let primary = null;
       if (onTeamTab && notReady) {
         primary = importing
-          ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Importing…', disabled: true, 'aria-disabled': 'true' })
+          ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Adding…', disabled: true, 'aria-disabled': 'true' })
           : admin
             ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Retry import', disabled: isInFlight(`team-da-import:${item.id}`), onClick: (e) => retryImport(e.currentTarget) })
             : el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Not ready yet', disabled: true, 'aria-disabled': 'true' });
@@ -6186,22 +6353,40 @@ function openNewProjectDrawer(initialTab = 'team') {
           whyLink('groups')
         ]);
       } else if (launchable && item.oneClick) {
-        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: () => { if (deployConfirm.has(item.id)) deployConfirm.delete(item.id); else deployConfirm.add(item.id); renderTab(); } });
+        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: () => {
+          // A deploy already started from here moves to the top of the panel, and this tile offers a new one.
+          if (startedRuns.has(item.id)) {
+            startedRuns.delete(item.id);
+            runBoxes.delete(item.id);
+            deployConfirm.add(item.id);
+          } else if (deployConfirm.has(item.id)) deployConfirm.delete(item.id);
+          else deployConfirm.add(item.id);
+          renderTab();
+          syncStartPanelRuns?.();
+        } });
       } else if (launchable) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } });
       } else if (admin) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add to team catalog', disabled: isInFlight(`team-da:${item.id}`), onClick: (e) => { e.stopPropagation(); addToTeam(); } });
       }
-      const inTeam = activeTab !== 'team' && item.inTeamCatalog ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' }) : null;
+      // On the browsing tabs: Adding… while its copy is made, then where to find it.
+      const mineInTeam = onTeamTab ? [] : (cat.privateOfferings || []).filter((d) => d.id === item.id || String(d.id).startsWith(`${item.id}--`) || d.name === item.name);
+      const addingHere = mineInTeam.some((d) => d.importState === 'importing');
+      if (addingHere) primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', disabled: true, 'aria-disabled': 'true' }, [ui.workMark(), 'Adding…']);
+      const inTeam = onTeamTab || addingHere || !item.inTeamCatalog
+        ? null
+        : mineInTeam.length
+          ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: mineInTeam.some((d) => d.importState === 'failed') ? 'Import didn’t finish' : 'In team catalog ✓', 'aria-label': `${item.label}: show it in the team catalog tab`, onClick: () => showInTeam(mineInTeam[mineInTeam.length - 1].id) })
+          : el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' });
       const hint = !primary && !inTeam ? el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add it to the team catalog.' }) : null;
       // Status line under the tile's actions (fixed place, so nothing jumps as it changes).
       let status = null;
       const statusLine = (parts, cls = '') => el('p', { class: `tc-import-status${cls}`, role: 'status' }, parts);
-      if (importing) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), 'Importing into your team catalog…']);
+      if (importing) status = statusLine([ui.workMark(), IMPORT_STEP_TEXT[item.importStep] || 'Adding it to your team catalog…']);
       else if (failed) status = statusLine([item.importError || 'The import didn’t finish.'], ' is-blocking');
       else if (blocked && item.deployReason) status = statusLine([item.deployReason]);
       else if (onTeamTab && item.updating?.error) status = statusLine([item.updating.error], ' is-blocking');
-      else if (onTeamTab && item.updating) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), `Updating to v${item.updating.version}… (v${item.version || '?'} still deploys)`]);
+      else if (onTeamTab && item.updating) status = statusLine([ui.workMark(), `Updating to v${item.updating.version}… (v${item.version || '?'} still deploys)`]);
       const extra = [];
       // Entries added before one-variation tiles keep every flavor they imported (kept as they were, nothing lost).
       if (onTeamTab && !item.liveOffering && !item.variation && (item.privateVersions || []).length > 1) extra.push(el('span', { class: 'tc-muted-sm', title: 'Added before each variation got its own tile. It keeps working as it is; remove it and add variations one at a time if you prefer.', text: `Includes ${item.privateVersions.length} variations: ${item.privateVersions.map((v) => v.label || v.flavor).join(', ')}` }));
@@ -6313,15 +6498,16 @@ function openNewProjectDrawer(initialTab = 'team') {
       });
 
       const showPreview = previewOpen.has(item.id);
-      return el('div', { class: `tc-list-box tc-da-card${importing || (onTeamTab && item.updating && !item.updating.error) ? ' is-importing' : ''}`, 'aria-busy': importing ? 'true' : undefined }, [
+      return el('div', { 'data-da-id': item.id, tabindex: '-1', class: `tc-list-box tc-da-card${importing || (onTeamTab && item.updating && !item.updating.error) ? ' is-importing' : ''}`, 'aria-busy': importing ? 'true' : undefined }, [
         el('div', { class: 'tc-da-head' }, [el('strong', { class: 'tc-da-title', text: item.label }), menu]),
         item.description ? el('p', { class: 'tc-da-desc', title: item.description, text: item.description }) : null,
         onTeamTab && item.teamNote ? el('p', { class: 'tc-da-note', text: item.teamNote }) : null,
         daTags(item),
+        onTeamTab && !notReady && !blocked && !deployConfirm.has(item.id) ? factsLine(item) : null,
         showPreview ? previewBox(item) : null,
         el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint, ...extra].filter(Boolean)),
         status,
-        !blocked && deployConfirm.has(item.id) ? deployConfirmBox(item) : deployErrors.has(`template:${item.id}`) ? deployNoteSlot(`template:${item.id}`) : null,
+        onTeamTab && startedRunBox(item) ? startedRunBox(item) : !blocked && deployConfirm.has(item.id) ? deployConfirmBox(item) : deployErrors.has(`template:${item.id}`) ? deployNoteSlot(`template:${item.id}`) : null,
         !onTeamTab && variationPick.has(item.id) ? variationPicker(item, addToTeam) : null
       ]);
     }
@@ -6398,7 +6584,25 @@ function openNewProjectDrawer(initialTab = 'team') {
       if (activeTab === 'community') searchTimer = setTimeout(() => loadCommunity(), 300);
       else searchTimer = setTimeout(() => loadPublic(), 300);
     });
-    body.append(tabs.element, searchIn, content);
+    // Deploys already running (or that finish while this is open) show at the top, for everyone who sees the project;
+    // one started from a template here shows on that template instead.
+    const runs = el('div', { class: 'tc-panel-runs', hidden: true });
+    const shownRuns = new Set();
+    syncStartPanelRuns = () => {
+      if (!runs.isConnected) return;
+      const here = new Set(startedRuns.values());
+      for (const p of state.projects || []) if (deployActive(p) && !here.has(p.id)) shownRuns.add(p.id);
+      const list = (state.projects || []).filter((p) => shownRuns.has(p.id) && !here.has(p.id) && p.deployment);
+      const shown = list.slice(0, MAX_PANEL_RUNS);
+      for (const b of runs.querySelectorAll('.tc-deploy-progress')) if (!shown.some((p) => p.id === b.dataset.projectId)) b.remove();
+      for (const p of shown) if (![...runs.querySelectorAll('.tc-deploy-progress')].some((b) => b.dataset.projectId === p.id)) runs.insertBefore(deployProgressBox(p, { inPanel: true, listed: true }), runs.querySelector('.tc-panel-runs-more'));
+      runs.querySelector('.tc-panel-runs-more')?.remove();
+      const foot = [list.length > shown.length ? `${list.length - shown.length} more on Home.` : '', shown.some(deployActive) ? KEEPS_GOING : ''].filter(Boolean).join(' ');
+      if (foot) runs.append(el('p', { class: 'tc-muted-sm tc-panel-runs-more', style: 'margin:0;', text: foot }));
+      runs.hidden = !shown.length;
+    };
+    body.append(runs, tabs.element, searchIn, content);
+    syncStartPanelRuns();
     renderTab();
   });
 }
@@ -10642,75 +10846,179 @@ function setupNotesEditor() {
   });
 }
 
-async function loadProjects() {
+/** Counts what this page changed in `state.projects` itself (a deploy started, a project created). */
+let projectsChanged = 0;
+/** `keep`: a refresh that fails keeps the projects on the page (their marks stop moving) rather than emptying it. */
+async function loadProjects({ keep = false } = {}) {
   try {
-    const resp = await api('/api/projects');
-    state.projects = resp.projects || [];
+    // A list asked for before a deploy or a create answered doesn't know about it: ask again rather than go back.
+    let resp;
+    for (let tries = 0, seen = -1; tries < 3 && seen !== projectsChanged; tries += 1) {
+      seen = projectsChanged;
+      resp = await api('/api/projects');
+    }
+    state.projects = mergeProjects(stamped(resp.projects || []), state.projects, performance.now());
     state.projectsError = '';
+    setWorkStale(false);
   } catch (err) {
-    state.projects = [];
-    state.projectsError = err.message || 'Can’t reach IBM Cloud Projects right now.';
+    setWorkStale(true);
+    if (!keep || !state.projects?.length) {
+      state.projects = (state.projects || []).filter((p) => p.pending);
+      state.projectsError = err.message || 'Can’t reach IBM Cloud Projects right now.';
+    }
   }
   watchDeploys();
 }
 
+/* ---------- Work in progress: one clock, one refresh ---------- */
+
+/** When this page got each project's facts (monotonic, so a wrong computer clock doesn't matter). */
+const stamped = (projects) => projects.map((p) => ({ ...p, receivedAt: performance.now() }));
+const sinceOf = (p) => (Number.isFinite(p?.receivedAt) ? performance.now() - p.receivedAt : 0);
+/** A deploy's clock, and its words for the tile, panels and Status pulse. */
+const timingOf = (p) => deployTiming(p?.deployment, sinceOf(p), { offline: workStale() });
+const workStale = () => document.documentElement.classList.contains('tc-work-stale');
+
+/** Nothing new for this long means the page no longer knows, so the marks stop turning. */
+const WORK_STALE_MS = 90_000;
+let workStaleTimer = null;
+function setWorkStale(stale) {
+  clearTimeout(workStaleTimer);
+  const changed = workStale() !== stale;
+  document.documentElement.classList.toggle('tc-work-stale', stale);
+  // The words change with the marks: "Waiting for updates" instead of a clock that nobody is checking.
+  if (changed) refreshWork();
+  if (!stale) workStaleTimer = setTimeout(() => setWorkStale(true), WORK_STALE_MS);
+}
+window.addEventListener('offline', () => setWorkStale(true));
+
 /**
- * While a one click deploy runs, refresh the project list every 15 seconds so its tile follows each stage, and say
- * once when it finishes (deployed or failed). Stops by itself when none is running or the tab is hidden.
+ * While a one click deploy runs, refresh the project list every 15 seconds (demo mode: 2) so the tile, the panels and
+ * Status pulse follow each stage together, and say each change once. Stops by itself when none is running or the page
+ * is hidden, and picks up again when it's shown.
  */
+const DEPLOY_WATCH_MS = 15_000;
 let deployWatchTimer = null;
 const deployStagesSeen = new Map();
-function watchDeploys() {
+/** `started`: this page just started one (its own toast says so). */
+function watchDeploys({ started = false } = {}) {
+  const said = [];
+  let finished = false;
   for (const p of state.projects || []) {
     const stage = p.deployment?.stage;
     if (!stage) continue;
     const before = deployStagesSeen.get(p.id);
     deployStagesSeen.set(p.id, stage);
-    if (before && before !== stage && (stage === 'deployed' || stage === 'failed')) {
-      const words = deployCopy(p);
-      const open = { label: 'Open project', onClick: () => openProjectOutputsDrawer(p.id) };
-      if (stage === 'failed') showError(words.short, { action: open, details: words.ids ? words.ids.split(' · ') : [] });
-      else showToast(firstVisitNote(p) ? `${words.toast} Open the project for how to sign in the first time.` : words.toast, { action: open });
+    if (!before || before === stage) continue;
+    const words = deployCopy(p);
+    if (stage !== 'deployed' && stage !== 'failed') {
+      if (before === 'deployed' || before === 'failed') started = true;
+      said.push(words.toast);
+      continue;
     }
+    finished = true;
+    // The progress on screen already shows the outcome; otherwise a toast says it (and is announced).
+    if (progressBoxes(p.id).some((b) => b.getClientRects().length)) {
+      said.push(stage === 'failed' ? words.short : words.toast);
+      continue;
+    }
+    const open = { label: 'Open project', onClick: () => openProjectOutputsDrawer(p.id) };
+    if (stage === 'failed') showError(words.short, { action: open, details: words.ids ? words.ids.split(' · ') : [] });
+    else showToast(firstVisitNote(p) ? `${words.toast} Open the project for how to sign in the first time.` : words.toast, { action: open });
   }
+  if (said.length) announce(said.join(' '));
+  refreshWork();
+  // Once, when something starts or finishes: the last run's red item goes, or a failure becomes one.
+  if (started || finished) refreshStatus().catch(() => {});
   if (deployWatchTimer || !(state.projects || []).some(deployActive)) return;
   deployWatchTimer = setTimeout(async () => {
     deployWatchTimer = null;
     if (document.hidden) {
-      document.addEventListener('visibilitychange', () => watchDeploys(), { once: true });
+      document.addEventListener('visibilitychange', refreshDeploys, { once: true });
       return;
     }
-    await loadProjects();
-    renderProjects();
-    // An open details panel follows too: its progress box is swapped in place (focus stays where it is).
-    for (const p of state.projects || []) {
-      const box = document.querySelector(`.tc-deploy-progress[data-project-id="${CSS.escape(p.id)}"]`);
-      const next = box && deployProgressBox(p);
-      if (next) box.replaceWith(next);
-    }
-  }, 15_000);
+    await refreshDeploys();
+  }, state.me?.demoMode ? 2000 : DEPLOY_WATCH_MS);
+}
+async function refreshDeploys() {
+  await loadProjects({ keep: true });
+  renderProjects();
 }
 
-/** The details panel's deploy progress: Validate → Deploy → Deployed, the reason and IDs when it failed. */
-function deployProgressBox(proj) {
-  const words = deployCopy(proj);
-  if (!words) return null;
-  const steps = deploySteps(proj);
-  return el('div', { class: `tc-status-block tone-${words.tone === 'red' ? 'red' : words.tone === 'green' ? 'green' : 'blue'} tc-deploy-progress`, role: 'status', 'aria-live': 'polite', 'data-project-id': proj.id }, [
-    el('span', { class: 'tc-status-body' }, [
-      el('span', { class: 'tc-status-badge', text: words.title }),
-      el('ol', { class: 'tc-deploy-steps', 'aria-label': 'Deploy steps' }, steps.map((st) => el('li', { class: `is-${st.state}`, text: `${st.label}${st.state === 'done' ? ' ✓' : st.state === 'failed' ? ' ✕' : ''}`, 'aria-current': st.state === 'current' ? 'step' : undefined }))),
-      words.summary ? el('span', { class: 'tc-status-text', text: words.summary }) : null,
-      ui.errorDetails(words.ids ? words.ids.split(' · ') : []),
-      words.tone === 'red'
-        ? el('span', { class: 'tc-error-note-actions' }, [
-            deployButton(proj, { retry: true }),
-            proj.consoleUrl ? createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Projects ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
-          ])
-        : null,
-      words.tone === 'red' ? deployNoteSlot(proj.id) : null
-    ])
-  ]);
+/** Start a project's own sync for its list of running deploys, while that panel is open. */
+let syncStartPanelRuns = null;
+/** The open details panel's notices, brought in step with its project and Status pulse. */
+let syncPanelNotices = null;
+/** Every place that shows work in progress, brought in step with `state.projects`, in place. */
+function refreshWork() {
+  for (const p of state.projects || []) {
+    for (const box of progressBoxes(p.id)) paintProgress(box, p);
+    for (const slot of document.querySelectorAll(`[data-progress-slot="${CSS.escape(p.id)}"]`)) if (p.deployment && !slot.querySelector('.tc-deploy-progress')) slot.replaceChildren(deployProgressBox(p, { inPanel: true }));
+  }
+  syncStartPanelRuns?.();
+  syncPanelNotices?.();
+  renderPulseWork();
+}
+
+const KEEPS_GOING = 'You can close this. It keeps going, and the tile on Home shows progress.';
+const progressBoxes = (projectId) => [...document.querySelectorAll(`.tc-deploy-progress[data-project-id="${CSS.escape(projectId)}"]`)];
+
+/**
+ * A deploy's progress: Validate → Approve → Deploy → Done with the current step marked, the time so far and about how
+ * long is left, then how it ended. The details panel and Start a project (`inPanel`: with what to do next) use the same
+ * one. `paintProgress` updates it in place, so nothing jumps and focus stays put.
+ */
+function deployProgressBox(proj, { inPanel = false, listed = false } = {}) {
+  if (!proj?.pending && !deployCopy(proj)) return null;
+  const box = el('div', { class: 'tc-status-block tc-deploy-progress', role: 'group', tabindex: '-1', 'data-project-id': proj.id, ...(inPanel ? { 'data-in-panel': '1' } : {}), ...(listed ? { 'data-listed': '1' } : {}) });
+  paintProgress(box, proj);
+  return box;
+}
+function paintProgress(box, proj) {
+  const inPanel = box.dataset.inPanel === '1';
+  const words = proj.pending ? { title: 'Creating the project…', summary: `IBM Cloud is creating ${proj.name}. Validation starts next.`, tone: 'neutral' } : deployCopy(proj);
+  if (!words) return;
+  const steps = proj.pending ? deploySteps({ deployment: { stage: 'validating' } }).map((st) => ({ ...st, state: 'todo' })) : deploySteps(proj);
+  const timing = timingOf(proj);
+  const active = Boolean(proj.pending || deployActive(proj));
+  const outputs = inPanel && words.tone === 'green' ? mainOutputs(proj) : [];
+  const note = inPanel && words.tone === 'green' ? firstVisitNote(proj) : '';
+  const retry = words.tone === 'red' ? deployButton(proj, { retry: true }) : null;
+  // Only what changed is drawn again: between stages that's the clock alone.
+  const sig = JSON.stringify([proj.name, words.title, words.summary, words.ids, steps.map((st) => st.state), outputs.map((o) => o.key), note, Boolean(retry), Boolean(timing)]);
+  if (box.dataset.sig === sig) {
+    const clock = box.querySelector('.tc-deploy-clock');
+    if (clock && clock.textContent !== timing?.text) clock.textContent = timing?.text || '';
+    return;
+  }
+  const hadFocus = box.contains(document.activeElement) && document.activeElement !== box;
+  box.dataset.sig = sig;
+  box.className = `tc-status-block tone-${words.tone === 'red' ? 'red' : words.tone === 'green' ? 'green' : 'blue'} tc-deploy-progress`;
+  box.setAttribute('aria-label', `${proj.name}: ${words.title}`);
+  box.replaceChildren(el('span', { class: 'tc-status-body' }, [
+    el('span', { class: 'tc-status-badge' }, [active ? ui.workMark() : null, inPanel ? `${proj.name}: ${words.title}` : words.title]),
+    el('ol', { class: 'tc-deploy-steps', 'aria-label': 'Deploy steps' }, steps.map((st) => el('li', { class: `is-${st.state}`, text: `${st.label}${st.state === 'done' ? ' ✓' : st.state === 'failed' ? ' ✕' : ''}`, 'aria-current': st.state === 'current' ? 'step' : undefined }))),
+    active ? el('span', { class: 'tc-deploy-clock', text: timing?.text || '' }) : null,
+    words.summary && !(inPanel && active) ? el('span', { class: 'tc-status-text', text: words.summary }) : null,
+    ui.errorDetails(words.ids ? words.ids.split(' · ') : []),
+    outputs.length ? el('dl', { class: 'tc-deploy-facts' }, outputs.flatMap((o) => [el('dt', { text: o.key }), el('dd', {}, [renderOutputValue(o, 'tc-mono-val')])])) : null,
+    note ? el('span', { class: 'tc-status-text', text: note }) : null,
+    inPanel && active && !box.dataset.listed ? el('span', { class: 'tc-status-text', text: KEEPS_GOING }) : null,
+    proj.pending ? null : el('span', { class: 'tc-error-note-actions' }, [
+      retry,
+      inPanel ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Open project', 'aria-label': `Open project ${proj.name}`, onClick: () => openProjectOutputsDrawer(proj.id) }) : null,
+      words.tone === 'red' && proj.consoleUrl ? createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Projects ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
+    ]),
+    words.tone === 'red' ? deployNoteSlot(proj.id) : null
+  ]));
+  if (hadFocus) box.focus({ preventScroll: true });
+}
+/** Up to three outputs worth showing when a deploy finishes: links first, pinned ones before the rest; never hidden ones. */
+function mainOutputs(proj) {
+  const { ordered } = getOrderedOutputs(proj);
+  const safe = ordered.filter((o) => !o.sensitive && o.value && String(o.value).length <= 200);
+  const isLink = (o) => Boolean(outputExternalUrl(o.value, o.key));
+  return [...safe.filter(isLink), ...safe.filter((o) => !isLink(o))].slice(0, 3);
 }
 
 async function loadTeam() {

@@ -414,19 +414,22 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   const apiPost = (path, payload, opts) => apiSend('POST', path, payload, opts);
 
   /** Every page of a list (`limit` is at most 100; `next.href` carries the `token` for the next page). */
-  async function apiList(path, key, maxPages = 5) {
+  /** `complete`: read now, and throw rather than return part of the list. */
+  async function apiList(path, key, maxPages = 5, { complete = false } = {}) {
     const out = [];
     let token = '';
     for (let page = 0; page < maxPages; page += 1) {
-      const resp = await apiGet(`${path}?limit=100${token ? `&token=${encodeURIComponent(token)}` : ''}`);
+      const resp = await (complete ? apiGetFresh : apiGet)(`${path}?limit=100${token ? `&token=${encodeURIComponent(token)}` : ''}`);
+      if (complete && !Array.isArray(resp?.[key])) throw httpError(502, `IBM Cloud Projects did not return the project's ${key}.`);
       if (Array.isArray(resp?.[key])) out.push(...resp[key]);
       try {
         token = resp?.next?.href ? new URL(resp.next.href, config.projectsApiUrl).searchParams.get('token') || '' : '';
       } catch {
         token = '';
       }
-      if (!token) break;
+      if (!token) return out;
     }
+    if (complete) throw httpError(502, `IBM Cloud Projects returned more ${key} than Workplane reads.`);
     return out;
   }
 
@@ -568,12 +571,13 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
 
   /* ---------- IBM Cloud tags (Global Tagging) ---------- */
 
-  async function taggingCall(path, { method = 'GET', body } = {}) {
+  async function taggingCall(path, { method = 'GET', body, fresh = false } = {}) {
     const token = await iamClient.getAccessToken();
     const res = await fetchImpl(`${config.taggingApiUrl}${path}`, {
       method,
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {})
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      ...(fresh ? { ibmFresh: true } : {})
     });
     const text = await res.text().catch(() => '');
     if (!res.ok) throw upstreamError('IBM Cloud Global Tagging', res, { bodyText: text, message: `IBM Cloud Global Tagging returned ${res.status}.` });
@@ -588,14 +592,43 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return json;
   }
 
-  /** User tags on a resource (cached a minute). */
-  async function getTags(crn) {
-    const hit = tagCache.get(crn);
+  /** User tags on a resource (cached a minute, unless `fresh`). */
+  async function getTags(crn, { fresh = false } = {}) {
+    const hit = fresh ? null : tagCache.get(crn);
     if (hit && Date.now() - hit.at < 60_000) return hit.tags;
-    const json = await taggingCall(`/v3/tags?tag_type=user&limit=100&attached_to=${encodeURIComponent(crn)}`);
+    const json = await taggingCall(`/v3/tags?tag_type=user&limit=100&attached_to=${encodeURIComponent(crn)}`, { fresh });
     const tags = (Array.isArray(json?.items) ? json.items : []).map((t) => String(t?.name || '')).filter(Boolean);
     tagCache.set(crn, { at: Date.now(), tags });
     return tags;
+  }
+
+  /** A project's tags as they are now, never from a cache. Throws when they can't be read: that isn't "no timer". */
+  async function readTimerTags(projectId, { crn = '' } = {}) {
+    if (config.demoMode) return [...(demoTags.get(projectId) || [])];
+    if (!iamClient?.isConfigured()) throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
+    return getTags(crn || (await projectCrn(projectId)), { fresh: true });
+  }
+  /** The self-destruct timer those tags describe, or null when there is none. */
+  const readTimer = async (projectId, opts) => selfDestructFromTags(await readTimerTags(projectId, opts));
+
+  /**
+   * Every configuration's own record, read now, for the teardown job: its state, what an earlier version may hold, and
+   * which deploy and undeploy ran last (`deployRun`, `undeployRun`: the job's ID, '?' when IBM Cloud gives none, '' for
+   * no run). `unread` marks one that couldn't be read; a project whose list can't be read throws.
+   */
+  async function readTeardownConfigs(projectId) {
+    const base = `/v1/projects/${encodeURIComponent(projectId)}/configs`;
+    const run = (r) => (r && typeof r === 'object' ? String(r.job?.id || '?') : '');
+    const list = (await apiList(base, 'configs', 5, { complete: true })).filter((c) => c?.id);
+    return Promise.all(
+      list.map(async (c) => {
+        const full = await apiGetFresh(`${base}/${encodeURIComponent(c.id)}`).catch(() => null);
+        // No state in the answer is no answer.
+        if (!full?.state) return { id: String(c.id), state: String(c.state || ''), unread: true };
+        const now = { ...c, ...full };
+        return { id: String(c.id), state: String(full.state), heldState: heldState(now), lastUndeploy: lastUndeploy(now), deployRun: run(now.last_deployed), undeployRun: run(now.last_undeployed) };
+      })
+    );
   }
 
   async function projectCrn(projectId) {
@@ -629,12 +662,13 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   const DEMO_STEP_MS = 4000;
   function demoDetail(projectId) {
     const d = demoConfigs.get(projectId) || { state: 'draft' };
-    const age = Date.now() - (d.at || 0);
+    // A project named "slow" takes longer than its estimate, to show that state.
+    const age = (Date.now() - (d.at || 0)) / (/slow/i.test(demoState.find((p) => p.id === projectId)?.name || '') ? 10 : 1);
     if (d.state === 'validating' && age > DEMO_STEP_MS) {
-      Object.assign(d, d.fail ? { state: 'validating_failed', last_validated: { result: 'failed', job: { id: 'demo-job-validate' } }, needs_attention_state: [{ event_id: 'validation_failed', message: 'Validation failed: the sample template asked for an input that has no value.' }] } : { state: 'validated', last_validated: { result: 'passed' } });
+      Object.assign(d, d.fail ? { state: 'validating_failed', last_validated: { result: 'failed', job: { id: `demo-job-validate-${d.runs}` } }, needs_attention_state: [{ event_id: 'validation_failed', message: 'Validation failed: the sample template asked for an input that has no value.' }] } : { state: 'validated', last_validated: { result: 'passed', job: { id: `demo-job-validate-${d.runs}` } } });
     }
     if (d.state === 'deploying' && age > DEMO_STEP_MS) {
-      Object.assign(d, { state: 'deployed', last_deployed: { result: 'passed' } });
+      Object.assign(d, { state: 'deployed', last_deployed: { result: 'passed', job: { id: `demo-job-deploy-${d.runs}` } } });
       const proj = demoState.find((p) => p.id === projectId);
       if (proj) Object.assign(proj, { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green' });
     }
@@ -643,7 +677,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
   function demoMove(projectId, state) {
     const d = demoConfigs.get(projectId) || { state: 'draft' };
-    demoConfigs.set(projectId, { ...d, state, at: Date.now() });
+    // Each run has its own jobs, as in IBM Cloud: Deploy again must not read the last run's result.
+    demoConfigs.set(projectId, { ...d, state, at: Date.now(), runs: (d.runs || 0) + (state === 'validating' ? 1 : 0) });
     return { state };
   }
   const configPath = (projectId, configId) => `/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(configId)}`;
@@ -1106,6 +1141,9 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     listSuggestions,
     attachTags,
     detachTags,
+    readTimer,
+    readTimerTags,
+    readTeardownConfigs,
     undeployConfig,
     getConfigDetail,
     setConfigInput,

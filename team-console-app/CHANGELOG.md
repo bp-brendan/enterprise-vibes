@@ -29,8 +29,18 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Architecture diagrams** read Terraform state from the documented Schematics address, in the workspace's own region.
 - **An Admin who deploys a member's draft** doesn't become its owner: **Deploy** shows the project's owner first, and you can change it.
 - **Adding a template** now says plainly that deploys run with access to Workplane's own data and to account access settings, so only add templates you trust. For teams that can't accept that, the docs explain `one_click_deploy_profile = false`.
-- **Self-destruct timer:** a project whose configurations can't be read, or with an earlier version that may still hold resources, is never marked torn down. Each undeploy is asked for once, and removing the failure tag now really tries once more.
+- **Self-destruct timer:** a project whose configurations can't be read, or with an earlier version that may still hold resources, is never marked torn down. Each undeploy is asked for once, and removing the failure tag now really tries once more. When anything is uncertain, the hourly job waits, then tells an Admin: it checks the timer again right before each undeploy, so **Extend** counts until the last moment, and it leaves a project someone deployed again in IBM Cloud Projects running.
+- **Deploy after a teardown** starts a new self-destruct timer and shows when it ends. The project no longer stays labelled **Torn down**, and it's torn down again when the new timer runs out.
 - **Two new checks** (outputs and plan warnings): `projects_authorizations_note` when IBM Cloud Projects isn't set up in the account yet, and `deploy_lite_note` when the account's free Lite instances are in a group deploys can't reach. [More](../docs/team-console.md#one-click-deploy-templates).
+
+**See what's running, and for how long** ([docs](../docs/team-console.md#deploy-progress))
+
+- **Before you deploy:** the confirm says whether that exact version was validated, and by whom, and about how long it takes: your team's own deploys of it when there are some, else the publisher's figure.
+- **Start a project stays open after Deploy** and shows the steps, the time so far and about how long is left, then what's ready or what went wrong. Close it, reload or open it again later: running deploys are at the top. The tile and the project's details show the same facts.
+- **One spinner means something is working,** on tiles, in details, in **Status pulse** and on templates being added. It stops when the page is offline or IBM Cloud doesn't answer, and stays still with reduced motion.
+- **Status pulse has one quiet In progress row** below everything that needs attention. It never counts as needing attention, for people, Ask or agents. **Deploy again** takes the last failure out of Status pulse right away.
+- **Adding a template** shows its real steps, and the **Team catalog** tab shows that it's running, done or failed. The button you pressed takes you to the new tile.
+- **Fix: project tiles jumped back and forth** without stopping at some window widths when there were more than two rows.
 
 **Errors you can read**
 

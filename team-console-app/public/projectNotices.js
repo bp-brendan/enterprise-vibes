@@ -6,6 +6,8 @@
 // (pulseBlocksFromNotices, tileStatus), so all four show the same ids, counts, wording and severity. Pure: no DOM, no
 // network.
 
+import { workState } from './deployProgress.js';
+
 export const SELF_DESTRUCT_WARN_MS = 2 * 60 * 60 * 1000;
 
 /** A short, stable hash for ids (FNV-1a, base 36). */
@@ -61,7 +63,10 @@ export function projectNotices(project, { nodes = [], incidents = [], keywordsOf
     .map((n) => ({ key: String(n?.event_id || ''), text: String(n?.message || n?.event_id || n || '').trim() }))
     .filter((n) => n.text);
   const failed = /fail/i.test(`${p.status || ''} ${p.statusLabel || ''}`);
+  // While a new run is under way, the last run's failure is history: it comes back only if this one fails too.
+  const working = Boolean(workState(p));
   for (const a of attention) {
+    if (working && !/drift/i.test(a.text) && /fail/i.test(`${a.key} ${a.text}`)) continue;
     if (/drift/i.test(a.text)) {
       out.push({ id: `drift:${hash(a.text)}`, kind: 'drift', severity: 'yellow', title: 'Drift', text: a.text.slice(0, 200), nodes: driftNodes(nodes, a.text) });
     } else if (/fail/i.test(`${a.key} ${a.text}`)) {
@@ -122,6 +127,8 @@ export function pulseBlocksFromNotices(project, notices = []) {
 export function tileStatus(project, notices = []) {
   const p = project || {};
   const list = (notices || []).filter((n) => n.kind !== 'self-destruct');
+  const work = workState(p);
+  if (work) return { tone: 'neutral', label: work.label, title: [`Status: ${work.label}`, ...list.map((n) => `${n.title}: ${n.text}`)].join('\n'), count: list.length, ids: list.map((n) => n.id), working: true };
   if (list.length) {
     const top = list[0];
     const label = list.length > 1 ? `${top.title} +${list.length - 1}` : top.title;

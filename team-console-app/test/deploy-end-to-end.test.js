@@ -67,7 +67,8 @@ test('create, trust, configure, validate, approve, deploy, outputs, state, undep
 
   // The hourly job: undeploy, wait, then tag and untrust.
   await svc.attachTags(created.id, [`${EXPIRES_TAG}:2026-12-14T10:00Z`], { crn: created.crn });
-  const pass = () => runTeardown({ config, projectsService: svc, now: () => new Date('2026-12-15T12:00:00Z'), log: () => {} });
+  let hour = 12;
+  const pass = () => runTeardown({ config, projectsService: svc, now: () => new Date(Date.UTC(2026, 11, 15, (hour += 1))), log: () => {} });
   assert.equal((await pass()).undeployRequested, 1);
   let last;
   for (let i = 0; i < 4; i += 1) last = await pass();
@@ -194,20 +195,6 @@ test('a new configuration that answers 404 at first is waited for; one that is g
   const svc = { getConfigDetail: async () => { if ((n += 1) === 1) throw gone(); return { state: 'deployed', last_deployed: { result: 'succeeded' } }; } };
   assert.equal((await deploy(svc, { id: 'p', configId: 'c', name: 'x' })).record.stage, 'deployed');
   assert.equal((await deploy({ getConfigDetail: async () => { throw gone(); } }, { id: 'p', configId: 'c', name: 'x' }, { start: { isNew: false } })).record.stage, 'failed');
-});
-
-test('teardown: unreadable configurations and a version still deployed under a draft are never taken for torn down', async () => {
-  const tagged = { selfDestruct: { expiresAt: '2026-12-14T10:00:00Z' } };
-  const calls = [];
-  const projectsService = {
-    listProjects: async () => [{ id: 'blind', configs: [], configsUnavailable: true, ...tagged }, { id: 'edited', configs: [{ id: 'c1', state: 'draft', heldState: 'deployed' }], ...tagged }, { id: 'half', configs: [{ id: 'c2', state: 'validating_failed', heldState: 'deploying_failed' }], ...tagged }, { id: 'leaving', configs: [{ id: 'c3', state: 'draft', heldState: 'undeploying' }], ...tagged }, { id: 'stuck', configs: [{ id: 'c4', state: 'draft', heldState: 'undeploying_failed' }], ...tagged }],
-    attachTags: async (id, tags) => calls.push(`tag ${id} ${tags[0].split(':')[0]}`),
-    undeployConfig: async (id) => calls.push(`undeploy ${id}`)
-  };
-  const s = await runTeardown({ config: { ephemeralTeardownMode: 'on' }, projectsService, now: () => new Date('2026-12-15T12:00:00Z'), log: () => {} });
-  assert.deepEqual(calls, ['edited', 'half', 'stuck'].flatMap((id) => [`tag ${id} workplane-teardown-asked`, `undeploy ${id}`]));
-  assert.equal(s.waiting, 2);
-  assert.equal(s.tornDown, 0);
 });
 
 test('listing: a version that may hold resources shows under a draft, a failed validation and any list shape', async () => {

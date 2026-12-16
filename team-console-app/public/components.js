@@ -159,6 +159,12 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
       panel.setAttribute('aria-labelledby', `${prefix}-${current}`);
     }
   }
+  function paintMark(b, mark, note) {
+    if (mark) b.dataset.mark = mark;
+    else delete b.dataset.mark;
+    if (note) b.setAttribute('aria-description', note);
+    else b.removeAttribute('aria-description');
+  }
   function draw() {
     buttons = list.map(({ key, label: text }) => el('button', {
       type: 'button',
@@ -169,6 +175,7 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
       text,
       onClick: () => select(key)
     }));
+    list.forEach((i, n) => i.mark && paintMark(buttons[n], i.mark, i.note));
     element.replaceChildren(...buttons);
     // One tab or none: no tab row at all (display: none, so it leaves no gap above the content).
     element.hidden = list.length < 2;
@@ -203,6 +210,15 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
       list = list.map((i) => (i.key === key ? { ...i, label: text } : i));
       const b = buttons.find((x) => x.dataset.key === key);
       if (b) b.textContent = text;
+    },
+    /**
+     * A small mark on a tab: 'busy' (turning ring), 'done' (check) or 'warn', drawn in the gap beside the label, so it
+     * takes no width. `note` is what a screen reader adds to the tab's name.
+     */
+    setMark(key, mark = '', note = '') {
+      list = list.map((i) => (i.key === key ? { ...i, mark, note } : i));
+      const b = buttons.find((x) => x.dataset.key === key);
+      if (b) paintMark(b, mark, note);
     },
     setItems(next) {
       list = next;
@@ -947,6 +963,16 @@ export function notice({ tone = 'info', title = '', text = '', children = [], cl
     text ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text }) : null,
     ...children
   ]);
+}
+
+/**
+ * WorkMark: the one sign that something is under way. A small turning ring in the text's color, the size of the status
+ * dot it stands in for, so nothing moves when it comes or goes. It stops turning with reduced motion, and while the
+ * page isn't getting updates (`tc-work-stale` on the document), so motion always means "working". The words next to it
+ * say what's going on.
+ */
+export function workMark({ className = '' } = {}) {
+  return el('span', { class: `tc-work${className ? ` ${className}` : ''}`, 'aria-hidden': 'true' });
 }
 
 /** "Details" that opens to the IDs and words IBM support asks for (lines of text), or null when there are none. */

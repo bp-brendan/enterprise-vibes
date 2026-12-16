@@ -4739,7 +4739,6 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .tc-sync-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tc-ink-secondary); }
 .tc-sync-dot.is-ok { background: var(--tc-status-green-ink); }
 .tc-sync-dot.is-warn { background: var(--tc-status-red-ink); }
-.tc-sync-dot.is-busy { background: var(--tc-accent-blue); animation: tc-skel-pulse 1.2s ease-in-out infinite; }
 .tc-sync-status { display: flex; align-items: center; gap: 0.4rem; margin: 0; min-height: 1.25rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 .tc-team-settings { display: flex; flex-direction: column; gap: 0.75rem; }
 .tc-ts-inputs { display: flex; flex-direction: column; gap: 0.7rem; border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -4750,7 +4749,7 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .tc-update-review { display: flex; flex-direction: column; gap: 0.6rem; }
 .tc-update-list { margin: 0.25rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; }
 @media (prefers-reduced-motion: reduce) {
-  .tc-da-card.is-importing::after, .tc-sync-dot.is-busy { animation: none; }
+  .tc-da-card.is-importing::after { animation: none; }
 }
 
 /* Customize → Style → Icons: the team's icon pack (iconPackPicker.js). */
@@ -4909,3 +4908,41 @@ html, body { overflow-x: clip; }
 .tc-error-note-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.35rem; }
 .tc-deploy-note:empty { display: none; }
 .tc-deploy-note { margin-top: 0.6rem; min-width: 0; }
+
+/* Work in progress: one turning ring (ui.workMark, and the same ring on working status pills and tab marks) in the
+   text's color. It keeps the box of the dot it replaces and is drawn larger with a transform, so it adds no width or
+   height and costs the compositor alone. Still with reduced motion, and while the page isn't getting updates. */
+.tc-work, .tc-state-pill.is-working::before, .tc-tab[data-mark="busy"]::after { box-sizing: border-box; display: inline-block; flex: none; width: 8px; height: 8px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; background: none; transform: scale(1.4); animation: tc-work-turn 0.9s linear infinite; }
+.tc-state-pill.is-working::before { width: 6px; height: 6px; border-width: 1px; transform: scale(1.7); animation-name: tc-work-turn-pill; }
+@keyframes tc-work-turn { from { transform: scale(1.4) rotate(0deg); } to { transform: scale(1.4) rotate(360deg); } }
+@keyframes tc-work-turn-pill { from { transform: scale(1.7) rotate(0deg); } to { transform: scale(1.7) rotate(360deg); } }
+.tc-status-block .tc-status-dot.tc-work { background: none; }
+.tc-work-stale :is(.tc-work, .tc-state-pill.is-working, .tc-tab[data-mark="busy"]), .tc-work-stale .tc-state-pill.is-working::before, .tc-work-stale .tc-tab[data-mark="busy"]::after { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tc-work, .tc-state-pill.is-working::before, .tc-tab[data-mark="busy"]::after { animation: none; }
+}
+@media (forced-colors: active) { .tc-work, .tc-state-pill.is-working::before { border-color: CanvasText; border-right-color: Canvas; } }
+/* Tab marks sit in the gap after the label. */
+.tc-tab[data-mark]::after { position: absolute; left: calc(100% + 3px); top: calc(50% - 5px); color: var(--tc-ink-secondary); }
+.tc-tab[data-mark="done"]::after { content: '✓'; top: calc(50% - 0.65em); color: var(--tc-status-green-ink); font-size: 0.8rem; line-height: 1; }
+.tc-tab[data-mark="warn"]::after { content: '!'; top: calc(50% - 0.65em); color: var(--tc-status-red-ink); font-size: 0.85rem; font-weight: 700; line-height: 1; }
+.tc-tab[data-mark="busy"]::after { content: ''; }
+
+/* A deploy's progress (details panel and Start a project). The clock line keeps its height while it has nothing to say. */
+.tc-deploy-progress { align-items: flex-start; text-align: left; cursor: default; }
+.tc-deploy-progress:hover { filter: none; }
+.tc-deploy-progress.tone-blue { background: var(--tc-surface-subtle); }
+.tc-deploy-progress .tc-status-body { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; flex: 1; }
+.tc-deploy-progress .tc-status-badge { display: inline-flex; align-items: baseline; gap: 0.55rem; white-space: normal; overflow-wrap: anywhere; }
+.tc-deploy-progress .tc-deploy-facts { margin: 0.1rem 0; }
+.tc-deploy-progress:focus-visible { outline: 2px solid var(--tc-focus, #0f62fe); outline-offset: -2px; }
+.tc-deploy-clock { display: block; min-height: 1.3em; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.tc-panel-runs { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-panel-runs[hidden] { display: none; }
+.tc-pill-cta .tc-work { margin-right: 0.5rem; }
+
+/* Status pulse: what's in progress, quieter than anything that needs attention. */
+.tc-pulse-work { display: flex; flex-direction: column; gap: inherit; }
+.tc-pulse-work:empty { display: none; }
+.tc-work-group { display: block; }
+.tc-work-group > .tc-disclosure-btn { display: flex; gap: 0.65rem; align-items: flex-start; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

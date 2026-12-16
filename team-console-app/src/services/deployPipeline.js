@@ -157,9 +157,33 @@ export function deployStageActivity(record) {
   }
 }
 
+const STALE_READS = 3;
+/** A finish seen within this long of the read before it is close enough to time a run by. */
+const SEEN_FINISH_MS = 2 * 60 * 1000;
+
+/**
+ * How long a successful run took, start to deployed, or 0 when that isn't known: if nobody was around (Workplane
+ * scaled to zero), the finish was noticed later than it happened and says nothing about the template.
+ */
+export function runMs(record) {
+  if (record?.stage !== 'deployed' || !record.lastReadAt) return 0;
+  const end = Date.parse(record.updatedAt);
+  return end - Date.parse(record.lastReadAt) <= SEEN_FINISH_MS ? Math.max(0, end - Date.parse(record.startedAt)) : 0;
+}
+
+/** How long this template version took here before: the median of its timed, successful runs, or null. */
+export function teamEstimate(records, locator) {
+  const runs = Object.values(records || {}).filter((r) => locator && r?.locator === locator).map(runMs).filter((ms) => ms > 0).sort((a, b) => a - b);
+  if (!runs.length) return null;
+  const mid = runs.length >> 1;
+  return { ms: Math.round(runs.length % 2 ? runs[mid] : (runs[mid - 1] + runs[mid]) / 2), source: 'team', runs: runs.length };
+}
+
 /** What the API and the tile get: the stage, plain words and the IDs support asks for. Never the actor's email. */
-export function publicDeployment(record) {
+export function publicDeployment(record, { now = Date.now(), viewer = '' } = {}) {
   if (!record) return null;
+  const since = (iso) => Math.max(0, now - Date.parse(iso || record.startedAt || now));
+  const active = ACTIVE_STAGES.has(record.stage);
   return {
     stage: record.stage,
     label: STAGE_LABELS[record.stage] || record.stage,
@@ -170,11 +194,19 @@ export function publicDeployment(record) {
     ...(record.jobId ? { jobId: record.jobId } : {}),
     consoleUrl: record.consoleUrl,
     startedAt: record.startedAt,
-    updatedAt: record.updatedAt
+    updatedAt: record.updatedAt,
+    // Durations by this server's clock, so every screen shows the same whatever its own clock says.
+    ...(active ? { elapsedMs: since(record.startedAt), stageElapsedMs: since(record.stageAt?.[record.stage]) } : {}),
+    ...(active && record.estimate ? { estimate: record.estimate } : {}),
+    // Several reads in a row failed: the stage is the last one known, not necessarily the one it's in.
+    ...(active && (record.unread || 0) >= STALE_READS ? { stale: true } : {}),
+    ...(record.stage === 'deployed' ? { finishedMs: since(record.updatedAt), ...(runMs(record) ? { tookMs: runMs(record) } : {}) } : {}),
+    ...(viewer && String(record.actor?.email || '').toLowerCase() === String(viewer).toLowerCase() ? { mine: true } : {})
   };
 }
 
 const REFUSED = new Set([401, 403]);
+const LIST_LAG_MS = 5 * 60 * 1000;
 /** IBM Cloud refused Workplane itself (its own trusted profile), before the deploy profile came into it. */
 export const ACCESS_HINT = "IBM Cloud didn't allow Workplane to do this. Ask an Admin to update Workplane to its latest version in IBM Cloud Projects, which sets the access it needs, then choose Deploy again.";
 // Only evidence that someone moved the configuration on clears a failure; needs_attention can be a never-validated draft.
@@ -212,13 +244,18 @@ export function withAuthHint(reason, authorized = false, trustIssue = '') {
 }
 
 /** A project with its one click deploy overlaid: while one runs, or after it failed, the tile shows that. */
-export function withDeployment(project, record) {
+export function withDeployment(project, record, opts = {}) {
   if (!record) return project;
   // A failed deploy someone has since fixed in IBM Cloud Projects: IBM's live state wins once it has moved on.
   if (record.stage === 'failed' && LIVE_MOVED_ON.has(String(project?.status || '').toLowerCase())) return project;
-  const deployment = publicDeployment(record);
+  const deployment = publicDeployment(record, opts);
   // Once deployed, IBM Cloud's own state speaks for the project again.
-  if (record.stage === 'deployed') return { ...project, deployment };
+  if (record.stage === 'deployed') {
+    // …except for a few minutes while the project list still carries a step from before it finished. A failure is never
+    // one of those: it may be a new run that failed since.
+    const behind = deployment.finishedMs < LIST_LAG_MS && ['draft', 'validating', 'validated', 'approved', 'deploying'].includes(String(project?.status || '').toLowerCase());
+    return { ...project, deployment, ...(behind ? { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', needsAttentionState: [] } : {}) };
+  }
   return { ...project, deployment, status: record.stage === 'failed' ? 'deploy_failed' : record.stage, statusLabel: deployment.label, statusTone: STAGE_TONES[record.stage] };
 }
 
@@ -253,9 +290,12 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
   }
 
   /** Begin: called right after the project and its config are created. */
-  async function start({ projectId, configId, projectName, consoleUrl, actor, authorized = true, trustIssue = '', isNew = false }) {
+  async function start({ projectId, configId, projectName, consoleUrl, actor, authorized = true, trustIssue = '', isNew = false, locator = '', estimate = null }) {
     const at = new Date(now()).toISOString();
-    const record = { projectId, configId, projectName, consoleUrl, actor, authorized, ...(trustIssue ? { trustIssue: String(trustIssue).slice(0, 240) } : {}), stage: 'validating', startedAt: at, ...(isNew ? { createdAt: at } : {}), updatedAt: at, nextAt: at, polls: 0 };
+    const record = { projectId, configId, projectName, consoleUrl, actor, authorized, ...(trustIssue ? { trustIssue: String(trustIssue).slice(0, 240) } : {}), stage: 'validating', startedAt: at, ...(isNew ? { createdAt: at } : {}), updatedAt: at, nextAt: at, polls: 0, stageAt: { validating: at }, ...(locator ? { locator } : {}) };
+    // This version's own history here beats the publisher's figure.
+    const known = teamEstimate(await all(), locator) || (estimate?.ms > 0 ? estimate : null);
+    if (known) record.estimate = known;
     await save(record);
     await tick(projectId, record);
     return (await get(projectId)) || record;
@@ -266,7 +306,9 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
   }
 
   async function finish(record, patch, previous) {
-    const next = { ...record, ...patch, updatedAt: new Date(now()).toISOString() };
+    const at = new Date(now()).toISOString();
+    const next = { ...record, ...patch, updatedAt: at };
+    if (next.stage !== previous) next.stageAt = { ...record.stageAt, [next.stage]: at };
     if (next.stage === 'failed' && previous !== 'failed') {
       next.failedStage = previous;
     }
@@ -301,7 +343,7 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
           return finish(record, { stage: 'failed', reason: 'The configuration is no longer in IBM Cloud Projects.', transactionId: err?.upstream?.transactionId || '' }, previous);
         }
         const polls = (record.polls || 0) + 1;
-        const saved = await finish(record, { polls, nextAt: new Date(now() + delayMs(polls)).toISOString() }, previous);
+        const saved = await finish(record, { polls, unread: (record.unread || 0) + 1, nextAt: new Date(now() + delayMs(polls)).toISOString() }, previous);
         schedule(projectId, delayMs(polls));
         return saved;
       }
@@ -309,7 +351,7 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
       const txn = detail?.__transactionId || '';
       if (step.action === 'done') return finish(record, { stage: 'deployed', reason: '' }, previous);
       if (step.action === 'fail') return finish(record, { stage: 'failed', reason: step.reason, jobId: step.jobId || '', transactionId: txn }, previous);
-      const patch = { stage: step.stage };
+      const patch = { stage: step.stage, unread: 0, lastReadAt: new Date(now()).toISOString() };
       try {
         const at = new Date(now()).toISOString();
         if (step.action === 'validate') {

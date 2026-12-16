@@ -508,6 +508,38 @@ export function isReadyVersion(v) {
   return v?.deprecated !== true && ['consumable', 'validated'].includes(String(v?.state?.current || '').toLowerCase());
 }
 
+/** True when a version's own catalog record proves it passed validation there: its result, or a state that needs one. */
+export function isValidatedVersion(v) {
+  const result = String(v?.validation?.state || '').toLowerCase();
+  if (result) return result === 'valid';
+  return Boolean(v?.validation?.validated) || ['validated', 'consumable'].includes(String(v?.state?.current || '').toLowerCase());
+}
+
+/**
+ * True when the record shows the validation happened in this catalog: it finished after the version was put here. IBM
+ * doesn't say whether an import copies the source's validation record, so one without that proof claims nothing.
+ */
+export function validatedHere(v) {
+  const done = Date.parse(v?.validation?.validated || '');
+  const added = Date.parse(v?.created || '');
+  return isValidatedVersion(v) && done > added;
+}
+
+/**
+ * A version's est_deploy_time in ms, or 0. It's in nanoseconds in the version's `metadata`: the API reference doesn't
+ * list that object's fields, and IBM's Terraform provider (ibm_cm_version) calls it "the estimated time validation
+ * takes". Values outside 10 seconds to a day are ignored.
+ */
+export function estDeployMs(v) {
+  const ms = Number(v?.metadata?.est_deploy_time) / 1e6;
+  return ms >= 10_000 && ms <= 86_400_000 ? Math.round(ms) : 0;
+}
+
+/** What the publisher's record says about a version, kept with the team's copy of it. */
+export function publisherFacts(v) {
+  return { validated: isValidatedVersion(v), ...(estDeployMs(v) ? { estimateMs: estDeployMs(v) } : {}) };
+}
+
 /** The offering with only its ready versions (for the Community catalog: no drafts). */
 export function readyVersionsOnly(offering) {
   if (!offering) return offering;
@@ -799,6 +831,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   // Each live tile's full offering, for saved entries' One click data, and each version's type by locator.
   const liveSource = new WeakMap();
   let liveVersions = new Map();
+  // The team catalog's offerings as last listed, by ID: each version's own record (validation, metadata).
+  let liveRaw = new Map();
 
   /**
    * The private catalog's offerings as tiles. Only a Terraform deployable architecture with a ready version is
@@ -826,6 +860,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       const data = await res.json();
       const list = Array.isArray(data?.resources) ? data.resources : [];
       const statuses = new Map();
+      liveRaw = new Map(list.map((o) => [String(o.id), o]));
       const items = list.map((o) => {
         const kind = classifyOffering(o, { imported });
         for (const [locator, st] of kind.statuses) statuses.set(locator, st);
@@ -888,6 +923,28 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
    */
   function privateVersionType(locator) {
     return liveVersions.get(String(locator || '')) || null;
+  }
+
+  /**
+   * What's known about each version a team catalog item can deploy, by locator: `validated` ('account': the team
+   * catalog's record shows it was validated there; 'publisher': the record Workplane copied it from; 'no'; or left out
+   * when there's no record to go by, or it doesn't say where the validation happened) and the publisher's `estimateMs`.
+   */
+  function withVersionFacts(item) {
+    // Demo entries have no catalog record; sample facts so the confirm reads as it would.
+    if (config.demoMode && !item.privateVersions?.length && item.importState !== 'importing') return { ...item, privateVersions: [{ flavor: String(item.flavor || ''), label: String(item.flavor || ''), locator: `demo.${String(item.id || item.name).replace(/[^\w.-]/g, '-')}`, validated: 'publisher', estimateMs: 6 * 60_000 }] };
+    if (!item.privateVersions?.length) return item;
+    const own = new Map([...liveRaw.values()].flatMap((o) => (o?.kinds || []).flatMap((k) => k?.versions || [])).map((v) => [v?.version_locator, v]));
+    return {
+      ...item,
+      privateVersions: item.privateVersions.map((pv) => {
+        const { publisher, ...rest } = pv;
+        const v = own.get(pv.locator);
+        const validated = v && validatedHere(v) ? 'account' : publisher?.validated ? 'publisher' : !(v && isValidatedVersion(v)) && (publisher || (v && !upstreamOf(item))) ? 'no' : '';
+        const estimateMs = publisher?.estimateMs || estDeployMs(v);
+        return { ...rest, ...(validated ? { validated } : {}), ...(estimateMs ? { estimateMs } : {}) };
+      })
+    };
   }
 
   function markInTeam(items, consoleConfig) {
@@ -1571,6 +1628,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         inputsKnown: known,
         inTeamCatalog: true
       }), allowedGroups, groupIds), config));
+      mergedPrivate.push(withVersionFacts(mergedPrivate.pop()));
     }
 
     const publicDAs = await listPublicCatalogDAs(consoleConfig);
