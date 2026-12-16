@@ -379,6 +379,8 @@ function iconSvg(name, { x, y, size, color, pack }) {
 export const LAYOUT = Object.freeze({ grid: 8, track: 16, nodeW: 224, nodeH: 64, icon: 24, block: 48, bar: 4, pad: 16, head: 48, rowGap: 24, colGap: 32, margin: 32, laneGap: 32, edge: 1.5 });
 /** Where connectors meet a node (y offsets on the 8px grid): exits and entries never share a line in a channel. */
 export const PORTS = Object.freeze({ outRight: 16, outLeft: 24, inLeft: 40, inRight: 48, accessOut: 8, accessIn: 56 });
+/** Exit ports of the `apart` layout: none is a port a connector arrives at, and left and right never match. */
+const APART_PORTS = Object.freeze({ right: [12, 20, 28, 36, 4, 44, 52, 60], left: [16, 24, 32, 8, 2, 30, 22, 14] });
 
 const EDGE_DATA_WIDTH = 3;
 const EDGE_DASH = '6 4';
@@ -677,6 +679,9 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
     if (!into.has(k)) into.set(k, []);
     into.get(k).push(e);
   }
+  // `apart`: every connector leaves by its own port and track, so connectors share a line only on the way to one target
+  // and a join can't be read as a call to something else (the Connections view).
+  const apart = Boolean(graph?.apart);
   const pad2 = (v) => String(v).padStart(4, '0');
   for (const [tk, list] of [...into.entries()].sort((a, b) => byText(a[0], b[0]))) {
     const to = list[0].to;
@@ -707,7 +712,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
         }
         const exit = sc < tc.col ? 'right' : 'left';
         const stubCh = exit === 'right' ? sc + 1 : sc;
-        const stub = `s:${e.from}:${exit}:${kind}`;
+        const stub = `s:${e.from}:${exit}:${kind}${apart ? `:${e.to}` : ''}`;
         chans[stubCh].add(stub, `0:${pad2(cell.get(e.from).row)}:${e.from}`);
         plans.set(e, { side, trunkCh, key, exit, stubCh, stub, cor });
       }
@@ -775,13 +780,29 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
   const at = new Map(outNodes.map((n) => [n.id, n]));
 
   // ----- points -----
+  const portOf = new Map();
+  if (apart) {
+    const sides = new Map();
+    for (const e of edges) {
+      const k = `${e.from}\u0000${plans.get(e).exit}`;
+      if (!sides.has(k)) sides.set(k, []);
+      sides.get(k).push(e);
+    }
+    for (const list of sides.values()) {
+      const right = plans.get(list[0]).exit === 'right';
+      // Higher targets leave higher. The ports avoid every arriving line and the ones used across the same channel.
+      list.sort((a, b) => cell.get(a.to).row - cell.get(b.to).row || byText(a.to, b.to));
+      const ports = right ? APART_PORTS.right : APART_PORTS.left;
+      list.forEach((e, i) => portOf.set(e, ports[i % ports.length]));
+    }
+  }
   const outEdges = edges.map((e) => {
     const s = at.get(e.from);
     const t = at.get(e.to);
     const p = plans.get(e);
     // Granted access leaves and enters on its own ports, so a dashed line never runs over a solid one.
     const access = kindOf(e) === 'access';
-    const sp = p.exit === 'right' ? [s.x + s.w, s.y + (access ? PORTS.accessOut : PORTS.outRight)] : [s.x, s.y + (access ? PORTS.accessOut : PORTS.outLeft)];
+    const sp = portOf.has(e) ? [p.exit === 'right' ? s.x + s.w : s.x, s.y + portOf.get(e)] : p.exit === 'right' ? [s.x + s.w, s.y + (access ? PORTS.accessOut : PORTS.outRight)] : [s.x, s.y + (access ? PORTS.accessOut : PORTS.outLeft)];
     const tp = p.side === 'left' ? [t.x, t.y + (access ? PORTS.accessIn : PORTS.inLeft)] : [t.x + t.w, t.y + (access ? PORTS.accessIn : PORTS.inRight)];
     const tx = trackX(p.trunkCh, p.key);
     const pts = p.stub
@@ -791,15 +812,18 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
   });
 
   // ----- legend: always shown (the guidance asks for one), listing only what this diagram uses -----
-  const junctions = findJunctions(outEdges);
+  const junctions = findJunctions(outEdges, apart);
   const items = [];
   // Colours first: one entry per function drawn (the access group is drawn in the security colour).
   const drawn = [...main, ...rail];
   if (plumbing && !drawn.includes('Security')) drawn.push('Security');
   const colors = drawn.map((lane) => ({ kind: 'color', lane, text: fitText(name(lane), '', { px: LEGEND_NAME_PX, size: 12 }) }));
-  if (outEdges.some((e) => kindOf(e) === 'depends')) items.push({ kind: 'edge', text: 'Depends on (arrow points to the dependency)' });
-  if (outEdges.some((e) => kindOf(e) === 'data')) items.push({ kind: 'data', text: 'Reads or writes data (heavier line)' });
-  if (outEdges.some((e) => kindOf(e) === 'access')) items.push({ kind: 'access', text: 'Access granted by an IAM policy (dashed)' });
+  // A view of something other than dependencies (Connections) brings its own words for the lines.
+  const words = { depends: 'Depends on (arrow points to the dependency)', data: 'Reads or writes data (heavier line)', access: 'Access granted by an IAM policy (dashed)', ...(graph?.lineWords || {}) };
+  if (outEdges.some((e) => kindOf(e) === 'depends' && !e.plain)) items.push({ kind: 'edge', text: words.depends });
+  if (outEdges.some((e) => e.plain)) items.push({ kind: 'plain', text: words.plain });
+  if (outEdges.some((e) => kindOf(e) === 'data')) items.push({ kind: 'data', text: words.data });
+  if (outEdges.some((e) => kindOf(e) === 'access')) items.push({ kind: 'access', text: words.access });
   if (junctions.length) items.push({ kind: 'junction', text: 'Lines merge: shared route to one resource' });
   if (outNodes.some((n) => nodeBadges(n).some((b) => b.kind === 'failed'))) items.push({ kind: 'failed', text: 'Failed or to be replaced (red dashed outline)' });
   if (outNodes.some((n) => n.drift)) items.push({ kind: 'drift', text: 'Drift: differs from the configuration' });
@@ -873,10 +897,10 @@ const onSeg = ([x1, y1, x2, y2], [px, py]) => px >= x1 && px <= x2 && py >= y1 &
  * Points where a bundle branches: three or more directions meet among connectors that share an end (the same target,
  * or the same source). Lines that merely cross never make a dot, so each dot means exactly one shared route.
  */
-function findJunctions(edges) {
+function findJunctions(edges, apart = false) {
   const groups = new Map();
   for (const e of edges) {
-    for (const k of [`to:${e.to}:${e.kind || ''}`, `from:${e.from}:${e.kind || ''}`]) {
+    for (const k of [`to:${e.to}:${e.kind || ''}`, ...(apart ? [] : [`from:${e.from}:${e.kind || ''}`])]) {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(e);
     }
@@ -1055,7 +1079,7 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
   const edgeRank = (e) => (focused && ownEdge(e) ? 3 : 0) + (e.kind === 'data' ? 0 : e.kind === 'access' ? 2 : 1);
   for (const e of [...layout.edges].sort((a, b) => edgeRank(a) - edgeRank(b))) {
     const kind = EDGE_KINDS.includes(e.kind) ? e.kind : 'depends';
-    out.push(`<path class="arch-edge" data-kind="${kind}" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${kind === 'data' ? EDGE_DATA_WIDTH : L.edge}"${kind === 'access' ? ` stroke-dasharray="${EDGE_DASH}"` : ''} stroke-linejoin="miter" marker-end="url(#arch-arrow)"${faded(!ownEdge(e))}/>`);
+    out.push(`<path class="arch-edge" data-kind="${kind}" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${kind === 'data' ? EDGE_DATA_WIDTH : L.edge}"${kind === 'access' ? ` stroke-dasharray="${EDGE_DASH}"` : ''} stroke-linejoin="miter"${e.plain ? '' : ' marker-end="url(#arch-arrow)"'}${faded(!ownEdge(e))}/>`);
   }
   for (const [jx, jy] of layout.junctions || []) out.push(`<circle class="arch-junction" cx="${jx}" cy="${jy}" r="4" fill="${T.edge}"${faded(!ownRuns.some((s) => onSeg(s, [jx, jy])))}/>`);
   for (const n of layout.nodes) {
@@ -1300,6 +1324,7 @@ function renderLegend(lg, T, colorsOf) {
     const sw = {
       color: c && `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${c.fill}" stroke="${c.primary}"/><rect x="${x}" y="${y - 8}" width="12" height="16" fill="${c.primary}"/>`,
       edge: `<path d="M${x},${y} L${x + 28},${y}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}" marker-end="url(#arch-arrow)"/>`,
+      plain: `<path d="M${x},${y} L${x + 28},${y}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}"/>`,
       junction: `<path d="M${x},${y} L${x + 28},${y} M${x + 14},${y} L${x + 14},${y + 10}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}" fill="none"/><circle cx="${x + 14}" cy="${y}" r="3" fill="${T.edge}"/>`,
       failed: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.node}" stroke="${T.danger}" stroke-width="2" stroke-dasharray="6 3"/>`,
       drift: `<rect x="${x}" y="${y - 8}" width="28" height="16" rx="8" fill="${T.warning}" stroke="${T.warningInk}"/>`,

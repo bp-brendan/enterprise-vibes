@@ -132,7 +132,7 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   const OBS = `${OCP}.module.observability_agents`;
   add(OBS, 'kubernetes_namespace', 'observability', [{ deps: [`${CL}.ibm_container_vpc_cluster.cluster`] }]);
   add(OBS, 'kubernetes_secret', 'logs_ingestion', [{ deps: [`${OBS}.kubernetes_namespace.observability`, 'module.observability.ibm_resource_instance.cloud_logs'], flag: 'data' }]);
-  add(OBS, 'kubernetes_secret', 'monitoring_access_key', [{ deps: [`${OBS}.kubernetes_namespace.observability`, 'module.observability.ibm_resource_key.monitoring'], flag: 'data' }]);
+  add(OBS, 'kubernetes_secret', 'monitoring_access_key', [{ key: 'monitoring', deps: [`${OBS}.kubernetes_namespace.observability`, 'module.observability.ibm_resource_key.monitoring'], flag: 'data' }]);
   add(OBS, 'kubernetes_config_map', 'agent_config', [{ deps: [`${OBS}.kubernetes_namespace.observability`] }]);
   add(OBS, 'kubernetes_service_account', 'agents', [{ deps: [`${OBS}.kubernetes_namespace.observability`] }]);
   add(OBS, 'helm_release', 'logs_agent', [{ deps: [`${OBS}.kubernetes_secret.logs_ingestion`, `${OBS}.kubernetes_config_map.agent_config`, `${OBS}.kubernetes_service_account.agents`] }]);
@@ -195,7 +195,7 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   const O = 'module.observability';
   add(O, 'ibm_resource_instance', 'cloud_logs', [{ svc: 'logs', deps: [`${LZ}.ibm_resource_group.observability`, `${COS}.ibm_cos_bucket.cluster_backup`] }]);
   add(O, 'ibm_resource_instance', 'monitoring', [{ svc: 'sysdig-monitor', deps: [`${LZ}.ibm_resource_group.observability`] }]);
-  add(O, 'ibm_resource_key', 'monitoring', [{ deps: [`${O}.ibm_resource_instance.monitoring`], flag: 'credentials' }]);
+  add(O, 'ibm_resource_key', 'monitoring', [{ key: 'monitoring', deps: [`${O}.ibm_resource_instance.monitoring`], flag: 'credentials' }]);
   add(O, 'ibm_logs_router_tenant', 'platform_logs', [{ deps: [`${O}.ibm_resource_instance.cloud_logs`], flag: 'targets' }]);
   add(O, 'ibm_atracker_target', 'cloud_logs', [{ deps: [`${O}.ibm_resource_instance.cloud_logs`] }]);
   add(O, 'ibm_atracker_target', 'cos_archive', [{ deps: [`${LZ}.ibm_cos_bucket.flow_logs`] }]);
@@ -245,6 +245,74 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   /* ---------- Terraform helpers ---------- */
   add('', 'random_string', 'suffix', [{ flag: 'result' }]);
   add('', 'time_sleep', 'wait_for_authorizations', [{ deps: [`${KMS}.ibm_iam_authorization_policy.block_storage_to_kms`, `${COS}.ibm_iam_authorization_policy.cos_to_kms`] }]);
+
+  /* ---------- settings that name other resources (what the Connections view reads) ---------- */
+  const find = (module, type, name, key) => resources.find((r) => (r.module || '') === module && r.type === type && r.name === name).instances.find((i) => i.index_key === key).attributes;
+  const set = (module, type, name, more, key) => Object.assign(find(module, type, name, key), more);
+  const PROJECT = '11111111-2222-4333-8444-555555555555';
+  const CATALOG = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const crnOf = (module, type, name) => find(module, type, name).crn;
+  for (const s of ['registry', 'event_streams', 'postgres']) set(E, 'ibm_code_engine_secret', s, { project_id: PROJECT, name: `retail-${s.replace('_', '-')}` });
+  set(D, 'ibm_resource_key', 'redis_app', { source_crn: crnOf(D, 'ibm_database', 'redis') });
+  // Service access secrets: Code Engine records which service credential and instance each one holds.
+  const access = (secret, key, guid, crn, type, role) => {
+    set(D, 'ibm_resource_key', key, { guid, source_crn: crn });
+    set(E, 'ibm_code_engine_secret', secret, {
+      format: 'service_access',
+      service_access: [{
+        resource_key: [{ id: guid, name: find(D, 'ibm_resource_key', key).name }],
+        role: [{ crn: `crn:v1:bluemix:public:iam::::${role}`, name: role.split(':')[1] }],
+        service_instance: [{ id: crn.split(':')[7], type }]
+      }]
+    });
+  };
+  access('postgres', 'postgres_app', 'bbbbbbbb-1111-4222-8333-444444444444', crnOf(D, 'ibm_database', 'postgres'), 'databases-for-postgresql', 'role:Administrator');
+  access('event_streams', 'event_streams_writer', 'cccccccc-1111-4222-8333-444444444444', crnOf(D, 'ibm_resource_instance', 'event_streams'), 'messagehub', 'serviceRole:Writer');
+  set(O, 'ibm_resource_key', 'monitoring', { source_crn: crnOf(O, 'ibm_resource_instance', 'monitoring') }, 'monitoring');
+  set(D, 'ibm_cloudant', 'catalog', { guid: CATALOG });
+  set(COS, 'ibm_cos_bucket', 'cluster_backup', { bucket_name: 'retail-cluster-backup' });
+  set(LZ, 'ibm_cos_bucket', 'flow_logs', { bucket_name: 'retail-flow-logs' });
+  const host = (name) => `${name}.edge.${region}.codeengine.workplane.example`;
+  const fromSecret = (name) => ({ type: 'secret_full_reference', reference: `retail-${name}`, key: '', name: '', value: '' });
+  const literal = (name, value) => ({ type: 'literal', reference: '', key: '', name, value });
+  const catalogUrl = literal('CATALOG_URL', `https://${CATALOG}-bluemix.cloudantnosqldb.workplane.example`);
+  const app = (type, name, env) => set(E, type, name, { project_id: PROJECT, name: `retail-${name.replace('_', '-')}`, run_env_variables: env, ...(type.endsWith('app') ? { endpoint: `https://${host(name.replace('_', '-'))}` } : {}) });
+  app('ibm_code_engine_app', 'storefront_api', [fromSecret('postgres'), catalogUrl, literal('CHECKOUT_URL', `https://${host('checkout')}/v2`)]);
+  app('ibm_code_engine_app', 'checkout', [fromSecret('postgres'), fromSecret('event-streams')]);
+  app('ibm_code_engine_app', 'webhooks', [fromSecret('event-streams')]);
+  app('ibm_code_engine_job', 'nightly_export', [fromSecret('postgres'), literal('EXPORT_BUCKET', 'retail-cluster-backup')]);
+  app('ibm_code_engine_job', 'search_reindex', [catalogUrl, literal('LAKEHOUSE', crnOf(AI, 'ibm_resource_instance', 'watsonx_data'))]);
+  set(E, 'ibm_code_engine_domain_mapping', 'api', { project_id: PROJECT, name: 'api.shop.workplane.example', component: [{ name: 'retail-storefront-api', resource_type: 'app_v2' }] });
+  for (const zone of ZONES) set(CL, 'ibm_container_vpc_alb', 'public', { load_balancer_hostname: `${zone}.alb.${region}.workplane.example` }, zone);
+  set(E, 'ibm_cis_origin_pool', 'storefront', { origins: ZONES.map((z) => ({ name: z, address: `${z}.alb.${region}.workplane.example`, enabled: true })) }, region);
+  set(E, 'ibm_cis_dns_record', 'records', { type: 'CNAME', content: 'api.shop.workplane.example' }, 'api');
+  set(E, 'ibm_cis_dns_record', 'records', { type: 'CNAME', content: host('checkout') }, 'checkout');
+  set(E, 'ibm_cis_dns_record', 'records', { type: 'CNAME', content: 'status.partner.example' }, 'status');
+  for (const net of ['management', 'workload']) {
+    const M = `${LZ}.module.vpc["${net}"]`;
+    // Network IDs are unique in IBM Cloud; the sample's are only unique with their network's name.
+    set(M, 'ibm_is_vpc', 'vpc', { id: `r006-${net}-vpc` });
+    set(M, 'ibm_is_flow_log', 'flow_logs', { target: `r006-${net}-vpc`, storage_bucket: 'retail-flow-logs' });
+    const targets = { cos: [COS, 'ibm_resource_instance', 'cos'], postgres: [D, 'ibm_database', 'postgres'], redis: [D, 'ibm_database', 'redis'], 'event-streams': [D, 'ibm_resource_instance', 'event_streams'], 'secrets-manager': [SM, 'ibm_resource_instance', 'secrets_manager'], kms: [KMS, 'ibm_resource_instance', 'key_protect'] };
+    for (const key of net === 'workload' ? ['cos', 'postgres', 'redis', 'event-streams', 'secrets-manager'] : ['cos', 'kms']) set(M, 'ibm_is_virtual_endpoint_gateway', 'vpe', { vpc: `r006-${net}-vpc`, target: [{ crn: crnOf(...targets[key]), resource_type: 'provider_cloud_service' }] }, key);
+    set(LZ, 'ibm_tg_connection', 'vpc', { gateway: 'transit-0000', network_type: 'vpc', network_id: crnOf(M, 'ibm_is_vpc', 'vpc') }, net);
+  }
+  set(DR, 'ibm_is_vpc', 'vpc', { id: 'r014-dr-vpc' });
+  set(LZ, 'ibm_tg_connection', 'vpc', { gateway: 'transit-0000', network_type: 'vpc', network_id: crnOf(DR, 'ibm_is_vpc', 'vpc') }, 'dr');
+  set(O, 'ibm_resource_instance', 'cloud_logs', { parameters: { logs_bucket_crn: crnOf(COS, 'ibm_cos_bucket', 'cluster_backup') } });
+  set(O, 'ibm_atracker_target', 'cloud_logs', { cloudlogs_endpoint: [{ target_crn: crnOf(O, 'ibm_resource_instance', 'cloud_logs') }] });
+  set(O, 'ibm_atracker_target', 'cos_archive', { cos_endpoint: [{ bucket: 'retail-flow-logs', target_crn: crnOf(LZ, 'ibm_resource_instance', 'flow_logs_cos') }] });
+  set(O, 'ibm_metrics_router_target', 'monitoring', { destination_crn: crnOf(O, 'ibm_resource_instance', 'monitoring') });
+  const keyService = crnOf(KMS, 'ibm_resource_instance', 'key_protect');
+  const policy = (module, name, from, to) => set(module, 'ibm_iam_authorization_policy', name, { source_service_name: from, target_service_name: to });
+  policy(COS, 'cos_to_kms', 'cloud-object-storage', 'kms');
+  policy(D, 'event_streams_to_kms', 'messagehub', 'kms');
+  policy(AI, 'lakehouse_to_cos', 'lakehouse', 'cloud-object-storage');
+  policy(SCC, 'scc_to_cos', 'compliance', 'cloud-object-storage');
+  policy(CL, 'cluster_to_secrets_manager', 'containers-kubernetes', 'secrets-manager');
+  for (const db of ['postgres', 'postgres_replica', 'redis']) set(D, 'ibm_database', db, { key_protect_key: keyService });
+  set(I, 'ibm_iam_trusted_profile_link', 'cluster', { profile_id: 'storefront-workloads-0000', link: [{ crn: crnOf(CL, 'ibm_container_vpc_cluster', 'cluster') }] });
+  for (const k of [0, 1]) set(I, 'ibm_iam_trusted_profile_policy', 'storefront_data', { profile_id: 'storefront-workloads-0000', resources: [{ service: 'messagehub', resource_instance_id: '' }] }, k);
 
   return {
     version: 4,

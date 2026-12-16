@@ -4,6 +4,7 @@
 // this module adds no globals. The picture comes from architectureLayout.js, the same renderer the server uses.
 import { catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, diagramTokens, layoutGraph, nodeBadges, nodeLabel, nodeTitle, OVERVIEW_MIN_NODES, overviewGraph, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
 import { shownAppearance } from './brandTokens.js';
+import { CONNECTIONS_NOTE, connectionsGraph, connectionsText, whyText } from './connections.js';
 import { costWords, estimateGaps, estimateGraph, estimateHeadline, estimateNotes, estimateText, formatMoney, formatPrice, NO_LINES_NOTE, NOT_A_QUOTE, unitWords } from './costEstimate.js';
 import { createStage } from './diagramStage.js';
 import { activeIconPackGlyphs } from './icons.js';
@@ -16,6 +17,8 @@ export function initArchitectureUi(helpers) {
 
 // Fit never makes a resource smaller than a 44px target (64px nodes at 0.7 are 45px).
 const FIT_MIN = 0.7;
+/** Connections open whole, even when small: the picture is the answer, and zooming in is one click. */
+const FIT_MIN_CONNECTIONS = 0.4;
 const fileSafe = (s) => String(s || 'project').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60);
 
 function download(name, blob) {
@@ -491,7 +494,7 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
   root.removeAttribute('aria-busy');
   // View state that survives a redraw: full diagram or overview, its grouping, the groups opened in place, and what
   // takes focus after the redraw. A large project opens on the overview.
-  const vs = { mode: data.nodes.length > OVERVIEW_MIN_NODES ? 'overview' : 'full', by: 'service', expanded: new Set(), focusNode: '', focusCtl: '' };
+  const vs = { mode: data.nodes.length > OVERVIEW_MIN_NODES ? 'overview' : 'full', by: 'service', everything: false, expanded: new Set(), focusNode: '', focusCtl: '' };
   let recolor = () => {};
   draw();
   watchAppearance(root, () => recolor());
@@ -504,12 +507,14 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
   function draw() {
     const style = data.style;
     const canOverview = !estimate && ['service', 'module'].some((by) => overviewGraph(data, { by }).nodes.length < data.nodes.length);
+    const hasConnections = !estimate && connectionsGraph(data, { everything: true }).connections.length > 0;
+    const connections = vs.mode === 'connections' && hasConnections;
     const overview = vs.mode === 'overview' && canOverview;
     // What the canvas shows: the full graph, or the overview with the opened groups in place.
-    const shown = overview ? overviewGraph(data, { by: vs.by, expanded: [...vs.expanded] }) : data;
+    const shown = connections ? connectionsGraph(data, { everything: vs.everything }) : overview ? overviewGraph(data, { by: vs.by, expanded: [...vs.expanded] }) : data;
     const layout = layoutGraph(shown, style);
-    const title = estimate ? `${projectName}: what you’ll get` : `${data.project?.name || projectName} architecture`;
-    const text = estimate ? estimateText(estimate.estimate, { name: projectName }) : toText(data, style);
+    const title = estimate ? `${projectName}: what you’ll get` : `${data.project?.name || projectName} ${connections ? 'connections' : 'architecture'}`;
+    const text = connections ? connectionsText(shown, data.project?.name || projectName) : estimate ? estimateText(estimate.estimate, { name: projectName }) : toText(data, style);
     const lead = text.split('\n')[estimate ? 1 : 0];
     let selected = '';
     let { theme, contrast } = appearanceNow();
@@ -524,7 +529,7 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
     if (data.badges?.incidents) badgeBits.push(`${data.badges.incidents} resource${data.badges.incidents === 1 ? '' : 's'} affected by an IBM Cloud incident`);
     const groups = shown.nodes.filter((n) => n.members).length;
     const overviewText = overview ? ` Overview by ${vs.by}: ${groups} group${groups === 1 ? '' : 's'}; select one to expand it.` : '';
-    const summary = estimate ? estimateSummary(estimate.estimate, summaryId) : el('p', { class: 'tc-arch-summary', id: summaryId, text: `${lead} ${sourceText}.${badgeBits.length ? ` ${badgeBits.join(' · ')}.` : ''}${overviewText}` });
+    const summary = estimate ? estimateSummary(estimate.estimate, summaryId) : connections ? el('p', { class: 'tc-arch-summary', id: summaryId, text: `${lead} ${CONNECTIONS_NOTE}` }) : el('p', { class: 'tc-arch-summary', id: summaryId, text: `${lead} ${sourceText}.${badgeBits.length ? ` ${badgeBits.join(' · ')}.` : ''}${overviewText}` });
 
     // Full diagram or overview, and the overview's grouping (by service or by module), as content switchers.
     const seg = (label, ctl, items, current, onPick) => el('div', { class: 'tc-content-switcher', role: 'group', 'aria-label': label }, items.map(([v, t]) => el('button', {
@@ -535,17 +540,21 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
         vs.expanded.clear();
         vs.focusCtl = `${ctl}:${v}`;
         redraw();
-        ui.announce(ctl === 'mode' ? (v === 'overview' ? 'Showing the overview' : 'Showing the full diagram') : `Grouped by ${v}`);
+        ui.announce(ctl === 'mode' ? { overview: 'Showing the overview', full: 'Showing the full diagram', connections: 'Showing what’s set up to connect' }[v] : ctl === 'perm' ? (v === 'all' ? 'Showing every connection' : 'Showing apps and data') : `Grouped by ${v}`);
       }
     })));
-    const modes = canOverview ? el('div', { class: 'tc-arch-modes' }, [
-      seg('Diagram view', 'mode', [['full', 'Full diagram'], ['overview', 'Overview']], overview ? 'overview' : 'full', (v) => { vs.mode = v; }),
+    const modes = canOverview || hasConnections ? el('div', { class: 'tc-arch-modes' }, [
+      seg('Diagram view', 'mode', [['full', 'Full diagram'], canOverview ? ['overview', 'Overview'] : null, hasConnections ? ['connections', 'Connections'] : null].filter(Boolean), connections ? 'connections' : overview ? 'overview' : 'full', (v) => { vs.mode = v; }),
+      connections ? seg('Which connections', 'perm', [['uses', 'Apps and data'], ['all', 'Everything']], vs.everything ? 'all' : 'uses', (v) => { vs.everything = v === 'all'; }) : null,
       overview ? seg('Group the overview', 'by', [['service', 'By service'], ['module', 'By module']], vs.by, (v) => { vs.by = v; }) : null
     ].filter(Boolean)) : null;
 
     // The text alternative, visually hidden: every group, resource, status and dependency in reading order.
     const lanesInUse = [...(style.lanes || []), ...(style.rail || [])].filter((l) => data.nodes.some((n) => n.lane === l));
-    const srDesc = el('section', { class: 'tc-sr-only', id: descId, 'aria-label': `${title}: text description` }, [
+    const srDesc = connections ? el('section', { class: 'tc-sr-only', id: descId, 'aria-label': `${title}: text description` }, [
+      el('h3', { text: `${title}: text description` }),
+      el('ul', {}, text.split('\n').slice(2).map((line) => el('li', { text: line.replace(/^- /, '') })))
+    ]) : el('section', { class: 'tc-sr-only', id: descId, 'aria-label': `${title}: text description` }, [
       el('h3', { text: `${title}: text description` }),
       ...lanesInUse.flatMap((lane) => [
         el('h4', { text: style.names?.[lane] || lane }),
@@ -566,7 +575,7 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
       label: `${title}. Arrow keys pan, plus and minus zoom, 0 fits. Tab to the ${estimate ? 'services' : 'resources'}, then arrow keys move between them, Enter selects, Escape clears.`,
       describedBy: `${summaryId} ${helpId}`,
       size: layout,
-      fitMin: FIT_MIN,
+      fitMin: connections ? FIT_MIN_CONNECTIONS : FIT_MIN,
       panel: () => inspect,
       hitId: (t) => t.closest?.('[data-node-id]')?.getAttribute('data-node-id') || '',
       onTap: (id) => {
@@ -576,12 +585,24 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
       onKey: resourceKey
     });
     const { canvas, world, miniWorld, fit } = stage;
-    const diagramView = el('div', { class: 'tc-arch-diagram' }, [stage.node, inspect]);
-    const help = el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: `Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a ${estimate ? 'service to see its cost parts' : 'resource to see its details'}; Escape clears.` });
+    // Apps and data can be empty while Everything isn't: say so instead of showing a blank canvas.
+    const showAll = () => {
+      vs.everything = true;
+      vs.focusCtl = 'perm:all';
+      redraw();
+      ui.announce('Showing every connection');
+    };
+    const empty = connections && !shown.nodes.length ? ui.emptyState({
+      title: 'No connections between apps and data',
+      text: 'Resources here connect only through logs, networks, permissions or shared keys. Choose Everything to see them.',
+      action: { label: 'Show Everything', onClick: showAll }
+    }) : null;
+    const diagramView = el('div', { class: 'tc-arch-diagram' }, [empty || stage.node, inspect]);
+    const help = empty ? null : el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: `Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a ${estimate ? 'service to see its cost parts' : 'resource to see its details'}; Escape clears.` });
 
     const iconBtn = (glyph, aria, onClick, extra = {}) => headButton(glyph, aria, onClick, extra);
     const fileBase = fileSafe(data.project?.name);
-    const fileKind = estimate ? 'cost-estimate' : 'architecture';
+    const fileKind = estimate ? 'cost-estimate' : connections ? 'connections' : 'architecture';
     // IBM Plex Sans is always embedded (fetched once); a diagram too big for the 1584px artboard would scale its text
     // under 12px, so the viewer says so and offers the overview (one box per product) or the full diagram anyway.
     let plex = null;
@@ -623,12 +644,12 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
       label: 'Download',
       className: 'tc-arch-download',
       items: [
-        estimate ? null : { text: 'For IBM Cloud catalog (SVG)', onSelect: catalogDownload },
+        estimate || connections ? null : { text: 'For IBM Cloud catalog (SVG)', onSelect: catalogDownload },
         { text: 'SVG', onSelect: () => download(`${fileBase}-${fileKind}.svg`, new Blob([svgFor('', { theme: 'light', contrast: '' })], { type: 'image/svg+xml' })) },
         { text: 'PNG (2×)', onSelect: async () => {
           try { download(`${fileBase}-${fileKind}.png`, await pngBlob(svgFor('', { theme: 'light', contrast: '' }), layout.width, layout.height)); } catch { h.showToast('Couldn’t make the PNG. Download the SVG instead.'); }
         } },
-        estimate ? null : { text: 'Mermaid', onSelect: () => download(`${fileBase}-architecture.mmd`, new Blob([toMermaid(data, style)], { type: 'text/plain' })) },
+        estimate || connections ? null : { text: 'Mermaid', onSelect: () => download(`${fileBase}-architecture.mmd`, new Blob([toMermaid(data, style)], { type: 'text/plain' })) },
         { text: 'JSON', onSelect: () => download(`${fileBase}-${fileKind}.json`, new Blob([JSON.stringify(exportJson(), null, 2)], { type: 'application/json' })) },
         { text: 'Text description', onSelect: () => download(`${fileBase}-${fileKind}.txt`, new Blob([text], { type: 'text/plain' })) }
       ].filter(Boolean)
@@ -773,6 +794,25 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
         inspect.replaceChildren(...estimateDetails(n, estimate.estimate, () => { select(''); canvas.focus(); }));
         return;
       }
+      const nameOf = (id) => shown.nodes.find((x) => x.id === id);
+      const whys = (list, other) => list.map((c) => el('li', {}, [
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: nodeTitle(nameOf(c[other])), 'aria-label': `Select ${nodeLabel(nameOf(c[other]), data.style)}`, onClick: () => select(c[other]) }),
+        ...[...new Set(c.why.map(whyText))].map((t) => el('p', { class: 'tc-muted-sm', text: t }))
+      ]));
+      if (!n && connections) {
+        const lost = shown.unconnected;
+        inspect.replaceChildren(...[
+          el('h3', { class: 'tc-arch-inspect-title', text: 'Details' }),
+          el('p', { class: 'tc-muted-sm', text: 'Select a resource to see what it connects to, and the setting that says so.' }),
+          shown.hidden ? el('p', { class: 'tc-muted-sm', text: `${shown.hidden} more connect only through logs, networks, permissions or shared keys. Choose Everything to see them.` }) : null,
+          lost.length ? el('div', { class: 'tc-arch-rel' }, [
+            el('h4', { class: 'tc-label', text: `No connection found (${lost.length})` }),
+            el('p', { class: 'tc-muted-sm', text: 'They may still connect in a way their settings don’t show.' }),
+            el('ul', { class: 'tc-arch-fold-list' }, lost.map((x) => el('li', { text: `${nodeTitle(x)} (${x.product || x.type})` })))
+          ]) : null
+        ].filter(Boolean));
+        return;
+      }
       if (!n) {
         inspect.replaceChildren(...[
           el('h3', { class: 'tc-arch-inspect-title', text: 'Details' }),
@@ -825,8 +865,10 @@ async function renderViewer(body, projectId, projectName, { estimate = null } = 
         folded,
         n.members ? el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn tc-arch-expand', text: `Expand in place (${n.members})`, onClick: () => activate(n.id) }) : null,
         groupKey ? el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn tc-arch-collapse', text: 'Collapse this group', onClick: () => collapse(groupKey) }) : null,
-        jump(deps, `Depends on (${deps.length})`),
-        jump(users, `Used by (${users.length})`)
+        ...(connections ? [['from', 'to', 'Connects to'], ['to', 'from', 'Connected from']].map(([mine, other, label]) => {
+          const list = shown.connections.filter((c) => c[mine] === n.id);
+          return list.length ? el('div', { class: 'tc-arch-rel' }, [el('h4', { class: 'tc-label', text: `${label} (${list.length})` }), el('ul', { class: 'tc-arch-why-list' }, whys(list, other))]) : null;
+        }) : [jump(deps, `Depends on (${deps.length})`), jump(users, `Used by (${users.length})`)])
       ].filter(Boolean));
     }
 
