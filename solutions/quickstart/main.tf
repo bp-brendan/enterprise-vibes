@@ -117,7 +117,7 @@ module "watsonx_project" {
 }
 
 # Releases before this one had the project in Terraform's state, under IBM's module. Forget it there and leave the project
-# as it is, without asking watsonx: a new deploying identity would be refused. Two steps, because Terraform forgets only
+# as it is, without asking watsonx: another deploying identity would be refused. Two steps, because Terraform forgets only
 # what no configuration declares, and IBM's module still declares it.
 moved {
   from = module.watsonx_ai[0].module.configure_project[0].restapi_object.configure_project

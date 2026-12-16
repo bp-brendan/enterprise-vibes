@@ -1,11 +1,12 @@
 # The watsonx.ai project an app's AI calls run in. The runtime needs a project for every call, and only a project's members
 # can use, change or delete it.
 #
-# IBM Cloud Projects makes a new identity for every operation, so whoever creates the project is gone by the next deploy.
-# As a Terraform resource it then fails plans and undeploys (403). So a script makes it, when there is none with this name,
-# and makes the app's trusted profile its Admin: the one identity that stays. From then on the app looks after it (finds it
-# among its own projects, adds the owner, deletes it when asked). Terraform never reads, changes or deletes it, and an
-# undeploy leaves it unless it was deleted in the app first.
+# As a Terraform resource it ties every plan and undeploy to watsonx: another deploying identity can't read it (403), and an
+# undeploy has failed on it ("Cannot delete the project due to failure retrieving active jobs and runtimes", with a 403
+# inside) although the identity was the one that made it. The cause of that 403 isn't known. So a script makes the project
+# when there is none with this name, with the app's trusted profile as its Admin, and from then on the app looks after it
+# (finds it among its own projects, adds the owner, deletes it when asked). Terraform never reads, changes or deletes it,
+# and an undeploy leaves it unless it was deleted in the app first.
 resource "terraform_data" "this" {
   # Every deploy, so a project someone deleted comes back. With one in place this is a single refused request.
   triggers_replace = timestamp()

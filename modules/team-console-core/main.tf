@@ -397,7 +397,7 @@ module "watsonx_project" {
 }
 
 # Releases before this one had the project in Terraform's state, under IBM's module. Forget it there and leave the project
-# as it is, without asking watsonx: a new deploying identity would be refused. Two steps, because Terraform forgets only
+# as it is, without asking watsonx: another deploying identity would be refused. Two steps, because Terraform forgets only
 # what no configuration declares, and IBM's module still declares it.
 moved {
   from = module.watsonx_ai[0].module.configure_project[0].restapi_object.configure_project
@@ -645,8 +645,8 @@ resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
 # =============================================================================
 # IBM Cloud Projects needs an authentication method on a configuration before it can validate and deploy it. This
 # follows IBM's documented model (docs: secure-enterprise "Using trusted profiles to authorize a project to deploy"):
-# a trusted profile that trusts each project by its CRN, in an access group whose policies Projects copies to a
-# temporary service ID and API key for each operation. It is separate from the app's own profile, has no users and
+# a trusted profile that trusts each project by its CRN, in an access group. From the profile IBM Cloud makes one service
+# ID (iam-<profile ID>-platform-project-access), keeps it, and gives it a new API key for each operation. It is separate from the app's own profile, has no users and
 # no compute link: only a project it trusts can assume it, and Workplane adds each project it creates (by CRN) to
 # that trust before it creates the configuration. It creates resources only in the Workplane resource group (teams add
 # policies to the Deploys access group for templates that need more), but its IAM Identity Administrator role, which
@@ -666,8 +666,7 @@ resource "ibm_iam_access_group" "deploy" {
   tags        = local.effective_tags
 }
 
-# Projects adds a temporary service ID to this group for each operation; ignore_changes keeps Terraform from
-# removing it (ibm_iam_access_group_members reads back every member).
+# Projects adds the profile's service ID to this group; ignore_changes keeps Terraform from removing it (ibm_iam_access_group_members reads back every member).
 resource "ibm_iam_access_group_members" "deploy" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id
@@ -678,8 +677,8 @@ resource "ibm_iam_access_group_members" "deploy" {
   }
 }
 
-# IBM's documented minimum for the temporary service ID and its per-operation API key: Service ID creator, User API
-# key creator and Administrator on the IAM Identity Service (the service ID doesn't exist yet, so this can't be
+# IBM's documented minimum for the profile's service ID and its per-operation API key: Service ID creator, User API
+# key creator and Administrator on the IAM Identity Service (the service ID doesn't exist before the first use, so this can't be
 # scoped to one resource). This reaches past the resource group: it can manage every service ID, API key and trusted
 # profile in the account.
 resource "ibm_iam_access_group_policy" "deploy_identity" {
@@ -691,7 +690,7 @@ resource "ibm_iam_access_group_policy" "deploy_identity" {
   }
 }
 
-# Projects adds the temporary service ID to this same group: Administrator on this one group, not every group.
+# Projects adds the profile's service ID to this same group: Administrator on this one group, not every group.
 resource "ibm_iam_access_group_policy" "deploy_group" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id

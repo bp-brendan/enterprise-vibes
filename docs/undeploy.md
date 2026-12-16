@@ -32,7 +32,7 @@ Undeploying a deployment that only *reuses* instances is safe for the others: it
 
 | What | Why | How to remove it |
 | --- | --- | --- |
-| The watsonx.ai project (`<prefix>-<id>-watsonx`), unless you deleted it first. It costs nothing by itself; on a paid Object Storage plan, only the few small files watsonx keeps for it count | Only a member may delete it, and IBM Cloud Projects makes a new identity for every operation | Delete it in the app before you undeploy. Afterwards, an Admin of the project deletes it in [watsonx](https://dataplatform.cloud.ibm.com/projects); [nobody is one?](#delete-an-ai-project-the-studio-cant-delete) |
+| The watsonx.ai project (`<prefix>-<id>-watsonx`), unless you deleted it first. It costs nothing by itself; on a paid Object Storage plan, only the few small files watsonx keeps for it count | Only an Admin of the project may delete it, and undeploys have failed when Terraform tried | Delete it in the app before you undeploy. Afterwards, an Admin of the project deletes it in [watsonx](https://dataplatform.cloud.ibm.com/projects); [nobody is one?](#delete-an-ai-project-the-studio-cant-delete) |
 | The account-wide watsonx setting `force_account_scope` (watsonx resources limited to your own account) | IBM's watsonx.ai Terraform module turns it on and has no undo step | It is a sensible default, and other watsonx work may rely on it. An account admin can change it in the watsonx administration settings |
 | The deploying user's watsonx profile | The same module registers the user, with no undo step | Harmless; leave it |
 | Invited colleagues' accounts, on an App ID instance you reused | The studio created them, not Terraform | **Remove** each person in **People** before you undeploy, or delete them afterwards in App ID → Cloud Directory → Users |
@@ -45,7 +45,7 @@ If you changed App ID settings through `manage_existing_appid_settings = true` o
 
 ## Delete an AI project the studio can't delete
 
-Deployments made before v2.5.2 have a watsonx.ai project whose only Admin is whoever deployed first. With IBM Cloud Projects that was a temporary identity, so nobody can open the project (`Authenticated user is not a member of the project`), and the app may use it but not delete it. The same goes for a project left after an undeploy.
+Deployments made before v2.5.2 have a watsonx.ai project whose only Admin is whoever deployed first. With IBM Cloud Projects and a trusted profile that's a service ID, not a person, so no person can open the project (`Authenticated user is not a member of the project`), and the app may use it but not delete it. The same goes for a project left after an undeploy.
 
 1. An account administrator gives you the **Manager** role on the **IBM Cloud Pak for Data** service in IAM. It lets you [manage every watsonx project in the account](https://www.ibm.com/docs/en/DSXDOC/wsj/admin/admin-manage-projects.html), so take it away again afterwards.
 2. In [watsonx → Projects](https://dataplatform.cloud.ibm.com/projects) (pick the region you deployed to), show all active projects, find `<prefix>-<id>-watsonx` and choose **Join as admin**.
@@ -53,4 +53,4 @@ Deployments made before v2.5.2 have a watsonx.ai project whose only Admin is who
 
 Still deployed? Deploy again afterwards and you get a new AI project, which the app can delete itself.
 
-**Undeploying a version before v2.5.2 fails** with `Cannot delete the project due to failure retrieving active jobs and runtimes`. Update to v2.5.2 or later and deploy once, then undeploy.
+**Undeploying a version before v2.5.2 can fail** with `Cannot delete the project due to failure retrieving active jobs and runtimes`. Update to v2.5.2 or later and deploy once, then undeploy.

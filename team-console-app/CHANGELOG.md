@@ -4,7 +4,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
-- **Undeploying Workplane through IBM Cloud Projects works.** It could fail on the watsonx.ai project behind Ask, which only a member may delete. Workplane now looks after that project itself, and neither an update nor an undeploy depends on it.
+- **Undeploying Workplane through IBM Cloud Projects works.** It could fail on the watsonx.ai project behind Ask, as it did for Enterprise Vibes Clubhouse. Workplane now looks after that project itself, and neither an update nor an undeploy depends on it.
   - **It stays when you undeploy, unless you delete it first** in **Customize → AI → Team AI assistant**. It costs nothing by itself. [What stays behind](../docs/undeploy.md#what-stays-behind).
   - If it's gone, Ask says so and what to do. The next deploy makes a new one, and a deploy never fails because of it. Admins are added to new projects when they open that panel.
   - **Updating:** the same project stays in use. Workplane may not delete a project an earlier release made; [an Admin of it can](../docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete).

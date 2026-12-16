@@ -942,6 +942,7 @@
     const off = Boolean(p && ['missing', 'deleted'].includes(p.state));
     els.wxProjectNotice.textContent = off ? `ⓘ ${p.message}` : '';
     els.wxProjectNotice.classList.toggle('hidden', !off);
+    if (off) $('postureAssistant')?.querySelector('.posture-v')?.replaceChildren('Off: no AI project');
     if (!p) return;
     els.aiProjectText.textContent = [p.name ? `${p.name}.` : '', p.message, p.deleteNote].filter(Boolean).join(' ');
     els.aiProjectSteps.textContent = p.joinSteps || '';
@@ -1084,6 +1085,7 @@
     for (const [k, v] of cards) {
       const div = document.createElement('div');
       div.className = 'posture-item';
+      if (k === 'watsonx.ai Assistant') div.id = 'postureAssistant';
       const kEl = document.createElement('div');
       kEl.className = 'posture-k';
       kEl.textContent = k;
@@ -4028,7 +4030,7 @@
   // The preview waits for the posture: whether Vibes Data is on decides the iframe's sandbox flags.
   const posturePromise = refreshPosture();
   els.aiProjectDeleteBtn.addEventListener('click', deleteAiProject);
-  refreshAiProject().catch(() => {}); // only a note: the studio works without it
+  posturePromise.then(refreshAiProject, refreshAiProject).catch(() => {}); // only a note: the studio works without it
   const previewPromise = posturePromise
     .catch(() => {})
     .then(() => refreshPreviewUrl())

@@ -1,5 +1,5 @@
 # One click deploy's trusted profile (one_click_deploy_profile, on by default): IBM's documented Projects model
-# (IAM Identity creator roles for the temporary service ID, the profile's own access group) plus deploy access to
+# (IAM Identity creator roles for the service ID, the profile's own access group) plus deploy access to
 # the Workplane resource group only. Nothing else is account-wide, and turning the input off creates none of it.
 
 run "deploy_profile_least_privilege" {
@@ -28,7 +28,7 @@ run "deploy_profile_least_privilege" {
   }
   assert {
     condition     = toset(one([for p in module.team_console_core.deploy_access_policies : p.roles if p.service == "iam-identity"])) == toset(["Service ID creator", "User API key creator", "Administrator"])
-    error_message = "IAM Identity gets IBM's documented roles for the temporary service ID and API key, and no more."
+    error_message = "IAM Identity gets IBM's documented roles for the service ID and its API keys, and no more."
   }
   assert {
     condition     = alltrue([for p in module.team_console_core.deploy_access_policies : p.resource_group_id == "0123456789abcdef0123456789abcdef" if p.service == "all-services"]) # pragma: allowlist secret

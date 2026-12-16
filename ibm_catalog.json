@@ -3604,14 +3604,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects uses a service ID made from the profile, with a new API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its service ID there)."
             },
             {
               "service_name": "All Identity and Access enabled services",
@@ -4655,14 +4655,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects uses a service ID made from the profile, with a new API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its service ID there)."
             },
             {
               "service_name": "All Identity and Access enabled services",
@@ -5706,14 +5706,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects uses a service ID made from the profile, with a new API key per deploy; this role is account-wide, so a deploy with the profile can manage the account's service IDs, API keys and trusted profiles, but only Workplane's trusted profile and Admins can deploy with it: members are Projects Viewers), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its service ID there)."
             },
             {
               "service_name": "All Identity and Access enabled services",
