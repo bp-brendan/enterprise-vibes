@@ -50,9 +50,9 @@ For **each** flavor:
 1. **Validate** (Catalog Management deploys it into a project or Schematics workspace in the validation account).
 2. Confirm the cost estimate shows **\$0** with defaults.
 3. After apply, open `next_step_primary_url`, reveal `studio_launch_url`, click **Continue to studio**, and check:
-   - upload a ZIP, save, view **Versions**, **Export ZIP**;
-   - **Share & export** → create a Site link and a Revibe link, open both in a private window, revoke one and confirm it stops within ~5 s;
-   - Carbon flavor only: **New page from Carbon template**, save, see the Carbon check panel.
+   - **⋮ → Upload** a ZIP, make a change with the AI builder, view **⋮ → History**, **⋮ → Export → ZIP**;
+   - **⋮ → Share** → create a Site link and a Revibe link, open both in a private window, revoke one and confirm it stops within ~5 s;
+   - Carbon flavor only: **⋮ → Upload → New page from Carbon template**, see the Carbon check result.
 4. Destroy (or let validation clean up) so the Lite slots are freed for the other flavor.
 
 Optional: run the live tests in [`tests/`](../../tests/README.md) (`go test -p 1 -parallel 1`), one at a time because of the one-Lite-per-account limit.

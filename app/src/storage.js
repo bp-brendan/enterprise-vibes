@@ -278,6 +278,7 @@ class LocalBackend {
     const tmp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     await fs.writeFile(tmp, buffer);
     await fs.rename(tmp, target);
+    return { etag: md5Etag(buffer) };
   }
 
   async deleteObject(key) {
@@ -395,6 +396,7 @@ class CosBackend {
       return this.putObject(key, buffer, contentType);
     }
     if (!res.ok) await this._fail('PUT', key, res);
+    return { etag: res.headers?.get?.('etag') || null };
   }
 
   async deleteObject(key) {
@@ -615,6 +617,25 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return { manifest, files: await loadLiveUnlocked(manifest) };
   }
 
+  /**
+   * Writes one live file only if it is still the object that was read (`guard.live`, null when there was none), so a
+   * refused save never goes live, also when another instance saves at the same time. Returns how to take it back.
+   */
+  async function putGuarded({ path: safePath, live }, buf) {
+    const key = `live/${safePath}`;
+    const mime = getMimeType(safePath);
+    const { etag } = await backend.putObject(key, buf, mime, live ? { ifMatch: live.etag } : { ifNoneMatch: '*' });
+    return async () => {
+      try {
+        if (!etag) return;
+        if (live) await backend.putObject(key, live.body, mime, { ifMatch: etag });
+        else if ((await backend.getObjectWithEtag(key))?.etag === etag) await backend.deleteObject(key);
+      } catch (err) {
+        logError(`Taking back ${key} after a refused save failed`, err); // a newer save may be there already
+      }
+    };
+  }
+
   async function saveUnlocked(fileMap, meta = {}) {
     assertWritable();
     if (!(fileMap instanceof Map) || fileMap.size === 0) {
@@ -642,14 +663,18 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
 
     // Capture the manifest ETag up front so a concurrent writer on another instance is detected.
     const current = await readManifestOrThrow();
+    // A save that depends on what it read: another instance must not have saved in between.
+    if (meta.onlyAfter && current.value?.versionId !== meta.onlyAfter) throw conflictError();
 
     const versionId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}`;
     const fileMetaList = [];
 
     // 1. Write the new live objects and the snapshot BEFORE removing anything stale.
+    //    A guarded save (meta.guard) touches one live file, conditionally and after the snapshot: see putGuarded.
     for (const [safePath, buf] of normalized.entries()) {
       const mime = getMimeType(safePath);
-      await backend.putObject(`live/${safePath}`, buf, mime);
+      // (An index.html made up above isn't in fileMap: it is always written.)
+      if (!meta.guard || (safePath !== meta.guard.path && !fileMap.has(safePath))) await backend.putObject(`live/${safePath}`, buf, mime);
       await backend.putObject(`versions/${versionId}/files/${safePath}`, buf, mime);
       fileMetaList.push({
         path: safePath,
@@ -678,12 +703,18 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     };
 
     await writeJson(`versions/${versionId}/manifest.json`, manifest);
+    const takeBack = meta.guard ? await putGuarded(meta.guard, normalized.get(meta.guard.path)) : null;
 
     // 2. Commit the manifest (conditional on the ETag we read, where the backend supports it).
     const conditions = current.exists
       ? (current.etag ? { ifMatch: current.etag } : undefined)
       : { ifNoneMatch: '*' };
-    await writeJson(MANIFEST_KEY, manifest, conditions);
+    try {
+      await writeJson(MANIFEST_KEY, manifest, conditions);
+    } catch (err) {
+      if (takeBack && err.statusCode === 409) await takeBack();
+      throw err;
+    }
 
     // 3. Best-effort removal of live objects no longer in the workspace.
     try {
@@ -754,7 +785,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return attachDesignReport(manifest, designReport);
   }
 
-  async function updateSingleFile(relPath, contentBuffer, summary, { actor } = {}) {
+  async function updateSingleFile(relPath, contentBuffer, summary, { actor, baseSha } = {}) {
     assertWritable();
     const safePath = sanitizeRelativePath(relPath);
     const buf = Buffer.isBuffer(contentBuffer) ? contentBuffer : Buffer.from(String(contentBuffer), 'utf8');
@@ -764,11 +795,21 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
       const files = await loadLiveUnlocked(current.value);
+      let guard;
+      if (baseSha !== undefined) {
+        // The object itself, like GET /api/site/file: a deleted file's object can outlive the manifest.
+        const live = await backend.getObjectWithEtag(`live/${safePath}`);
+        guard = { path: safePath, live };
+        if ((live ? crypto.createHash('sha256').update(live.body).digest('hex') : null) !== baseSha) {
+          throw Object.assign(httpError(409, `${safePath} changed since you read it, so nothing was saved. Read it again first.`), { code: 'file_changed' });
+        }
+      }
       files.set(safePath, buf);
       return saveUnlocked(files, {
         source: 'editor',
         summary: summary || `Updated ${safePath}`,
-        actor
+        actor,
+        ...(guard ? { guard, onlyAfter: current.value.versionId } : {})
       });
     });
     return attachDesignReport(manifest, designReport);

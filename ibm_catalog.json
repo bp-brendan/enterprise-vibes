@@ -175,7 +175,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "1 You sign in (only you). 2 Build in your studio, ask the AI helper or use your own AI agent. 3 Save & Deploy stores your site and its versions. 4 Visitors open your website. $0 on free plans."
+                "description": "1 You sign in (only you). 2 Build in your studio, ask the AI helper or use your own AI agent. 3 Every change stores your site and a version. 4 Visitors open your website. $0 on free plans."
               }
             ]
           },
