@@ -19,8 +19,8 @@ import { deployTiming, estimateText, mergeProjects, pulseWork, settleProject, va
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
 import { ACTIVITY_TYPE_IDS, ACTIVITY_TYPES } from './activityTypes.js';
 import { createChoiceQueue } from './choiceQueue.js';
-import { initCards, loadCardList, loadHomeCards, renderHomeCards } from './cards.js';
-import { initCardsPanel, openCardsPanel } from './cardsPanel.js';
+import { cardMenuItems, chatCards, fetchCard, initCards, loadCardList, loadHomeCards, renderHomeCards } from './cards.js';
+import { chatDraft, initCardsPanel, openCardsPanel } from './cardsPanel.js';
 import { ACCESS_GUIDE, docsUrl } from './docsLinks.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -2300,7 +2300,7 @@ function askUnavailable() {
 
 /** Skills with a $0 fallback (fallback_mode event_list or raw_cleanup, or steps) still run while Ask is unavailable. */
 function hasFallback(sk) {
-  return sk?.fallbackMode === 'event_list' || sk?.fallbackMode === 'raw_cleanup' || (Array.isArray(sk?.steps) && sk.steps.length > 1);
+  return sk?.fallbackMode === 'event_list' || sk?.fallbackMode === 'raw_cleanup' || sk?.fallbackMode === 'card_form' || Boolean(sk?.cards?.length) || (Array.isArray(sk?.steps) && sk.steps.length > 1);
 }
 
 /** The team's skill order set by an Admin, or [] for the default. */
@@ -2375,7 +2375,7 @@ async function loadSkills() {
  * Show a keyboard-navigable skill list under `input` while its value is "/" plus a partial name (the shared
  * ui.typeahead). Choosing a skill (Enter, Tab or click) calls onRun(name) at once. Admins also get "+ Add a team skill".
  */
-function attachSkillPicker(input, onRun) {
+function attachSkillPicker(input, onRun, onCard = null) {
   const host = input.closest('.tc-skill-picker-host') || input.parentElement;
   const ta = ui.typeahead({ input, host, label: 'Team skills', onPick: (item) => item.run() });
   scrollFade(ta.element, { axis: 'y' });
@@ -2395,12 +2395,14 @@ function attachSkillPicker(input, onRun) {
         const label = skillLabel(sk.name);
         return { text: label || `/${sk.name}`, tag: label ? `/${sk.name}` : '', secondary: sk.summary || '', run: () => { clearInput(); onRun(sk.name); } };
       });
+    // Cards, from Workplane's own data: no tokens, so they work while AI answers are paused too.
+    const cardItems = cardMenuItems(q, (name) => { clearInput(); (onCard || ((n) => openChatDrawer('', { card: n })))(name); });
     // Whoever can add team skills (Admins) gets "Add a team skill" (/add-skill) in the slash menu.
     if (isAdmin() && (items.length || !q || 'add-skill'.startsWith(q))) {
       const typedSlug = q && !'add-skill'.startsWith(q) ? q : '';
       items.push({ text: '+ Add a team skill', tag: '/add-skill', secondary: 'Write a playbook your team and its agents can run', className: 'tc-skill-option-add', run: () => { clearInput(); openConnectAiDrawer('skills', { openAddSkill: true, initialName: typedSlug }); } });
     }
-    ta.update([{ items }], { empty: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Work with AI → Skills.' });
+    ta.update([{ items }, ...(cardItems.length ? [{ label: 'Cards', items: cardItems }] : [])], { empty: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Work with AI → Skills.' });
   };
   input.addEventListener('input', () => { ta.resetActive(); update(); });
 }
@@ -4746,11 +4748,11 @@ function createAssistantAvatar() {
 }
 
 /* 2. ChatDrawer (480px — Vibes-style composer, thinking state, copy & quick prompts) */
-function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], askSkill = null, mentions = [] } = {}) {
+function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], askSkill = null, mentions = [], card = '' } = {}) {
   const askOff = state.config?.aiEnabled === false;
   const cmd0 = parseSkillCommand(initialPrompt || prefill || (askSkill ? `/${askSkill.name}` : ''));
   const fallbackRun = askOff && cmd0 && hasFallback(enabledSkills().find((s) => s.name === cmd0.skill));
-  if (askOff && !fallbackRun) {
+  if (askOff && !fallbackRun && !card) {
     showToast('AI features are currently turned off by your Admin.');
     return;
   }
@@ -4826,7 +4828,21 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
       syncSendState();
       input.focus();
     }
-    attachSkillPicker(input, (name) => runSkillFromButton(name, { send: sendPrompt, ask: askForInput }));
+    /** A card someone picked from the / menu: straight from Workplane's data, with no AI. */
+    async function showCard(name) {
+      sending = true;
+      drawMessages();
+      try {
+        const result = await fetchCard(name);
+        state.chatHistory.push({ role: 'assistant', content: '', actions: [], cards: [result] });
+      } catch (err) {
+        showError(err);
+      }
+      sending = false;
+      drawMessages();
+      input.focus();
+    }
+    attachSkillPicker(input, (name) => runSkillFromButton(name, { send: sendPrompt, ask: askForInput }), showCard);
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -4920,9 +4936,11 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
             box.appendChild(details);
           }
           if (msg.flow) box.appendChild(flowHead(msg.flow));
+          if (msg.cards?.length) box.appendChild(chatCards(msg.cards));
           const contentWrap = el('div');
           renderMarkdownInto(contentWrap, msg.content);
           box.appendChild(contentWrap);
+          if (msg.draft) box.appendChild(chatDraft(msg.draft));
           if (msg.error) {
             box.classList.add('is-error');
             const row = el('div', { class: 'tc-btn-group tc-chat-error-actions' }, [
@@ -4953,6 +4971,8 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openConnectAiDrawer(act.tab) }));
               } else if (act.type === 'more-detail' && msg.prompt) {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => sendPrompt(msg.prompt, { detail: true }) }));
+              } else if (act.type === 'open-card-form') {
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openCardsPanel({ add: true, draft: act.draft || null }) }));
               } else if (act.type === 'open-ai-settings') {
                 actRow.appendChild(createSettingsLink({ label: act.label || 'Customize AI', tab: 'ai' }));
               } else if (act.type === 'request-allowance') {
@@ -5128,7 +5148,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
         if (files.length) tray.clear();
         if (mentioned.length) mentionTray.clear();
         const skillMeta = resp.skill || (cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || '', summary: localSkill?.summary || '', content: '' } : null);
-        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null, skill: skillMeta, notes: resp.attachments?.notes || [] });
+        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null, skill: skillMeta, notes: resp.attachments?.notes || [], cards: resp.cards || [], draft: resp.draft || null });
         if (cmd && (cmd.skill === 'catch-me-up' || enabledSkills().find((s) => s.name === cmd.skill)?.fallbackMode === 'event_list')) markCaughtUp('brief');
         if (resp.allowance) {
           state.aiUsage = { ...resp.allowance, aiEnabled: true };
@@ -5174,6 +5194,10 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
     body.append(shell);
     if (attachments.length && tray) tray.add(attachments, { check: false });
     if (mentions.length && mentionTray) mentionTray.add(mentions);
+    if (card) {
+      showCard(card);
+      return;
+    }
     if (askSkill) {
       askForInput(askSkill.name, askSkill.question);
       return;

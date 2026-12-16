@@ -137,7 +137,8 @@ export async function buildChatSystemPrompt(config, contextData = {}, prompt = '
           ...(detail ? [SKILL_DETAIL_INSTRUCTION] : []),
           String(skill.content || '').slice(0, 6000)
         ]
-      : [])
+      : []),
+    ...(contextData.cardsPrompt ? ['', contextData.cardsPrompt] : [])
   ].join('\n');
 }
 
@@ -521,7 +522,8 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       const maxTok = detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS;
       if (attachments) await checkAttachmentFit(estimateTokens(cleanPrompt) + attachments.tokens + maxTok, email, contextData?.consoleConfig);
       const extraTokens = estimateTokens(mentionBlock);
-      const mocked = skill ? mockSkillReply(skill, contextData, cleanPrompt) : mockChatReply(cleanPrompt, contextData);
+      const mockedCard = contextData?.mockCards?.(cleanPrompt) || '';
+      const mocked = mockedCard ? { reply: mockedCard, actions: [], modelUsed: 'demo-mock' } : skill ? mockSkillReply(skill, contextData, cleanPrompt) : mockChatReply(cleanPrompt, contextData);
       if (attachments) mocked.reply = `${attachments.items.map((i) => { const first = String(i.text || '').split('\n').map((l) => l.trim()).find(Boolean) || '(empty)'; return `I read **${i.name}**. It starts:\n\n> ${first.slice(0, 200)}`; }).join('\n\n')}\n\n${mocked.reply}`;
       const usage = await store.addTokenUsage(estimateTokens(cleanPrompt) + extraTokens + (attachments?.tokens || 0), estimateTokens(mocked.reply), { email, attachments: attachmentUsage });
       const actions = detail ? mocked.actions || [] : [...(mocked.actions || []), MORE_DETAIL_ACTION];

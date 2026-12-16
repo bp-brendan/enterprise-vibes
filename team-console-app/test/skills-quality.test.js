@@ -10,6 +10,8 @@ import { makeTempDir } from './helpers.js';
 
 const SKILLS_DIR = new URL('../default-skills/', import.meta.url);
 const SIZE_BUDGET = 2500; // bytes: Ask sends at most 6,000 characters, and a short skill leaves room for the workspace.
+// make-a-card carries the whole card format, for Ask and for coding agents that write the file in the team repo.
+const BUDGETS = { 'make-a-card': 4200 };
 
 async function defaultSkills() {
   const dirs = (await fs.readdir(SKILLS_DIR, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -33,7 +35,7 @@ test('default skills: valid, structured (Purpose, Uses, Output template, Rules, 
   assert.ok(skills.length >= 11);
   for (const { name, text } of skills) {
     assert.deepEqual(validateSkillFile(name, text).errors, [], `${name} parses`);
-    assert.ok(Buffer.byteLength(text) <= SIZE_BUDGET, `${name} is ${Buffer.byteLength(text)} bytes (budget ${SIZE_BUDGET})`);
+    assert.ok(Buffer.byteLength(text) <= (BUDGETS[name] || SIZE_BUDGET), `${name} is ${Buffer.byteLength(text)} bytes (budget ${BUDGETS[name] || SIZE_BUDGET})`);
     assert.match(text, /^# .+\n\nPurpose: .+$/m, `${name}: title and one purpose line`);
     const order = ['Uses', 'Output template', 'Rules', 'Example'].map((h) => text.indexOf(`\n## ${h}\n`));
     assert.ok(order.every((i) => i > 0), `${name}: has every section`);

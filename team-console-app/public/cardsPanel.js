@@ -177,6 +177,22 @@ function drawList(panel, onAdd) {
   );
 }
 
+/** A drafted card in Ask: its live preview and the buttons that save it. Nothing is saved until one is pressed. */
+export function chatDraft(draft) {
+  const { el, ui } = h;
+  const jsonBox = el('div', { hidden: true }, [ui.codeBlock(cardJson(draft.card))]);
+  const acts = el('div', {}, [draft.saved ? el('p', { class: 'tc-muted-sm', text: draft.saved }) : saveButtons(() => draft.card, { onSaved: ({ own, pending }) => {
+    draft.saved = own ? 'Kept on your Home.' : pending ? `Waiting in pull request #${pending.number}.` : 'Saved for the team.';
+    acts.replaceChildren(el('p', { class: 'tc-muted-sm', role: 'status', text: draft.saved }));
+  } })]);
+  return el('div', { class: 'tc-cards-preview', role: 'region', 'aria-label': `Draft card: ${draft.card.title}` }, [
+    cardView(draft.result, { still: true }),
+    acts,
+    el('div', {}, [ui.toggleButton({ labels: ['See JSON', 'Hide JSON'], className: 'tc-btn-subtle tc-btn-xs', onToggle: (open) => { jsonBox.hidden = !open; } })]),
+    jsonBox
+  ]);
+}
+
 /** Add a card: every choice comes from the fixed types, sources and fields, with a live preview from real data. */
 function drawForm(panel, start, onBack) {
   const { el, ui } = h;

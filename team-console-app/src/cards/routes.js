@@ -1,6 +1,7 @@
 import { cleanPins, CARD_LIMITS, contradicts, filterProblems, filterText, isCardName, withFilters } from '../../public/cardTypes.js';
 import { httpError } from '../errors.js';
 import { cardErrors } from '../repo/schemas.js';
+import { cardsPrompt, DRAFT_PROMPT, mockCardLine, mockDraft, readCardLine, readDraft, skillCardsPrompt } from './ask.js';
 import { runCard } from './run.js';
 import { createCardSources } from './sources.js';
 import { STARTER_CARDS } from './starters.js';
@@ -203,5 +204,47 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     throw httpError(404, 'API route not found.');
   }
 
-  return { handle, usable, filtersFor, resultsFor, forViewer, result };
+  /**
+   * Cards around one question in Ask. Returns `above` (the cards a skill names, shown even when Ask can't run; ones that
+   * are gone, off or not for this person are left out) and `finish(send)`, which asks through `send`, checks what came
+   * back and adds { cards } or { draft } to the answer.
+   */
+  async function forQuestion({ session, cfg, skill = null, plain = false }) {
+    const mine = await usable(session, cfg);
+    const reader = forViewer({ session, cfg });
+    const makes = skill?.fallbackMode === 'card_form';
+    const above = (await resultsFor((skill?.cards || []).map((card) => ({ card })), session, cfg, mine, reader)).map((r) => r.result);
+    const picks = !skill && !plain && Object.keys(mine).length > 0;
+    const context = makes
+      ? { cardsPrompt: DRAFT_PROMPT, mockCards: mockDraft }
+      : skill ? { cardsPrompt: skillCardsPrompt(above) } : picks ? { cardsPrompt: cardsPrompt(mine), mockCards: (prompt) => mockCardLine(prompt, mine) } : {};
+
+    async function finish(send) {
+      const answer = await send(context);
+      if (makes) return { ...answer, ...(await draftAnswer(answer.reply, reader, cfg)) };
+      if (above.length) return { ...answer, cards: above };
+      if (!picks) return answer;
+      const read = readCardLine(answer.reply, mine, filtersFor);
+      if (read.name) {
+        const shown = { ...(await result(reader, read.name, mine[read.name].card, read.filters)), asked: read.filters };
+        // A micro card may sit above a short answer; any other card is the answer, in Workplane's words.
+        return { ...answer, reply: shown.type === 'micro' && read.text ? read.text : `Here's **${shown.title}**${shown.filters ? ` (${shown.filters})` : ''}, from your team's data.`, cards: [shown], actions: [] };
+      }
+      if (!read.bad) return answer;
+      // It asked for a card that doesn't exist or doesn't fit: use what it said besides, or ask once more without cards.
+      return read.text ? { ...answer, reply: read.text } : send({});
+    }
+    return { above, finish };
+  }
+
+  async function draftAnswer(reply, reader, cfg) {
+    const form = (draft) => [{ type: 'open-card-form', label: draft ? 'Change it in the form' : 'Open the form', ...(draft ? { draft } : {}) }];
+    if (!featureOn(cfg)) return { reply: 'Cards are turned off in this Workplane.', actions: [] };
+    const read = readDraft(reply);
+    if (read.card) return { reply: `Here's a draft of **${read.card.title}**, with your team's data. Nothing is saved until you choose to.`, draft: { card: read.card, result: await result(reader, '', read.card) }, actions: form(read.card) };
+    if (read.errors) return { reply: `That draft doesn't work yet:\n\n${read.errors.map((e) => `- ${e}`).join('\n')}\n\nSay it another way, or build it in the form.`, actions: form(null) };
+    return { reply: String(reply || '').slice(0, 600) || "I couldn't draft a card from that.", actions: form(null) };
+  }
+
+  return { handle, forQuestion };
 }

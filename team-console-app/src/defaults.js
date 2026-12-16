@@ -36,6 +36,7 @@ export const DEFAULT_ENABLED_SKILLS = [
   'connect-coding-agent',
   'deploy-first-project',
   'format-team-note',
+  'make-a-card',
   'project-export-lookup',
   'set-up-workspace',
   'summarize-projects',

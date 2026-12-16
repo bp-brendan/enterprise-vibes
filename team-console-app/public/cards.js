@@ -1,6 +1,6 @@
 // Cards on the page: drawing a result, the Cards section on Home, and the full card behind a micro one. app.js passes
 // its helpers in with initCards(). Every value is set as text, so nothing in a card or its data can become markup.
-import { CARD_SOURCES, CARD_STATES, filterText, pinKey } from './cardTypes.js';
+import { CARD_SOURCES, CARD_STATES, pinKey } from './cardTypes.js';
 
 let h = null;
 export function initCards(helpers) {
@@ -293,5 +293,17 @@ export function renderHomeCards() {
   if (focused) [...host.querySelectorAll('[data-card-focus]')].find((n) => n.getAttribute('data-card-focus') === focused)?.focus();
 }
 
-/** The caption for a card someone asked for in Ask: what narrows it, or ''. */
-export const askedText = (result) => (result.asked ? filterText(result.source, result.asked) : '');
+/* ---------- Ask ---------- */
+/** Cards in a chat answer, each with Pin to Home. */
+export function chatCards(results) {
+  const { el } = h;
+  return el('div', { class: 'tc-chat-cards' }, results.map((r) => cardView(r, { actions: [pinButton(r, r.asked)] })));
+}
+
+/** The / menu's cards for what's typed: cards this person can use. */
+export function cardMenuItems(query, onPick) {
+  const list = cardState.list;
+  if (!list?.enabled) return [];
+  return list.cards.filter((c) => c.enabled && (c.name.includes(query) || c.card.title.toLowerCase().includes(query)))
+    .map((c) => ({ text: c.card.title, tag: 'card', secondary: `${CARD_SOURCES[c.card.source].label}. No tokens used`, run: () => onPick(c.name) }));
+}

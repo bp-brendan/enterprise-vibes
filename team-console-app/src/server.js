@@ -3267,13 +3267,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             step = { ...steps[index], index, total: steps.length };
           }
           const stepMeta = step ? { index: step.index, total: step.total, title: step.title, ...(step.link ? { link: step.link, linkLabel: step.linkLabel } : {}), ...(step.open ? { open: step.open } : {}) } : null;
-          const listMode = skill && ['event_list', 'raw_cleanup'].includes(skill.fallbackMode) ? skill.fallbackMode : '';
+          const listMode = skill && ['event_list', 'raw_cleanup', 'card_form'].includes(skill.fallbackMode) ? skill.fallbackMode : '';
           // Every step has its own $0 fallback (its instructions); the event list belongs to the step marked for it.
-          const fallbackMode = step ? (listMode === 'event_list' && step.fallback === 'event_list' ? 'event_list' : 'steps') : listMode;
+          const fallbackMode = step ? (listMode === 'event_list' && step.fallback === 'event_list' ? 'event_list' : 'steps') : listMode || (skill?.cards?.length ? 'cards' : '');
           if (askOff && !fallbackMode) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Workplane admin.' });
           }
 
+          const cardsFor = await cards.forQuestion({ session, cfg: consoleConfig, skill: step ? null : skill, plain: body.detail === true || Boolean(step) || Boolean(attachments) });
           const skillMeta = skill
             ? {
                 name: skill.name,
@@ -3310,13 +3311,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               await store.markSeen(session.email);
             } else if (fallbackMode === 'steps') {
               reply = stepFallbackReply(step);
+            } else if (fallbackMode === 'card_form') {
+              reply = "Ask can't draft it right now. Build the card in the form: it has the same choices and uses no tokens.";
+              actions.push({ type: 'open-card-form', label: 'Open the form' });
+            } else if (fallbackMode === 'cards') {
+              reply = cardsFor.above.length ? "Ask can't run right now, so here are this skill's cards, from your team's data." : "Ask can't run right now. Try again later.";
             } else {
               reply = rawCleanup(body.prompt);
               if (reply) actions.push({ type: 'save-team-note', label: 'Save to team notes', text: reply });
               else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a team notes entry.`;
             }
             if (attachments) reply = `${reply}\n\n_Your attachments weren't read: they need the AI assistant._`;
-            return attachSkill({ reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
+            return attachSkill({ reply, actions, ...(cardsFor.above.length ? { cards: cardsFor.above } : {}), modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
           };
           if (askOff) return sendJson(res, 200, await fallback('ask-off'));
           // Nothing new since the last catch-up: the $0 reply ("Nothing new since <date>") says so without spending tokens.
@@ -3332,16 +3338,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             : null;
           let result;
           try {
-            result = await watsonxService.chat({
+            result = await cardsFor.finish((cardContext) => watsonxService.chat({
               prompt: body.prompt,
               history: body.history,
               email: session.email,
               detail: body.detail === true,
               skill,
-              contextData: ctx,
+              contextData: { ...ctx, ...cardContext },
               attachments,
               mentionBlock: mentioned?.block || ''
-            });
+            }));
           } catch (err) {
             if (fallbackMode && isAskUnavailable(err)) return sendJson(res, 200, { ...(await fallback(err.code || 'unavailable')), allowance: err.allowance });
             throw err;

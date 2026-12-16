@@ -531,8 +531,10 @@ export const SKILL_FRONTMATTER_SCHEMA = {
     show_in_chat_box: { type: 'boolean' },
     visibility: { enum: ['all', 'admin'] },
     starter: { type: 'boolean' },
-    fallback_mode: { enum: ['event_list', 'raw_cleanup', 'hide'] },
-    // Reserved for a later home-page card; accepted and ignored for now.
+    fallback_mode: { enum: ['event_list', 'raw_cleanup', 'card_form', 'hide'] },
+    // Cards Ask shows above the skill's answer: up to four names, such as "failed-deploys, needs-attention".
+    cards: { type: 'string', maxLength: 200, pattern: '^[a-z0-9-]+(?:\\s*,\\s*[a-z0-9-]+){0,3}$' },
+    // An older name that was reserved and never did anything; still accepted so existing files stay valid.
     home_card: { type: 'string', maxLength: 80 },
     // Named inputs an agent fills in when it runs the skill as an MCP prompt (prompts/get arguments).
     inputs: {
@@ -573,7 +575,7 @@ export const SKILL_FRONTMATTER_SCHEMA = {
 };
 
 /** Frontmatter keys that only shape Workplane's UI; agents reading a skill over MCP never see them. */
-export const SKILL_UI_KEYS = ['button_label', 'show_in_chat_box', 'visibility', 'starter', 'fallback_mode', 'home_card'];
+export const SKILL_UI_KEYS = ['button_label', 'show_in_chat_box', 'visibility', 'starter', 'fallback_mode', 'cards', 'home_card'];
 
 function typeOf(v) {
   if (v === null) return 'null';
@@ -775,14 +777,17 @@ export function skillUiMeta(content) {
   const fm = parseFrontmatter(content) || {};
   // Required named inputs: the skill button asks for them before running (Ask shows the first as a question).
   const inputs = skillInputs(fm).filter((it) => it.required && it.name !== 'step');
+  // Cards Ask shows above its answer. One that's missing, off or not for this person is simply left out.
+  const cards = typeof fm.cards === 'string' ? [...new Set(fm.cards.split(',').map((n) => n.trim()).filter(isCardName))].slice(0, 4) : [];
   const label = typeof fm.button_label === 'string' ? fm.button_label.trim().slice(0, 40) : '';
   return {
     buttonLabel: label,
     showInChatBox: fm.show_in_chat_box !== false,
     visibility: fm.visibility === 'admin' ? 'admin' : 'all',
     starter: fm.starter === true,
-    fallbackMode: ['event_list', 'raw_cleanup', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide',
+    fallbackMode: ['event_list', 'raw_cleanup', 'card_form', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide',
     steps: skillSteps(fm),
+    ...(cards.length ? { cards } : {}),
     ...(inputs.length ? { inputs } : {})
   };
 }
