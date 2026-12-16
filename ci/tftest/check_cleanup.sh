@@ -123,7 +123,7 @@ fresh; tf apply; rm "$FAKE/projects/$NEW"; undeploy "deleted in the app before" 
 fresh; tf apply; echo "GET /v2/projects? 000" > "$FAKE/answers"; undeploy "no answer" 'stays: .*HTTP 000' 0 1
 fresh; tf apply; echo "DELETE /transactional 000" > "$FAKE/answers"; undeploy "delete without an answer" "stays: watsonx didn't answer the delete" 3 1
 fresh; tf apply; (unset IC_IAM_TOKEN; undeploy "no credential" 'stays: .*no IBM Cloud credential' 0 1)
-fresh; tf apply; (unset IC_IAM_TOKEN; export TF_VAR_ibmcloud_api_key=the-api-key; undeploy "an API key" 'is deleted\.$' 1 0)
+fresh; tf apply; (unset IC_IAM_TOKEN; export TF_VAR_ibmcloud_api_key=the-api-key; undeploy "an API key" 'is deleted\.$' 1 0) # pragma: allowlist secret
 fresh; tf apply; echo 'app-watsonx cos-1' > "$FAKE/projects/$OLD"; undeploy "two matches" 'stays: there are several.*none was deleted' 0 2
 fresh; tf apply; echo 'app-watsonx cos-2' > "$FAKE/projects/$NEW"; undeploy "same name, other storage" 'No watsonx.ai project .* to delete' 0 1
 fresh; tf apply; echo 'POST asset/search 200 {"results":[{}],"total_rows":7}' > "$FAKE/answers"; undeploy "the owner's assets" 'stays: it holds work.*assets: 7' 0 1

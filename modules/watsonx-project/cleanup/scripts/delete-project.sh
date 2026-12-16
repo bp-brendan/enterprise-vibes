@@ -43,11 +43,13 @@ jq=$(command -v jq) || stays "this undeploy has no jq, so it can't check which p
 # The undeploying identity's credential, from where IBM's Terraform provider takes it too: this solution's own input, an API
 # key in the environment, or the IAM token IBM Cloud Schematics sets. Only letters, digits and . _ - belong in one.
 plain() { case "$1" in '' | *[!A-Za-z0-9._-]*) return 1 ;; esac; }
+GRANT=urn:ibm:params:oauth:grant-type:apikey
+key_config() { printf 'data-urlencode = "grant_type=%s"\ndata-urlencode = "apikey=%s"\n' "$GRANT" "$1"; } # for curl's stdin # pragma: allowlist secret
 token=''
-for key in "${TF_VAR_ibmcloud_api_key:-}" "${IC_API_KEY:-}" "${IBMCLOUD_API_KEY:-}"; do
+for key in "${TF_VAR_ibmcloud_api_key:-}" "${IC_API_KEY:-}" "${IBMCLOUD_API_KEY:-}"; do # pragma: allowlist secret
   plain "$key" || continue
-  printf 'data-urlencode = "apikey=%s"\n' "$key" | curl -sS -K - --connect-timeout 10 -m 15 -o "$body" \
-    --data-urlencode 'grant_type=urn:ibm:params:oauth:grant-type:apikey' https://iam.cloud.ibm.com/identity/token > /dev/null 2>&1 \
+  key_config "$key" | curl -sS -K - --connect-timeout 10 -m 15 -o "$body" \
+    https://iam.cloud.ibm.com/identity/token > /dev/null 2>&1 \
     && token=$("$jq" -r '.access_token // empty' "$body" 2> /dev/null)
   break
 done
