@@ -99,6 +99,14 @@ test('AI edits: Undo asks before it drops later changes, and cancelling changes 
   assert.equal(asks, 2);
 });
 
+test('AI edits: Undo gives up after two tries when the file can never be saved', async () => {
+  // A deleted file whose content can still be read: the read finds it, every save is refused as changed.
+  const s = site({ 'about.html': 'two' });
+  s.answer = { status: 409, data: { code: 'file_changed' } };
+  const out = await s.undo({ filePath: 'about.html', before: 'one', after: 'two', summary: 'x' }, () => true);
+  assert.deepEqual([out.status, s.puts.length, s.files['about.html']], ['changed', 2, 'two']);
+});
+
 test('AI edits: after a lost answer, only what the site shows is said', async () => {
   const saved = site({ 'about.html': 'one' });
   saved.lose = 'after';
@@ -147,12 +155,24 @@ test('AI suggestions: one per file, kept through a sign-in until applied, reject
   list.put(newer);
   list.remove(about);
   assert.equal(list.get('about.html'), newer, 'finishing an old one leaves its replacement');
-  list.clear();
-  assert.equal(createSuggestions(tab).list().length, 0);
   const full = createSuggestions({ getItem: () => null, removeItem() {}, setItem() { throw new Error('quota'); } });
   assert.equal(full.put(about), false, 'says when the browser can’t keep it');
   assert.equal(full.get('about.html'), about);
   assert.equal(createSuggestions(null).list().length, 0);
+});
+
+test('AI suggestions: signing out clears them in every tab, also one restored later', () => {
+  const shared = storage();
+  const [tabA, tabB, asleep] = [storage(), storage(), storage()];
+  const [a, b] = [createSuggestions(tabA, shared), createSuggestions(tabB, shared)];
+  for (const list of [a, b, createSuggestions(asleep, shared)]) list.put(edit());
+  a.signOut();
+  assert.equal(b.signedOutElsewhere('ev.autoApply'), false);
+  assert.equal(b.list().length, 1);
+  assert.equal(b.signedOutElsewhere('ev.signedOutAt'), true);
+  for (const tab of [tabA, tabB, asleep]) assert.equal(createSuggestions(tab, shared).list().length, 0);
+  assert.equal(b.put(edit()), false, 'an answer that arrives after the sign-out isn’t stored');
+  assert.equal(tabB.getItem('ev.suggestions'), null);
 });
 
 test('AI suggestions: a refused one goes along with the next request, unless the file changed since', () => {

@@ -604,12 +604,17 @@
     put: (body) => apiJson('/api/site/file', { method: 'PUT', body: JSON.stringify(body) })
   });
   let tabStorage = null;
+  let allTabs = null;
   try {
     tabStorage = window.sessionStorage;
+    allTabs = window.localStorage;
   } catch {
     // blocked: suggestions then last only as long as the page
   }
-  const suggestions = window.AiEdits.createSuggestions(tabStorage);
+  const suggestions = window.AiEdits.createSuggestions(tabStorage, allTabs);
+  window.addEventListener('storage', (e) => {
+    if (suggestions.signedOutElsewhere(e.key)) renderSuggestions();
+  });
 
   async function restoreVersion(ver) {
     const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
@@ -1602,6 +1607,11 @@
       }
       undo.disabled = false;
       if (out.status === 'cancelled') return;
+      if (out.status === 'changed') {
+        setStatus(`Not undone: ${target} kept changing on your site.`, true);
+        appendWxMessage(`Not undone. ${target} changed on your site each time the studio tried, so it was left as it is. To go back, open History and restore a version from before this change.`, 'error');
+        return;
+      }
       const problem = saveProblem(target, out);
       setStatus(`Not undone. ${problem}`, true);
       appendWxMessage(`${out.status === 'unknown' ? '' : 'Not undone. '}${problem} Choose Undo to try again, or restore an earlier version from History.`, 'error');
@@ -2801,7 +2811,7 @@
       // Signed out here regardless; during an outage, say that other sessions are still open.
       if (err.status === 503) window.alert(err.message);
     }
-    suggestions.clear();
+    suggestions.signOut();
     window.location.href = '/auth/login';
   });
 

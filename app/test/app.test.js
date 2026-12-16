@@ -894,6 +894,69 @@ test('PUT /api/site/file: optional baseSha saves only over the file that was rea
   });
 });
 
+test('a save with baseSha that is refused never goes live, also when two instances save at once (Object Storage)', async () => {
+  const objects = new Map();
+  const etagOf = (buf) => `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
+  let before = async () => {}; // runs just ahead of a write
+  const puts = [];
+  const cos = async (url, init) => {
+    const u = new URL(url);
+    const key = decodeURIComponent(u.pathname).replace(/^\/bucket\/?/, '');
+    if (init.method === 'GET' && !key) {
+      const keys = [...objects.keys()].filter((k) => k.startsWith(u.searchParams.get('prefix')));
+      return new Response(`<R>${keys.map((k) => `<Key>${k}</Key>`).join('')}</R>`);
+    }
+    if (init.method === 'GET') return objects.has(key) ? new Response(objects.get(key), { headers: { ETag: etagOf(objects.get(key)) } }) : new Response('', { status: 404 });
+    if (init.method === 'DELETE') { objects.delete(key); return new Response(null, { status: 204 }); }
+    await before(key);
+    const now = objects.get(key);
+    const match = init.headers['If-Match'];
+    puts.push({ key, match, none: init.headers['If-None-Match'] });
+    if ((match && (!now || etagOf(now) !== match)) || (init.headers['If-None-Match'] && now)) return new Response('', { status: 412 });
+    objects.set(key, Buffer.from(init.body));
+    return new Response('', { headers: { ETag: etagOf(objects.get(key)) } });
+  };
+  const instance = () => createStorage({ storageMode: 'cos', cosBucket: 'bucket', cosEndpoint: 'https://cos.example', initialHtml: '' }, { iamClient: { getAccessToken: async () => 't' }, fetchImpl: cos });
+  const [a, b] = [instance(), instance()];
+  const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+  const live = (p) => objects.get(`live/${p}`)?.toString() ?? null;
+  const once = (key, act) => { before = async (k) => { if (k === key) { before = async () => {}; await act(); } }; };
+  const refused = (p) => assert.rejects(p, (err) => err.statusCode === 409);
+  await a.updateSingleFile('about.html', 'one');
+  await a.updateSingleFile('styles.css', 'css');
+
+  // Alone: only the one live file is written, and only over what was read.
+  puts.length = 0;
+  await a.updateSingleFile('about.html', 'two', '', { baseSha: sha('one') });
+  assert.equal(live('about.html'), 'two');
+  assert.deepEqual(puts.filter((p) => p.key.startsWith('live/')), [{ key: 'live/about.html', match: etagOf(Buffer.from('one')), none: undefined }]);
+
+  // The other instance saves the same file just ahead of this one's write.
+  once('live/about.html', () => b.updateSingleFile('about.html', 'theirs'));
+  await refused(a.updateSingleFile('about.html', 'mine', '', { baseSha: sha('two') }));
+  assert.equal(live('about.html'), 'theirs');
+
+  // The other instance saves another file just ahead of the commit: this one is taken back, theirs stays.
+  once('_meta/manifest.json', () => b.updateSingleFile('styles.css', 'their css', '', { baseSha: sha('css') }));
+  await refused(a.updateSingleFile('about.html', 'mine', '', { baseSha: sha('theirs') }));
+  assert.deepEqual([live('about.html'), live('styles.css')], ['theirs', 'their css']);
+  once('_meta/manifest.json', () => b.updateSingleFile('styles.css', 'css 3', '', { baseSha: sha('their css') }));
+  await refused(a.updateSingleFile('new.html', 'mine', '', { baseSha: null }));
+  assert.equal(live('new.html'), null);
+
+  // A deleted file whose object stayed behind: what can be read can be saved over.
+  objects.set('live/old.html', Buffer.from('left over'));
+  await a.updateSingleFile('old.html', 'new', '', { baseSha: sha('left over') });
+  assert.equal(live('old.html'), 'new');
+
+  // Without baseSha, saves are as before: every live file, no conditions.
+  puts.length = 0;
+  await a.updateSingleFile('about.html', 'always');
+  const plain = puts.filter((p) => p.key.startsWith('live/'));
+  assert.deepEqual(plain.map((p) => p.key).sort(), ['live/about.html', 'live/index.html', 'live/old.html', 'live/styles.css']);
+  assert.ok(plain.every((p) => !p.match && !p.none));
+});
+
 test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup retry', async () => {
   await withTempDir(async (dir) => {
     const crPath = path.join(dir, 'cr-token');

@@ -6,24 +6,34 @@
   else root.AiEdits = api;
 })(typeof self !== 'undefined' ? self : this, () => {
   const KEY = 'ev.suggestions';
+  const SIGNED_OUT = 'ev.signedOutAt'; // in localStorage, so every tab knows
   /** Text compared the way the AI sees it: plain line breaks, no byte-order mark. `null` is a file that isn't there. */
   const plain = (text) => (text == null ? null : String(text).replace(/^﻿/, '').replace(/\r\n?/g, '\n'));
   const same = (a, b) => plain(a) === plain(b);
 
   /**
    * Suggestions wait here, one per file, until they are applied, rejected or replaced by a newer one for that file.
-   * They are also kept in this tab's sessionStorage, so they survive a sign-in or a reload.
+   * They are also kept in this tab's sessionStorage, so they survive a sign-in or a reload, but not a sign-out: that
+   * clears them in every tab, through `shared` (localStorage).
    */
-  function createSuggestions(storage) {
+  function createSuggestions(storage, shared = null) {
     let list = [];
+    let closed = false; // signed out elsewhere: nothing is stored any more
+    let signedOutAt = 0;
+    try {
+      signedOutAt = Number(shared?.getItem(SIGNED_OUT)) || 0;
+    } catch {
+      // storage is off
+    }
     try {
       const saved = JSON.parse(storage.getItem(KEY) || '[]');
-      list = saved.filter((s) => s && typeof s.filePath === 'string' && typeof s.code === 'string' && typeof s.base === 'string');
+      list = saved.filter((s) => s && typeof s.filePath === 'string' && typeof s.code === 'string' && typeof s.base === 'string' && !(s.at <= signedOutAt));
     } catch {
       // nothing kept, or storage is off
     }
     /** False when the browser couldn't keep them (storage off or full): they then last only as long as the page. */
     function persist() {
+      if (closed) return false;
       try {
         if (list.length) storage.setItem(KEY, JSON.stringify(list.map(({ seen, ...s }) => s)));
         else storage.removeItem(KEY);
@@ -37,6 +47,7 @@
       list: () => [...list],
       get: (filePath) => list.find((s) => s.filePath === filePath) || null,
       put(suggestion) {
+        suggestion.at = Date.now();
         list = [...list.filter((s) => s.filePath !== suggestion.filePath), suggestion];
         return persist();
       },
@@ -46,9 +57,19 @@
         return persist();
       },
       persist,
-      clear() {
+      /** Signing out here: clears them, and tells the other tabs, open or restored later. */
+      signOut() {
         list = [];
-        return persist();
+        persist();
+        try { shared?.setItem(SIGNED_OUT, String(Date.now())); } catch { /* storage is off */ }
+      },
+      /** For the `storage` event in the other tabs. True when it was a sign-out, and the suggestions are gone. */
+      signedOutElsewhere(key) {
+        if (key !== SIGNED_OUT) return false;
+        list = [];
+        persist();
+        closed = true;
+        return true;
       }
     };
   }
@@ -117,7 +138,8 @@
     /** Puts back what was there before an applied change. `confirmLoss(live)` decides when the file changed since. */
     async function undo({ filePath, before, after, summary }, confirmLoss) {
       let seen = null;
-      for (;;) {
+      let last = null;
+      for (let tries = 0; tries < 2; tries += 1) {
         let live;
         try {
           live = await readLive(filePath);
@@ -131,7 +153,9 @@
         }
         const out = await write(filePath, before, live, { summary: `Undid watsonx.ai change: ${summary}` });
         if (out.status !== 'changed') return out;
+        last = out;
       }
+      return last; // it changed at every try: the caller says so
     }
 
     return { write, apply, undo };

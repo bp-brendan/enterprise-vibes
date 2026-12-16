@@ -1391,6 +1391,30 @@ async function clubhouseAiEdits(browser, srv) {
   await apply(page);
   check('trying again sees it was saved', /this change is live/.test(await last(page)) && !(await box(page).isVisible()), await last(page));
 
+  // Undo when every save is refused as changed: two tries, then it says so.
+  await reset();
+  await openStudio(page);
+  await auto(page, true);
+  await choose(page, 'about.html');
+  await ask(page, 'to undo');
+  let tries = 0;
+  await page.route('**/api/site/file', (r) => { if (r.request().method() !== 'PUT') return r.fallback(); tries += 1; return r.fulfill({ status: 409, json: { error: 'changed', code: 'file_changed' } }); });
+  await undo().click();
+  await page.waitForTimeout(1000);
+  check('Undo stops after two tries and points to History', tries === 2 && /left as it is[\s\S]*History/.test(await last(page)), [tries, await last(page)]);
+  await page.unroute('**/api/site/file');
+
+  // Signing out in one tab clears the suggestions in the others.
+  await auto(page, false);
+  await ask(page, 'waiting');
+  const third = await context.newPage();
+  await openStudio(third);
+  await third.route('**/auth/logout', (r) => r.fulfill({ json: { ok: true } })); // the session itself is used by the checks after this
+  await third.locator('#moreMenuBtn').click();
+  await third.locator('#logoutBtn').click();
+  await box(page).waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+  check('signing out in one tab clears suggestions in the others', !(await box(page).isVisible()) && (await page.evaluate(() => sessionStorage.getItem('ev.suggestions'))) === null);
+
   checkErrors(errors, 'clubhouse AI edits');
   await context.close();
 }
