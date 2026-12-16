@@ -10,8 +10,8 @@
   const state = {
     manifest: null,
     contents: {},
-    activePath: 'index.html', // the file the AI builder changes
-    previewPage: 'index.html', // the page the preview shows
+    previewPage: 'index.html', // the page the preview shows, and the AI changes unless a message names another file
+    leftPage: null, // the page it showed before it had to move while a message was being written
     shownSuggestion: null, // the suggestion in the review box
     generating: false,
     applying: false,
@@ -53,7 +53,7 @@
     uploadPanel: $('uploadPanel'),
     uploadItem: $('uploadItem'),
     historyPanel: $('historyPanel'),
-    historyToggle: $('historyToggle'),
+    historyItem: $('historyItem'),
     sharePanel: $('sharePanel'),
     shareItem: $('shareItem'),
     exportPanel: $('exportPanel'),
@@ -133,13 +133,12 @@
     wxTokenStatus: $('wxTokenStatus'),
     wxTokenResetText: $('wxTokenResetText'),
     wxTokenNumbers: $('wxTokenNumbers'),
-    wxFileRow: $('wxFileRow'),
-    wxFileSelect: $('wxFileSelect'),
     wxDisabledNotice: $('wxDisabledNotice'),
     wxMessages: $('wxMessages'),
     wxPendingBox: $('wxPendingBox'),
     wxPendingFile: $('wxPendingFile'),
     wxPendingNotice: $('wxPendingNotice'),
+    wxChips: $('wxChips'),
     wxPendingMore: $('wxPendingMore'),
     wxPendingSummary: $('wxPendingSummary'),
     wxDiffStats: $('wxDiffStats'),
@@ -177,8 +176,8 @@
     shareTeamBox: $('shareTeamBox'),
     shareTeamUrl: $('shareTeamUrl'),
     copyShareTeamUrlBtn: $('copyShareTeamUrlBtn'),
-    peopleBtn: $('peopleToggle'),
-    peopleToggleLabel: $('peopleToggleLabel'),
+    peopleItem: $('peopleItem'),
+    peopleItemLabel: $('peopleItemLabel'),
     peopleTab: $('peopleTab'),
     dataTab: $('dataTab'),
     peoplePanel: $('peoplePanel'),
@@ -518,34 +517,26 @@
   /** The text of a file as it is on the site, with plain line breaks: what the AI is given and compared with. */
   const fileText = (filePath) => String(state.contents[filePath] ?? '').replace(/\r\n?/g, '\n');
 
-  /** The AI builder names the file it changes, and lets the owner choose when the site has several text files. */
-  function renderFileChoice() {
-    const editable = (state.manifest?.files || []).filter((f) => f.editable);
-    const gone = !editable.some((f) => f.path === state.activePath);
-    els.wxFileSelect.replaceChildren(
-      ...[...(gone ? [{ path: state.activePath }] : []), ...editable].map((f) => {
-        const opt = document.createElement('option');
-        opt.value = f.path;
-        opt.textContent = gone && f.path === state.activePath ? `${f.path} (not on your site)` : f.path;
-        return opt;
-      })
-    );
-    els.wxFileSelect.value = state.activePath;
-    els.wxFileRow.classList.toggle('hidden', editable.length < 2 && !gone);
-    els.wxPrompt.placeholder = `Ask watsonx.ai to change ${state.activePath}…`;
+  /** The files the AI can change, and how messages name one: with a single file there's nothing to tell apart. */
+  const editableFiles = () => (state.manifest?.files || []).filter((f) => f.editable).map((f) => f.path);
+  const severalFiles = () => editableFiles().length > 1;
+  const onlyFile = (filePath) => { const all = editableFiles(); return all.length === 1 && all[0] === filePath; };
+  const nameOf = (filePath) => (onlyFile(filePath) ? 'your page' : filePath);
+  const NameOf = (filePath) => (onlyFile(filePath) ? 'Your page' : filePath);
+
+  function renderPromptHint() {
+    els.wxPrompt.placeholder = severalFiles() ? `Ask for a change to ${state.previewPage}…` : 'Ask for a change…';
   }
 
-  /** Choose the file to change. The preview follows to a page; for styles and scripts it stays on the page it shows. */
-  function setActiveFile(filePath) {
-    state.activePath = filePath;
-    if (/\.html?$/i.test(filePath)) state.previewPage = filePath;
-    renderFileChoice();
+  /** The page the preview shows next. When it has to move while a message is being written, Send says so first. */
+  function showPage(filePath) {
+    if (filePath === state.leftPage) state.leftPage = null;
+    else if (els.wxPrompt.value.trim() && state.previewPage !== filePath) state.leftPage ||= state.previewPage;
+    state.previewPage = filePath;
+    renderPromptHint();
   }
-
-  els.wxFileSelect.addEventListener('change', () => {
-    const shown = state.previewPage;
-    setActiveFile(els.wxFileSelect.value);
-    if (state.previewPage !== shown) reloadPreview();
+  els.wxPrompt.addEventListener('input', () => {
+    if (!els.wxPrompt.value.trim()) state.leftPage = null;
   });
 
   // Upload progress: shown only while an upload runs and briefly after, then dismissed.
@@ -576,17 +567,9 @@
     const data = await apiJson('/api/site');
     state.manifest = data.manifest;
     state.contents = data.contents || {};
-    if (!fileMeta(state.previewPage)) state.previewPage = 'index.html';
-    // A chosen file that's gone stays chosen while a message for it is being written, so it can't go to another file.
-    if (!fileMeta(state.activePath) && !els.wxPrompt.value.trim()) state.activePath = 'index.html';
-    renderFileChoice();
+    if (!fileMeta(state.previewPage)) showPage('index.html');
+    renderPromptHint();
     await refreshVersions();
-  }
-
-  /** After the whole site was replaced: the preview shows the home page, and so does the file choice unless a message is being written. */
-  function showHome() {
-    state.previewPage = 'index.html';
-    if (!els.wxPrompt.value.trim()) state.activePath = 'index.html';
   }
 
   /** A file as it is on the site right now, with the hash that a save is checked against. */
@@ -903,7 +886,7 @@
       els.wxDisabledNotice.textContent =
         'ⓘ The AI assistant is turned off for this deployment, so it can\'t suggest changes. You can still upload and share your site, or connect your own agent. To turn it on, set enable_watsonx_ai to true in IBM Cloud Projects, then validate and deploy.';
     }
-    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxFileSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
+    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
       el.disabled = Boolean(disabled);
     }
     showTokenLimit(state.wxLimitReached);
@@ -983,12 +966,11 @@
   function applyInternalTools(posture) {
     const inviteEnabled = Boolean(posture?.colleagues?.inviteEnabled);
     const dataEnabled = Boolean(posture?.data?.enabled);
-    // People and Data share one header button and panel; each sub-view shows only when its feature is on.
-    els.peopleBtn.classList.toggle('hidden', !inviteEnabled && !dataEnabled);
-    els.peopleToggleLabel.textContent = inviteEnabled ? 'People' : 'Data';
-    els.peopleBtn.setAttribute('aria-label', els.peopleToggleLabel.textContent);
-    els.peopleBtn.querySelector('.util-icon-people').classList.toggle('hidden', !inviteEnabled);
-    els.peopleBtn.querySelector('.util-icon-data').classList.toggle('hidden', inviteEnabled);
+    // People and Data share one item in ⋮ and one panel; each sub-view shows only when its feature is on.
+    els.peopleItem.classList.toggle('hidden', !inviteEnabled && !dataEnabled);
+    els.peopleItemLabel.textContent = inviteEnabled ? 'People' : 'Data';
+    els.peopleItem.querySelector('.util-icon-people').classList.toggle('hidden', !inviteEnabled);
+    els.peopleItem.querySelector('.util-icon-data').classList.toggle('hidden', inviteEnabled);
     els.peopleTab.classList.toggle('hidden', !inviteEnabled);
     els.dataTab.classList.toggle('hidden', !dataEnabled);
     els.peopleFlyout.querySelector('.subview-tabs').classList.toggle('hidden', !(inviteEnabled && dataEnabled));
@@ -1091,9 +1073,10 @@
     // It's live now: a failed refresh after this must not read as a failed save.
     if (result?.manifest) state.manifest = result.manifest;
     state.contents[filePath] = content;
+    if (window.PickFile.isPage(filePath)) showPage(filePath); // show the page that changed
     await refreshWorkspace().catch(() => {});
     reloadPreview();
-    let message = `Saved and deployed ${filePath}`;
+    let message = onlyFile(filePath) ? 'Saved and deployed' : `Saved and deployed ${filePath}`;
     if (result?.designReport) {
       onReport?.(result.designReport);
       message += ` · ${designCountsText(result.designReport)}`;
@@ -1104,9 +1087,9 @@
 
   /** What we know about a save that didn't go through, in plain words. */
   function saveProblem(filePath, out) {
-    if (out.status === 'unread') return `The studio couldn't read ${filePath} from your site, so nothing was changed. ${out.error.message}`;
-    if (out.status === 'unknown') return `We don't know whether ${filePath} was saved, and can't check right now. ${out.error.message}`;
-    return `${filePath} on your site is unchanged. ${out.error.message}`;
+    if (out.status === 'unread') return `The studio couldn't read ${nameOf(filePath)} from your site, so nothing was changed. ${out.error.message}`;
+    if (out.status === 'unknown') return `We don't know whether ${nameOf(filePath)} was saved, and can't check right now. ${out.error.message}`;
+    return `${onlyFile(filePath) ? 'Your page' : `${filePath} on your site`} is unchanged. ${out.error.message}`;
   }
 
   /** "about.html changed on your site…": how many lines, and the latest save. Refreshes the studio's copy first. */
@@ -1116,9 +1099,9 @@
     const m = state.manifest;
     const who = actorText(m?.actor);
     const latest = m ? ` The latest save on your site: "${m.summary}"${who ? ` (${who})` : ''}, ${new Date(m.updatedAt).toLocaleString()}.` : '';
-    if (live.text === null) return `${filePath} was deleted from your site.${latest}`;
+    if (live.text === null) return `${NameOf(filePath)} was deleted from your site.${latest}`;
     const d = lineDiff(from, live.text);
-    return `${filePath} changed on your site: ${d.added} line(s) added, ${d.removed} removed.${latest}`;
+    return `${NameOf(filePath)} changed on your site: ${d.added} line(s) added, ${d.removed} removed.${latest}`;
   }
 
   function replacesWholeSite(name) {
@@ -1219,7 +1202,7 @@
       throw err;
     }
 
-    if (main) showHome();
+    if (main) showPage('index.html');
     await refreshWorkspace();
     reloadPreview();
     showUploadProgress('done', `Hosted ${hosted.length} file${hosted.length === 1 ? '' : 's'}`, hosted);
@@ -1405,7 +1388,7 @@
     els.wxPendingBox.classList.toggle('hidden', !s);
     if (!s) return;
     const gone = s.seen && s.seen.text === null;
-    els.wxPendingFile.textContent = `For ${s.filePath}`;
+    els.wxPendingFile.textContent = onlyFile(s.filePath) ? '' : `For ${s.filePath}`;
     els.wxPendingSummary.textContent = s.summary || '';
     els.wxPendingNotice.textContent = s.notice && s.seen ? s.notice : '';
     els.wxPendingNotice.classList.toggle('hidden', !(s.notice && s.seen));
@@ -1442,30 +1425,81 @@
     els.wxMessages.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
 
-  els.wxForm.addEventListener('submit', async (e) => {
+  const canAsk = () => !(state.wxDisabled || state.wxLimitReached || state.generating || state.applying);
+
+  els.wxForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (state.wxDisabled || state.generating) return;
     const prompt = els.wxPrompt.value.trim();
-    if (!prompt) return;
-    // Everything this request uses is fixed here: choosing another file later, or anything that finishes later, can't move it.
-    const filePath = state.activePath;
-    const attachments = [...state.attachments];
-    const modelId = els.wxModelSelect.value;
-    const template = state.design.system === 'carbon' ? els.wxTemplateSelect.value : '';
-    const autoApply = els.wxAutoApply.checked;
-    const known = fileText(filePath);
-    if (fileMeta(filePath) && !fileMeta(filePath).editable) {
-      appendWxMessage(`The AI can't change ${filePath}. It works on text files (HTML, CSS, JS…).`, 'error');
+    if (!prompt || !canAsk()) return;
+    // Everything this request uses is fixed here: nothing that happens while the AI works can move it to another file.
+    const request = {
+      prompt,
+      attachments: [...state.attachments],
+      modelId: els.wxModelSelect.value,
+      template: state.design.system === 'carbon' ? els.wxTemplateSelect.value : '',
+      autoApply: els.wxAutoApply.checked
+    };
+    removeFileQuestion();
+    const left = state.leftPage;
+    state.leftPage = null;
+    const files = editableFiles().filter((f) => !request.template || window.PickFile.isPage(f));
+    const picked = window.PickFile.pickFile(prompt, { files, contents: state.contents, current: state.previewPage });
+    if (picked.ask) {
+      // Pressing a button sends what's in the message box then: it may have been changed since.
+      askWhichFile('The AI changes one file at a time. Which one should it change now?', picked.ask, (filePath) => sendRequest({ ...request, prompt: els.wxPrompt.value.trim() || prompt }, filePath));
       return;
     }
+    if (left && picked.by === 'current') {
+      const now = severalFiles() ? ` Send again to change ${state.previewPage}, or name another file.` : ' Send again to change the page you see now.';
+      appendWxMessage(`${fileMeta(left) ? `The preview moved from ${left} to ${state.previewPage}` : `${left} isn't on your site any more`}, so nothing was sent.${now}`, 'error');
+      return;
+    }
+    // A change the Carbon check refused is still open: a message that names no file is about that one.
+    const refused = picked.by === 'current' && state.shownSuggestion?.refused ? state.shownSuggestion.filePath : null;
+    sendRequest(request, refused && files.includes(refused) ? refused : picked.path);
+  });
+
+  /** A question in the chat with a button per file. Only one is open at a time, and nothing is sent before a choice. */
+  function removeFileQuestion() {
+    els.wxMessages.querySelector('.wx-file-question')?.remove();
+  }
+  function askWhichFile(question, files, choose, { focus = false } = {}) {
+    removeFileQuestion();
+    const msg = appendWxMessage(question, 'assistant');
+    msg.classList.add('wx-file-question');
+    const row = document.createElement('div');
+    row.className = 'wx-file-choices';
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Files');
+    for (const filePath of files) {
+      const btn = makeButton(filePath, 'bx-btn bx-btn--secondary bx-btn--sm mono', `Change ${filePath}`);
+      btn.addEventListener('click', () => {
+        if (!canAsk()) return;
+        removeFileQuestion();
+        els.wxPrompt.focus();
+        choose(filePath);
+      });
+      row.appendChild(btn);
+    }
+    msg.appendChild(row);
+    els.wxMessages.scrollTop = els.wxMessages.scrollHeight;
+    if (focus) row.querySelector('button')?.focus();
+  }
+
+  /** Sends a request for one file. `said` is what the conversation shows for it, if not the request itself. */
+  async function sendRequest(request, filePath, said = null) {
+    const { prompt, attachments, modelId, template, autoApply } = request;
+    const known = fileText(filePath);
     setGenerating(true);
-    const waiting = appendWxMessage(`Generating a change to ${filePath}…`, 'pending');
+    const waiting = appendWxMessage(severalFiles() ? `Generating a change to ${filePath}…` : 'Generating a change…', 'pending');
     try {
       // The AI gets the file as it is on the site now, not this tab's copy.
       const live = await readLive(filePath);
       if (live.text === null) {
+        appendWxMessage(`${filePath} isn't on your site any more, so nothing was sent. Name another file, or send again to change the page in the preview.`, 'error');
         await refreshWorkspace().catch(() => {});
-        appendWxMessage(`${filePath} isn't on your site any more, so nothing was sent. Choose another file under File to change.`, 'error');
+        state.leftPage = null; // said just now
+        reloadPreview();
         return;
       }
       if (!window.AiEdits.same(live.text, known)) {
@@ -1473,14 +1507,19 @@
         if (!window.confirm(`${what}\n\nOK: the AI works from this newest version.\nCancel: nothing is sent. Your message stays, and the preview shows the newest version.`)) return;
       }
       const base = window.AiEdits.plain(live.text);
-      if (template && base.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
+      if (template && base.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${nameOf(filePath)} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
         return;
       }
       const { fileContent, problems, resumed } = template ? { fileContent: base } : window.AiEdits.requestContent(live, suggestions.get(filePath));
-      const mine = appendWxMessage(attachments.length ? `${prompt}\n📎 ${attachments.map((a) => a.name).join(', ')}` : prompt, 'user');
+      const mine = appendWxMessage(said || (attachments.length ? `${prompt}\n📎 ${attachments.map((a) => a.name).join(', ')}` : prompt), 'user');
       els.wxMessages.insertBefore(mine, waiting);
-      if (resumed) waiting.textContent = `Sending the last suggestion for ${filePath} and its Carbon errors with your message…`;
+      if (resumed) waiting.textContent = `Sending the last suggestion for ${nameOf(filePath)} and its Carbon errors with your message…`;
       if (els.wxPrompt.value.trim() === prompt) els.wxPrompt.value = '';
+      if (window.PickFile.isPage(filePath) && filePath !== state.previewPage) {
+        // The preview shows the page that's about to change.
+        showPage(filePath);
+        reloadPreview();
+      }
       const { usage, ...result } = await apiJson('/api/vibe', {
         method: 'POST',
         body: JSON.stringify({
@@ -1493,22 +1532,35 @@
           ...(template ? { template } : {})
         })
       });
-      waiting.remove();
       state.attachments = state.attachments.filter((a) => !attachments.includes(a));
       renderAttachments();
       if (template && els.wxTemplateSelect.value === template) els.wxTemplateSelect.value = '';
-      appendWxMessage(result.summary || 'Edit generated.', 'assistant');
       if (state.posture && usage) {
         state.posture.watsonx.usage = usage;
         updateTokenMeter(state.posture.watsonx);
       }
+      const summary = result.summary || 'Edit generated.';
       if (result.code === fileContent || result.code === base) {
-        appendWxMessage('No change to apply. Try describing the change differently.', 'assistant');
+        waiting.remove();
+        const msg = appendWxMessage(`${summary} No change to apply${severalFiles() ? ` to ${filePath}` : ''}. Try describing the change differently.`, 'assistant');
+        offerAnotherFile(msg, request, filePath);
         return;
       }
-      const suggestion = { ...result, filePath, base: live.text };
+      const suggestion = { ...result, summary, filePath, base: live.text };
       keepSuggestion(suggestion); // kept before it's applied, so a sign-in in between can't lose it
-      if (autoApply && !result.mocked && (await applySuggestion(suggestion, { auto: true }))) return;
+      if (autoApply && !result.mocked) {
+        waiting.textContent = `Saving the change${severalFiles() ? ` to ${filePath}` : ''}…`;
+        if (await applySuggestion(suggestion, { auto: true })) {
+          const msg = appendWxMessage(severalFiles() ? `Changed ${filePath}: ${summary}` : summary, 'applied');
+          waiting.replaceWith(msg); // before anything that saving it added to the conversation
+          appendUndo(msg, suggestion);
+          offerAnotherFile(msg, request, filePath, suggestion);
+          return;
+        }
+      }
+      const msg = appendWxMessage(severalFiles() ? `Suggested for ${filePath}: ${summary}` : summary, 'assistant');
+      waiting.replaceWith(msg);
+      offerAnotherFile(msg, request, filePath, suggestion);
       renderSuggestions(suggestion);
       els.wxPendingBox.scrollIntoView?.({ block: 'end' });
     } catch (err) {
@@ -1521,10 +1573,40 @@
       waiting.remove();
       setGenerating(false);
     }
-  });
+  }
+
+  /** On an answer, when the site has several files: take the change back (or drop the suggestion) and ask which file. */
+  function offerAnotherFile(msg, request, filePath, suggestion = null) {
+    if (!severalFiles()) return;
+    const btn = makeButton('Change another file instead', 'link-btn wx-other-file');
+    btn.addEventListener('click', async () => {
+      if (!canAsk()) {
+        setStatus(state.wxLimitReached ? "You've used this month's free AI tokens." : 'Wait until the AI is done.', true);
+        return;
+      }
+      const others = () => editableFiles().filter((f) => f !== filePath && (!request.template || window.PickFile.isPage(f)));
+      if (!others().length) {
+        setStatus('There is no other file to change.', true);
+        return;
+      }
+      btn.disabled = true;
+      if (suggestion?.applied && !suggestion.undone) {
+        if (!(await undoChange(suggestion))) {
+          btn.disabled = false;
+          return;
+        }
+      } else if (suggestion) {
+        suggestions.remove(suggestion);
+        renderSuggestions();
+      }
+      btn.remove();
+      askWhichFile('Which file should it change instead?', others(), (next) => sendRequest(request, next, `Change ${next} instead`), { focus: true });
+    });
+    addMessageLink(msg, btn);
+  }
 
   /**
-   * Saves a suggestion and deploys it. Returns true when it's live. It never changes the chosen file, and whatever
+   * Saves a suggestion and deploys it. Returns true when it's live. Whatever
    * goes wrong, the suggestion stays in the review box.
    */
   async function applySuggestion(s, { auto = false } = {}) {
@@ -1537,12 +1619,12 @@
       const out = await editor.apply(s);
       if (out.status === 'saved') {
         suggestions.remove(s);
+        s.applied = { before: out.before };
         const saved = await afterSave(target, s.code, out.result, (report) => appendWxReport(target, report));
-        if (!out.result) appendWxMessage(`${target}: we checked your site, and this change is live.`, 'assistant');
+        if (!out.result && !auto) appendWxMessage(`${NameOf(target)}: we checked your site, and this change is live.`, 'assistant');
         const tplMeta = s.carbon?.template ? (state.carbonTemplates || []).find((t) => t.name === s.carbon.template) : null;
         const dataNote = await ensureTemplateCollection(tplMeta?.data);
         if (dataNote) setStatus(`${saved}. ${dataNote}`);
-        if (auto) appendUndo(s, out.before);
         return true;
       }
       if (out.status === 'changed') {
@@ -1550,7 +1632,7 @@
         s.notice = `${what} ${
           out.live.text === null ? 'Put it back adds the file again, with this suggestion.' : 'The lines below show what applying would replace.'
         } Or reject this and ask again: the AI then works from your site as it is now.`;
-        setStatus(`Not applied: ${target} ${out.live.text === null ? 'was deleted from' : 'changed on'} your site.`, true);
+        setStatus(`Not applied: ${nameOf(target)} ${out.live.text === null ? 'was deleted from' : 'changed on'} your site.`, true);
         appendWxMessage(`Not applied: ${what} Choose what to do below.`, 'assistant');
         return false;
       }
@@ -1558,7 +1640,7 @@
         s.refused = out.report;
         setStatus('Not applied: the Carbon check refused it.', true);
         appendWxMessage(
-          `Not applied: your site is unchanged. ${target} failed the Carbon check, so it wasn't saved. Send another message for ${target}, such as "Fix the errors": the suggestion and its errors go with it.`,
+          `Not applied: your site is unchanged. ${NameOf(target)} failed the Carbon check, so it wasn't saved. Send another message, such as "Fix the errors": the suggestion and its errors go with it.`,
           'error'
         );
         return false;
@@ -1579,44 +1661,71 @@
     }
   }
 
-  /** "Applied to x · Undo": puts the file back as it was before this change (saved as a new version). */
-  function appendUndo(s, before) {
+  /** Links under a message, in one row. */
+  function addMessageLink(msg, btn) {
+    let row = msg.querySelector('.wx-msg-links');
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'wx-msg-links';
+      msg.appendChild(row);
+    }
+    row.appendChild(btn);
+    els.wxMessages.scrollTop = els.wxMessages.scrollHeight;
+  }
+
+  /** A link in the chat that opens History, which is in ⋮. */
+  function openHistoryButton() {
+    const btn = makeButton('Open History', 'link-btn');
+    btn.addEventListener('click', () => setFlyout('history'));
+    return btn;
+  }
+
+  /** Undo on an answer: puts the file back as it was before this change (saved as a new version). */
+  function appendUndo(msg, s) {
+    if (s.applied.before === null) return; // the file wasn't there before
+    s.undoBtn = makeButton('Undo', 'link-btn wx-undo', `Undo the change to ${nameOf(s.filePath)}`);
+    s.undoBtn.addEventListener('click', () => undoChange(s));
+    addMessageLink(msg, s.undoBtn);
+  }
+
+  /** Undoes an applied change. True when the file is back as it was; when it isn't, the chat says why. */
+  async function undoChange(s) {
     const target = s.filePath;
-    const msg = appendWxMessage(`Applied to ${target} and deployed. `, 'applied');
-    if (before === null) return; // the file wasn't there before
-    const undo = makeButton('Undo', 'link-btn wx-undo', `Undo the change to ${target}`);
-    undo.addEventListener('click', async () => {
-      undo.disabled = true;
+    const { before } = s.applied;
+    if (s.undoing) return false;
+    s.undoing = true;
+    if (s.undoBtn) s.undoBtn.disabled = true;
+    try {
       const out = await editor.undo({ filePath: target, before, after: s.code, summary: s.summary }, async (live) =>
-        window.confirm(`${await describeChange(target, s.code, live)}\n\nUndo anyway? ${target} goes back to how it was before the AI change. Those later changes are then only in History.`)
+        window.confirm(`${await describeChange(target, s.code, live)}\n\nUndo anyway? ${NameOf(target)} goes back to how it was before the AI change. Those later changes are then only in History.`)
       );
       if (out.status === 'saved') {
+        s.undone = true;
+        s.undoBtn?.replaceWith(document.createTextNode('Undone.'));
         await afterSave(target, before, out.result);
-        undo.replaceWith(document.createTextNode('Undone.'));
-        return;
+        return true;
       }
+      if (out.status === 'cancelled') return false;
+      let text;
       if (out.status === 'refused') {
         // The earlier page can't pass the check, however often it's tried.
-        undo.remove();
+        s.undoBtn?.remove();
         setStatus('Not undone: the Carbon check refused the earlier page.', true);
-        appendWxMessage(
-          `Not undone: the change to ${target} is still live. The page from before it doesn't pass the Carbon check, which this studio requires for every save. To go back, open History and choose Restore on the version before this change. That restores the whole site as it was then.`,
-          'error'
-        );
-        return;
+        text = `Not undone: the change to ${nameOf(target)} is still live. The page from before it doesn't pass the Carbon check, which this studio requires for every save. To go back, open History and choose Restore on the version before this change. That restores the whole site as it was then.`;
+      } else if (out.status === 'changed') {
+        setStatus(`Not undone: ${nameOf(target)} kept changing on your site.`, true);
+        text = `Not undone. ${NameOf(target)} changed on your site each time the studio tried, so it was left as it is. To go back, open History and restore a version from before this change.`;
+      } else {
+        const problem = saveProblem(target, out);
+        setStatus(`Not undone. ${problem}`, true);
+        text = `${out.status === 'unknown' ? '' : 'Not undone. '}${problem} Choose Undo to try again, or restore an earlier version from History.`;
       }
-      undo.disabled = false;
-      if (out.status === 'cancelled') return;
-      if (out.status === 'changed') {
-        setStatus(`Not undone: ${target} kept changing on your site.`, true);
-        appendWxMessage(`Not undone. ${target} changed on your site each time the studio tried, so it was left as it is. To go back, open History and restore a version from before this change.`, 'error');
-        return;
-      }
-      const problem = saveProblem(target, out);
-      setStatus(`Not undone. ${problem}`, true);
-      appendWxMessage(`${out.status === 'unknown' ? '' : 'Not undone. '}${problem} Choose Undo to try again, or restore an earlier version from History.`, 'error');
-    });
-    msg.appendChild(undo);
+      addMessageLink(appendWxMessage(text, 'error'), openHistoryButton());
+      return false;
+    } finally {
+      s.undoing = false;
+      if (s.undoBtn) s.undoBtn.disabled = false;
+    }
   }
 
 
@@ -1783,8 +1892,22 @@
   document.querySelectorAll('.chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       els.wxPrompt.value = btn.getAttribute('data-prompt') || '';
+      state.leftPage = null;
       els.wxPrompt.focus();
     });
+  });
+
+  // The pills sit on one line that scrolls sideways: an edge fades only while more of them hide that way.
+  function fadeChips() {
+    const { scrollLeft, scrollWidth, clientWidth } = els.wxChips;
+    els.wxChips.classList.toggle('has-more-left', scrollLeft > 1);
+    els.wxChips.classList.toggle('has-more-right', scrollLeft < scrollWidth - clientWidth - 1);
+  }
+  els.wxChips.addEventListener('scroll', fadeChips, { passive: true });
+  new ResizeObserver(fadeChips).observe(els.wxChips);
+  // Browsers leave a pill that's partly in view where it is: bring the one with keyboard focus out from under the edge.
+  els.wxChips.addEventListener('focusin', (e) => {
+    if (e.target.matches(':focus-visible')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 
   // ---------------------------------------------------------------------------
@@ -1910,7 +2033,7 @@
       els.shareModeText.textContent = 'Your site is private: only you can see it, in the studio preview.';
     } else if (mode === 'users') {
       els.shareModeText.textContent =
-        'Your site is open to your team: colleagues you invite in People (and you) can open it after signing in. Anyone else needs a share link from you.';
+        'Your site is open to your team: colleagues you invite in ⋮ → People (and you) can open it after signing in. Anyone else needs a share link from you.';
     } else {
       els.shareModeText.textContent =
         'Your site is private, except to people you send a share link to. Links expire on their own, and you can revoke them at any time.';
@@ -1993,7 +2116,7 @@
     if (!ok) return;
     try {
       await apiJson('/api/site/reset', { method: 'POST', body: '{}' });
-      showHome();
+      showPage('index.html');
       await refreshWorkspace();
       reloadPreview();
       setStatus('Reset to starter site');
@@ -2069,15 +2192,16 @@
 
   // The More (⋮) dropdown at the right of the header.
   function wireMenu(btn, menu) {
+    const ITEMS = '[role^="menuitem"]:not(.hidden)';
     const set = (open) => {
       menu.classList.toggle('hidden', !open);
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (open) menu.querySelector('[role^="menuitem"]')?.focus();
+      if (open) menu.querySelector(ITEMS)?.focus();
     };
     btn.addEventListener('click', () => set(menu.classList.contains('hidden')));
     menu.addEventListener('click', () => set(false));
     menu.addEventListener('keydown', (e) => {
-      const items = [...menu.querySelectorAll('[role^="menuitem"]')];
+      const items = [...menu.querySelectorAll(ITEMS)];
       const i = items.indexOf(document.activeElement);
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -2186,7 +2310,7 @@
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
   els.chooseFileBtn.addEventListener('click', () => els.fileInput.click());
-  // Upload's peer call to action: AI builder, straight to Agent Connect.
+  // Upload's peer call to action: Work with AI, straight to Agent Connect.
   els.workingWithAiBtn.addEventListener('click', () => setFlyout('agent'));
   els.dropzone.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
@@ -2962,7 +3086,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Panels beside the preview, one at a time, opened from a header button or from ⋮ (Upload, Share and Export). Some
+  // Panels beside the preview, one at a time, opened from Work with AI or from ⋮ (all the others). Some
   // hold sub-views with tabs at the top: Upload | Connect a repo, AI builder | Agent Connect, and People | Data.
   // ---------------------------------------------------------------------------
   const flyouts = {
@@ -2970,14 +3094,14 @@
     repo: { panel: els.uploadFlyout, view: repoEls.panel, toggle: els.uploadItem },
     ai: { panel: els.aiFlyout, view: els.aiPanel, toggle: els.aiToggle },
     agent: { panel: els.aiFlyout, view: els.agentPanel, toggle: els.aiToggle },
-    history: { panel: els.historyPanel, toggle: els.historyToggle },
+    history: { panel: els.historyPanel, toggle: els.historyItem },
     share: { panel: els.sharePanel, toggle: els.shareItem },
     export: { panel: els.exportPanel, toggle: els.exportItem },
-    people: { panel: els.peopleFlyout, view: els.peoplePanel, toggle: els.peopleBtn },
-    data: { panel: els.peopleFlyout, view: els.dataPanel, toggle: els.peopleBtn }
+    people: { panel: els.peopleFlyout, view: els.peoplePanel, toggle: els.peopleItem },
+    data: { panel: els.peopleFlyout, view: els.dataPanel, toggle: els.peopleItem }
   };
   const flyoutPanels = [...new Set(Object.values(flyouts).map((f) => f.panel))];
-  const menuToggles = [els.uploadItem, els.shareItem, els.exportItem]; // always in ⋮
+  const menuToggles = [els.historyItem, els.peopleItem, els.uploadItem, els.shareItem, els.exportItem]; // always in ⋮
   const flyoutToggles = [...new Set(Object.values(flyouts).map((f) => f.toggle))].filter((t) => !menuToggles.includes(t));
   const lastView = new Map(); // header button → the sub-view it last showed
   let openFlyoutName = null;
@@ -3061,13 +3185,13 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Header: one row at every width. Brand and preview controls on the left; the actions (AI builder, History, People,
-  // Launch) right-aligned, then ⋮. As it narrows (header-layout.js decides): every action label drops at once to a
+  // Header: one row at every width. Brand and preview controls on the left; the actions (Launch, Work
+  // with AI) right-aligned, then ⋮. As it narrows (header-layout.js decides): every action label drops at once to a
   // square icon, the product name goes, the lowest-priority actions move into ⋮, and on phones the preview controls
   // move into ⋮ first. Actions keep the owner's order (Alt-drag to reorder).
   // ---------------------------------------------------------------------------
   const HL = window.HeaderLayout;
-  const UTIL_ORDER_KEY = 'ev.utilOrder.v3'; // a saved order may name actions that are gone (code, upload, share): ignored
+  const UTIL_ORDER_KEY = 'ev.utilOrder.v4'; // v4: Launch, then Work with AI; orders saved for the older header are ignored
   const shellHeader = document.querySelector('.shell-header');
   const togglesBox = document.querySelector('.flyout-toggles');
   const moreUtils = $('moreUtils');
@@ -3159,24 +3283,8 @@
       planHeaderActions();
     }
     renderOverflowUtils();
-    matchFlyoutToRow();
   }
 
-  // Every panel has one width: it lines up with the header actions above it, between 360 and 420 px.
-  function rowLeft() {
-    const shown = utilToggles().filter((t) => !t.classList.contains('hidden') && !t.classList.contains('is-overflow'));
-    const lefts = shown.map((t) => t.getBoundingClientRect().left).filter((x) => x > 0);
-    return lefts.length ? Math.min(...lefts) : window.innerWidth;
-  }
-  function matchFlyoutToRow() {
-    const vw = window.innerWidth;
-    if (vw <= 720) {
-      document.documentElement.style.removeProperty('--flyout-w');
-      return;
-    }
-    const width = Math.min(420, Math.max(360, Math.ceil(vw - rowLeft())));
-    document.documentElement.style.setProperty('--flyout-w', `${width}px`);
-  }
   new ResizeObserver(() => layoutHeaderUtils()).observe(shellHeader);
   document.fonts?.ready.then(() => layoutHeaderUtils()).catch(() => {});
 
@@ -3256,6 +3364,8 @@
       setFlyout(openFlyoutName && flyouts[openFlyoutName].toggle === toggle ? null : viewForToggle(toggle))
     );
   }
+  els.historyItem.addEventListener('click', () => setFlyout('history'));
+  els.peopleItem.addEventListener('click', () => setFlyout(viewForToggle(els.peopleItem)));
   els.uploadItem.addEventListener('click', () => setFlyout('upload'));
   els.shareItem.addEventListener('click', () => setFlyout('share'));
   els.exportItem.addEventListener('click', () => setFlyout('export'));
@@ -3273,7 +3383,7 @@
       }
     });
   }
-  // The studio opens with AI builder beside the preview on wider screens; on phones panels start closed.
+  // The studio opens with the AI builder beside the preview on wider screens; on phones panels start closed.
   setFlyout(window.matchMedia('(min-width: 721px)').matches ? 'ai' : null, { focus: false });
 
   /** Upload opens instead when an empty site has no Choose file button of its own (the Carbon starter page), or the AI is off. */
@@ -3427,7 +3537,6 @@
         if (out.status === 'refused') throw new Error(`${fileName} failed the Carbon check, so it wasn't saved.`);
         throw new Error(saveProblem(fileName, out));
       }
-      setActiveFile(fileName);
       const saved = await afterSave(fileName, tpl.html, out.result, (report) => renderDesignReport(report));
       const meta = tpl.data ? tpl : (state.carbonTemplates || []).find((t) => t.name === chosen.value);
       const dataNote = await ensureTemplateCollection(meta?.data);

@@ -9,7 +9,7 @@ Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or t
 
 ## 1. Connect
 
-1. The owner signs in to the studio (`/studio`), opens **AI builder** → **Agent Connect** and clicks **Generate prompt**, which creates an agent token (`ev_agent_…`; 7, 30 or 90 days; revocable).
+1. The owner signs in to the studio (`/studio`), opens **Work with AI** → **Agent Connect** and clicks **Generate prompt**, which creates an agent token (`ev_agent_…`; 7, 30 or 90 days; revocable).
 2. Paste the generated prompt into Bob, download `.bob/mcp.json` from Agent Connect → **Advanced**, or copy `.bob/mcp.json.example` to `.bob/mcp.json` and fill in the studio host and token. Transport: `"type": "streamable-http"`, endpoint `POST https://<studio host>/api/mcp`.
 3. Never commit `.bob/mcp.json` with a real token. Add it to `.gitignore` (this repo does not ignore it for you).
 

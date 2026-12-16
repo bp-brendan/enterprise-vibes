@@ -162,7 +162,7 @@ Use this skill when connecting **IBM Bob** to your live Enterprise Vibes Clubhou
 - **Management Plane (IBM Cloud Projects):** ${projectUrl}
 
 ## Quick Setup in \`.bob/mcp.json\`
-Place a \`ev_agent_...\` token minted inside **Studio → AI builder → Agent Connect** into \`.bob/mcp.json\` (or \`~/.bob/settings/mcp.json\`):
+Place a \`ev_agent_...\` token minted inside **Studio → Work with AI → Agent Connect** into \`.bob/mcp.json\` (or \`~/.bob/settings/mcp.json\`):
 
 \`\`\`json
 ${JSON.stringify(buildMcpClientConfig(origin), null, 2)}
@@ -215,7 +215,7 @@ export function buildLlmsTxt(config, baseUrl) {
 ${cspLine(config)}
 ## Connecting IBM Bob or Any AI Coding Agent
 1. Open ${origin}/studio and sign in as the deploying owner.
-2. Open "AI builder" → "Agent Connect" in the studio header and click "Generate prompt" to mint a revocable Bearer token (off by default) inside a ready-to-paste prompt; "Advanced" there downloads the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md) or .bob/mcp.json config.
+2. Open "Work with AI" → "Agent Connect" in the studio header and click "Generate prompt" to mint a revocable Bearer token (off by default) inside a ready-to-paste prompt; "Advanced" there downloads the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md) or .bob/mcp.json config.
 3. Configure IBM Bob (.bob/mcp.json) or any MCP client with "type": "streamable-http", URL ${origin}/api/mcp, and header "Authorization: Bearer <YOUR_AGENT_TOKEN>".
 
 ## MCP Tools Exposed by /api/mcp
@@ -287,7 +287,7 @@ ${deploySection(origin)}
 Do **not** manually alter Code Engine env vars, Trusted Profiles, COS buckets, or CBR rules outside IBM Cloud Projects. Always update configuration inputs in IBM Cloud Projects (${projectUrl}) so Schematics validation and drift detection remain clean.
 
 ## Direct MCP Configuration (IBM Bob / IDE / CLI)
-Generate an opt-in Bearer token inside **Studio → AI builder → Agent Connect** (or save this directly to \`.bob/mcp.json\` for IBM Bob):
+Generate an opt-in Bearer token inside **Studio → Work with AI → Agent Connect** (or save this directly to \`.bob/mcp.json\` for IBM Bob):
 
 \`\`\`json
 ${JSON.stringify(mcpConfig, null, 2)}

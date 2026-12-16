@@ -34,7 +34,7 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
 
 **Build the small tools your team keeps asking for, and let colleagues use them by signing in.** Pick the **Internal Tools Studio** flavor and you get:
 
-- **Tools your colleagues sign in to, without ever seeing your studio.** Invite people by email in the studio's **People** panel; App ID emails them a link to set a password. Removing someone ends their access within 30 seconds.
+- **Tools your colleagues sign in to, without ever seeing your studio.** Invite people by email in the studio's **⋮ → People** panel; App ID emails them a link to set a password. Removing someone ends their access within 30 seconds.
 - **Saved data with rules you set.** Pages save items into collections through a small API on the site (`_data/`), with a ready-made browser client. Choose per collection: only you, colleagues read, colleagues write their own, submit-only (a form nobody else can read), or public read.
 - **Two tools to start from:** a request form with your review table, and a team tracker with an inline status.
 - **Pages that stay consistent and work on phones.** Carbon in enforce mode refuses a save that breaks the design or layout rules.
@@ -55,7 +55,7 @@ Still \$0 on free plans: the data lives in IBM Cloudant Lite (1 GB), and App ID'
 - **First load after idle takes 10–20 seconds.** Both apps scale to zero when nobody is using them, which is what keeps them free.
 
 > [!WARNING]
-> **IBM deletes Lite service instances after 30 days without development activity**, and your site files go with the storage instance. Back up regularly: choose **⋮ → Export → ZIP** in the studio, and use **History** for rollbacks. Uploading an exported ZIP again restores the whole site. If you need storage that is never reclaimed, set the hidden input `cos_plan = "standard"` (pay-as-you-go, a few cents a month at this size).
+> **IBM deletes Lite service instances after 30 days without development activity**, and your site files go with the storage instance. Back up regularly: choose **⋮ → Export → ZIP** in the studio, and use **⋮ → History** for rollbacks. Uploading an exported ZIP again restores the whole site. If you need storage that is never reclaimed, set the hidden input `cos_plan = "standard"` (pay-as-you-go, a few cents a month at this size).
 
 > [!WARNING]
 > **Deployments in one account share Lite instances, and undeploying can delete another deployment's data.** The second deployment puts its bucket, AI project and database inside the instances the first one created. Undeploying the first deletes those instances **with everything in them**, including the other deployments' sites, versions and saved data. Before you undeploy, check what else uses the instances, export every site, and undeploy the deployment that created them last. See [Undeploy](docs/undeploy.md).

@@ -455,11 +455,6 @@ input:disabled {
   display: inline-block;
 }
 
-.wx-section {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--cds-border-subtle);
-}
-
 .field-label {
   display: block;
   font-size: 11px;
@@ -475,24 +470,6 @@ input:disabled {
   color: var(--cds-text-primary);
   padding: 6px 8px;
   font-size: 12px;
-}
-
-.chips-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.chip-btn {
-  border: 1px solid var(--cds-border-strong);
-  background: var(--cds-bg);
-  color: var(--cds-text-secondary);
-  padding: 4px 8px;
-  font-size: 11px;
-  cursor: pointer;
-}
-.chip-btn:hover {
-  border-color: var(--cds-purple-40);
-  color: var(--cds-text-primary);
 }
 
 .wx-messages {
@@ -1478,7 +1455,6 @@ input:disabled {
 @media (max-width: 960px), (pointer: coarse) {
   .bx-btn,
   .bx-btn--sm,
-  .chip-btn,
   .revibe-file-btn,
   .share-radio,
   .data-check {
@@ -1629,7 +1605,10 @@ input:disabled {
 .wx-auto-apply-hint { font-size: 12px; color: var(--cds-text-helper, #8d8d8d); }
 @media (prefers-reduced-motion: reduce) { .wx-switch, .wx-switch::after { transition: none; } }
 .wx-msg--applied { border-left: 3px solid var(--cds-support-success, #24a148); }
-.wx-undo { margin-left: 4px; }
+.wx-msg-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-bottom: -10px; }
+.wx-msg-links .link-btn { padding: 0; justify-content: flex-start; text-align: left; }
+.wx-file-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.wx-file-choices .bx-btn { max-width: 100%; overflow-wrap: anywhere; }
 
 /* Versions: who, pin, compare */
 .version-item--pinned { border-left: 3px solid var(--cds-interactive, #0f62fe); }
@@ -1677,7 +1656,7 @@ input:disabled {
 .is-dragging .wx-composer { position: relative; z-index: 101; border-color: var(--cds-interactive, #0f62fe); border-style: dashed; }
 
 /* ===== v2.0.12 layout: preview-first canvas, top-right flyouts ===== */
-:root { --flyout-w: 360px; } /* studio.js lines it up with the header actions, 360 to 420 px */
+:root { --flyout-w: 320px; } /* every panel, in every edition: as wide as Launch, Work with AI and ⋮ above it (120 + 152 + 48) */
 .workspace-grid { grid-template-columns: 248px minmax(0, 1fr); }
 .center-split { display: flex; flex-direction: column; grid-template-columns: none; grid-template-rows: none; }
 .center-split .preview-pane { flex: 1; min-height: 0; }
@@ -1957,6 +1936,10 @@ body.is-capturing .preview-pane > .status-msg, body.is-capturing .upload-progres
 .studio-body .shell-actions > #ownerSetupBtn { align-self: center; margin-right: 8px; }
 .studio-body .flyout-toggles { flex: 1 1 0; min-width: 0; display: flex; align-items: stretch; justify-content: flex-end; gap: 0; margin: 0; overflow: hidden; }
 .studio-body .flyout-toggle { flex: none; height: auto; min-height: 44px; padding: 0 15px; gap: 8px; justify-content: center; text-decoration: none; }
+@media (min-width: 821px) {
+  .studio-body .shell-header:not(.hdr-compact) #openSiteBtn { min-width: 120px; }
+  .studio-body .shell-header:not(.hdr-compact) #aiToggle { min-width: 152px !important; }
+}
 /* Squares: device sizes, Reload, Screenshot, ⋮, and every action once labels drop. */
 .studio-body .preview-controls .device-btn,
 .studio-body .preview-controls .icon-btn,
@@ -2129,7 +2112,7 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-heig
 }
 @media (forced-colors: active) {
   :focus-visible { outline: 3px solid Highlight !important; }
-  .bx-btn, .chip-btn, .flyout, .modal, .agent-client { border: 1px solid CanvasText; }
+  .bx-btn, .flyout, .modal, .agent-client { border: 1px solid CanvasText; }
   [aria-selected="true"], [aria-pressed="true"], .is-active { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
@@ -2159,9 +2142,27 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-heig
 @media (forced-colors: active) { .wx-token-light { border: 1px solid CanvasText; } }
 
 /* The file the AI changes, when the site has more than one. */
-.wx-file-row { display: flex; align-items: center; gap: 10px; }
-.wx-file-row .wx-option-label { flex: none; }
-.wx-file-row .wx-select { flex: 1; min-width: 0; text-overflow: ellipsis; }
+
+@media (min-width: 721px) { .flyout #wxModelSelect { padding: 0 26px 0 10px; font-size: 13px; background-position: right 8px center; } }
+
+/* Quick Vibes: pills on one line right above the message box. The line is 44 px high (the touch target), the pills 32. */
+.wx-chips {
+  --fade-left: 0px; --fade-right: 0px;
+  display: flex; align-items: center; gap: 6px; height: 44px; margin: -6px -12px; padding: 0 12px;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: 28px; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+}
+.wx-chips::-webkit-scrollbar { display: none; }
+.wx-chips.has-more-left { --fade-left: 24px; }
+.wx-chips.has-more-right { --fade-right: 24px; }
+.chip-btn {
+  position: relative; isolation: isolate; flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 22px;
+  background: none; color: var(--cds-text-secondary); font: 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
+}
+.chip-btn::before { content: ""; position: absolute; z-index: -1; inset: 6px 0; border: 1px solid var(--cds-border-strong); border-radius: 16px; }
+.chip-btn:hover:not(:disabled) { color: var(--cds-text-primary); }
+.chip-btn:hover:not(:disabled)::before { background: var(--cds-layer-hover); }
 
 /* On a short window the panel scrolls, so Apply & Deploy and the message box stay reachable. */
 .ai-group #aiPanel { overflow-y: auto; }

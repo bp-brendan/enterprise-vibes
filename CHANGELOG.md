@@ -6,17 +6,18 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 
 - **An update no longer makes a second AI project.** The update to v2.5.2 may have added another watsonx.ai project with the same name. The deploy now keeps the project you have, and makes one only on a first deploy or when you ask for a new one with `renew_ai_project` after deleting the old one. Two projects with the same name in watsonx? Check which one **Security Posture → AI project** opens before you delete the other.
 - **The AI builder just says what it changed.** No more "Here is a brief 1-sentence summary of the change:" in front.
-- **A simpler header.** AI builder, History, People and **Launch** (it was Open) are buttons. **Upload**, **Share** and **Export** are now in **⋮**, with Security Posture and Sign Out. The studio opens with the AI builder beside your page.
+- **A simpler header.** Every edition has the same two buttons: **Launch** (it was Open) and **Work with AI**, which holds the AI builder and Agent Connect. Everything else is in **⋮**: **History**, **People**, **Upload**, **Share**, **Export**, Security Posture and Sign Out. The studio opens with the AI builder beside your page.
 - **No more code view.** You can't edit a file's code in the studio any more, so **Save & Deploy** and "unsaved changes" are gone too. Change your site with the AI builder, your own agent, an upload or a repo. Agents and the API still read and write files.
-- **Choose the file the AI changes.** If your site has more than one page or text file, pick it under **File to change**. The preview shows that page.
+- **The AI builder works out which file to change.** It's the page you see, or the one you name ("on the about page"). If your message fits several files, it asks before anything goes to the AI. **Change another file instead** on an answer takes the change back and asks which file. With a single page you never see a file name. If all of a page's styles are in your own stylesheet, a request about looks changes that.
 - **AI suggestions don't get lost.** Each one stays until you apply it, reject it or get a newer one for the same file, also after a failed save, a reload in the same tab or a new sign-in. Signing out clears them in every tab. The **Undo** link goes when you reload; **History** still has the earlier version.
 - **The AI no longer overwrites newer work.** If an agent, a repo or another tab changed the file, the studio says what changed and you choose, before it asks the AI, applies or undoes. For agents and scripts, `PUT /api/site/file` takes an optional `baseSha` that does the same check. A save it refuses doesn't go live.
 - **The studio says only what it knows about a save.** If the answer gets lost, it looks at your site first, and says so if it can't tell.
 - **When the Carbon check refuses a change,** your next message takes the suggestion and its errors along, so "Fix the errors" works.
+- **Quick Vibes are pills by the message box,** on one line that scrolls sideways, so there's more room for the conversation.
 - **AI tokens at a glance.** The AI builder shows how much of this month's free allowance is left. Click it for the exact numbers and the reset date.
-- **History has its own button**, and **Connect a repo** is the second tab in **Upload**.
+- **Connect a repo** is the second tab in **Upload**.
 - **Carbon check results are where you need them:** in the AI builder after an AI change, and in Upload after an upload or a new page.
-- **Narrower panels.** Every panel has the same width, in line with the buttons above it, so you see more of your page.
+- **Narrower panels.** Every panel has the same width in every edition, so you see more of your page.
 - **The preview changes size smoothly.** Switching between full size, tablet and phone now animates in both directions and stays centred; full size used to jump.
 
 ## v2.5.2

@@ -1,6 +1,6 @@
 # Deploy from a repo
 
-Push to your repo and your site updates. Each deploy is saved as a snapshot named after the commit, such as *Deployed from my-org/my-site@1a2b3c4 (main)*, so you can see what's live and roll back from **History**.
+Push to your repo and your site updates. Each deploy is saved as a snapshot named after the commit, such as *Deployed from my-org/my-site@1a2b3c4 (main)*, so you can see what's live and roll back from **⋮ → History**.
 
 There are two ways to connect:
 

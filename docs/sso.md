@@ -5,7 +5,7 @@ Sign in to Enterprise Vibes Clubhouse with your company account: Okta, Microsoft
 Company sign-in never widens access:
 
 - **The studio** still admits only its owner (`admin_email`).
-- **Internal Tools** still admits only the owner and the colleagues you invited in the **People** panel. Colleagues can then use company sign-in instead of a password.
+- **Internal Tools** still admits only the owner and the colleagues you invited in **⋮ → People**. Colleagues can then use company sign-in instead of a password.
 - **If the studio can't confirm that company sign-in is on, SAML sign-ins are refused.** The studio asks App ID every minute; nothing else changes.
 
 It's off by default, and the normal one-click deploy is unchanged.
