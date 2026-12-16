@@ -4,6 +4,22 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
+- **New access when you update: Workplane can create projects in your account.** IBM Cloud checks that permission against the whole account, so **Deploy** was refused before.
+  - **What it gets:** a custom IAM role, **Workplane Project Creator**, for IBM Cloud Projects in the whole account. All Workplanes in the account share it.
+  - **What it can't do:** read, change, deploy, undeploy or delete any existing project. It also lets Workplane read compliance zones, because IAM wants one such action in the role. Everything after the create uses Workplane's access to its own resource group.
+  - **How to turn it off:** set `create_projects = false` and deploy. An Admin then creates each empty project with the name Workplane shows, and Workplane takes it from there.
+  - If whoever deploys Workplane may not set this up, the update still succeeds, and the `project_creation_note` output has the commands an administrator runs once. [More](../docs/team-console.md#creating-projects).
+- **Only your projects:** Workplane lists projects in its own resource group and the ones an Admin added, whatever else its access can see, and reads no others. Members can no longer add a project from another group. If a project from another group is missing after the update, an Admin adds it again under **Start a project → Import an existing project**.
+- **Signed out while a page was open?** The message now has a **Sign in** button. It opens in a second tab, so what you had open or typed is still there when you come back.
+- **Refused by IBM Cloud?** The message names the access that's missing, and no longer tells you to update a Workplane that's up to date.
+- **Self-destruct timer:** a successful teardown was tagged **Teardown failed**, because IBM Cloud removes the record of the deploy once it's undeployed. It's now recognised, and a new deploy still is too. When IBM Cloud is busy with a project, the job waits instead of taking that for "already undeployed".
+- **An undeploy that fails says so:** what went wrong, what's left as far as IBM Cloud says, and what to do. It used to read **Deploy failed**. An undeployed project says **Undeployed**, without the outputs IBM Cloud still lists for it.
+- **Deploys finish with every page closed.** The app could scale to zero between two steps, and the deploy then waited for the next visit. It now stays awake while a deploy runs, for at most two hours. If it can't read how the deploy is going, it stops and says **Can't read its state** instead of showing **Validating** for ever.
+- **Deleted projects** come off the deploy profile's trust, checked hourly where self-destruct timers are on.
+- **Status pulse with no projects** says **No projects yet**, with a **Start a project** button. Projects still being created or deployed no longer count in "healthy".
+- **Project tiles** show the most useful outputs: pinned ones, then the app's own address. A hidden value never takes a row.
+- **Diagrams:** a watsonx.ai project shows as one, with the other AI resources. A resource that Terraform calls "this" shows its module's name.
+
 - **See what a template sets up, and roughly what it costs, before you start** ([docs](../docs/team-console.md#preview-a-template)). **⋯ → Preview diagram and cost** on any template, and **Diagram and cost** on the start form, show two views for the chosen variation, at exactly the version that would deploy. Members see both for team catalog templates.
   - **Publisher's diagram** opens in the same viewer as project diagrams, with zoom, pan, minimap, full screen and download, and closing it brings the panel back where you were. Templates with several diagrams let you switch. The picture always sits on white, and stays a picture: nothing in a publisher's file can run.
   - **What you'll get** draws the publisher's cost estimate in Workplane's diagram style: each service with its plan and monthly cost, the total, and the cost parts when you select one. It says what the total leaves out (services billed by usage, items with no price listed) and when the estimate was made, and never calls anything free.

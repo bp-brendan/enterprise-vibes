@@ -5,7 +5,7 @@ import { sanitizeState } from '../architecture.js';
 import { SCHEMATICS_REGIONS } from './ibmClient.js';
 import { isEmail, OWNER_EMAIL_KEY } from '../../public/ownerEmail.js';
 import { declaredSensitivity, needsDeclaration, shownOutput } from '../outputs.js';
-import { attentionText } from './projectEvents.js';
+import { attentionText, runError } from './projectEvents.js';
 import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
 
 const DEMO_PROJECTS = [
@@ -191,6 +191,22 @@ export function stateLabel(state) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/**
+ * Undeployed: IBM Cloud then has no deployed version and no last deploy on record, and the last undeploy succeeded. The
+ * configuration reads "approved", and its outputs are still listed although nothing is behind them.
+ */
+const isUndeployed = (c) => !c?.deployed_version && !c?.last_deployed && lastUndeploy(c) === 'succeeded' && !/ing$|fail/i.test(String(c?.state || ''));
+
+/** What an undeploy that failed says: IBM Cloud's reason, what's left as far as it knows, and what to do. */
+function undeployFailure(c) {
+  const job = c?.last_undeployed?.job?.summary?.destroy_summary || {};
+  const names = (Array.isArray(job.resources?.failed) ? job.resources.failed : []).map((n) => plainText(String(n), 120)).filter(Boolean);
+  const count = Math.max(names.length, Number(job.failed) || 0);
+  const reason = (runError({ ...c, config_error: undefined, needs_attention_state: [] }) || runError({ ...c, needs_attention_state: [] })).replace(/[.\s]+$/, '');
+  const left = count ? `${count} ${count === 1 ? 'resource is' : 'resources are'} left${names.length ? ` (${names.slice(0, 2).join(', ')}${names.length > 2 ? '…' : ''})` : ''}` : 'Some resources may be left';
+  return `Undeploying didn't finish${reason ? `: ${reason}` : ''}. ${left}. An Admin checks it in IBM Cloud Projects and undeploys it again there.`;
+}
+
 function classifyProjectState(configs = []) {
   const states = configs.map((c) => String(c?.state || '').toLowerCase());
   const attention = [];
@@ -202,7 +218,11 @@ function classifyProjectState(configs = []) {
       }
     }
   }
-  const failed = states.find((s) => ['deploy_failed', 'deploying_failed', 'validating_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed', 'undeploying_failed', 'apply_failed'].includes(s));
+  const failed = states.find((s) => ['deploy_failed', 'deploying_failed', 'validating_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed', 'undeploying_failed', 'undeploy_failed', 'apply_failed'].includes(s));
+  if (/^un(deploy|install)/.test(failed || '')) {
+    const c = configs.find((x) => String(x?.state || '').toLowerCase() === failed);
+    return { status: failed, statusLabel: 'Undeploy failed', statusTone: 'red', needsAttentionState: [{ configName: c.definition?.name || c.name || c.id, event_id: 'undeploy-failed', message: undeployFailure(c) }] };
+  }
   if (failed) {
     return { status: failed, statusLabel: stateLabel(failed), statusTone: 'red', needsAttentionState: attention };
   }
@@ -217,14 +237,18 @@ function classifyProjectState(configs = []) {
   if (states.some((s) => s === 'deployed' || s === 'installed' || s === 'applied')) {
     return { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', needsAttentionState: [] };
   }
+  if (configs.some(isUndeployed)) return { status: 'undeployed', statusLabel: 'Undeployed', statusTone: 'neutral', needsAttentionState: [] };
   return { status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [] };
 }
 
 const MAX_RESOURCE_CONFIGS = 5;
 const MAX_RESOURCES_PER_CONFIG = 25;
 const RESOURCE_CACHE_MS = 60 * 1000;
+/** How the trust Workplane adds ends its description, so it can tell its own from what someone added. */
+const TRUST_NOTE = '(Workplane one click deploy)';
 const TRUST_ATTEMPTS = 4;
 const TRUST_RETRY_MS = 3000;
+const GONE_CHECK_MS = 60 * 1000;
 const NEW_PROJECT_ATTEMPTS = 4;
 const NEW_PROJECT_RETRY_MS = 2000;
 
@@ -386,7 +410,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return Object.defineProperty(body && typeof body === 'object' ? body : {}, '__transactionId', { value: transactionId, enumerable: false });
   }
 
-  /** `alreadyOk`: a 304 or 409 ("the entity is already in the requested state") is an answer, not a failure. */
+  /**
+   * `alreadyOk`: a 304 or 409 ("the entity is already in the requested state") is an answer, not a failure. A 409 is
+   * `busy` too: IBM Cloud also answers it while another run on the configuration hasn't finished.
+   */
   async function apiSend(method, path, payload, { alreadyOk = false } = {}) {
     const token = await iamClient.getAccessToken();
     const res = await fetchImpl(`${config.projectsApiUrl}${path}`, {
@@ -399,7 +426,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) })
     });
     const text = await res.text().catch(() => '');
-    if (alreadyOk && (res.status === 304 || res.status === 409)) return { already: true };
+    if (alreadyOk && (res.status === 304 || res.status === 409)) return { already: true, ...(res.status === 409 ? { busy: true } : {}) };
     if (!res.ok) {
       const err = upstreamError('IBM Cloud Projects', res, { bodyText: text, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502 });
       err.ibmMessage = ibmErrorMessage(text);
@@ -449,10 +476,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         budget -= 1;
         const full = await apiGet(`${base}/${encodeURIComponent(c.id)}`).catch(() => null);
         if (!full) return { ...c, unread: true };
-        const outputs = Array.isArray(full.outputs) ? full.outputs : [];
+        const outputs = Array.isArray(full.outputs) && !isUndeployed({ ...c, ...full }) ? full.outputs : [];
         // IBM left the sensitive flag off some outputs: ask what the template declares before showing them.
         const declared = outputs.some(needsDeclaration) ? await outputDeclarations(full.schematics?.workspace_crn) : {};
-        return { ...c, outputs, declared, inputs: full.definition?.inputs || {}, needs_attention_state: full.needs_attention_state, last_deployed: full.last_deployed, last_undeployed: full.last_undeployed };
+        return { ...c, outputs, declared, inputs: full.definition?.inputs || {}, needs_attention_state: full.needs_attention_state, last_deployed: full.last_deployed, last_undeployed: full.last_undeployed, config_error: full.config_error };
       })
     );
   }
@@ -470,7 +497,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     const withSamples = (await sampleDataEnabled()) ? sampleProjects() : [];
     try {
       const live = await listLiveProjects();
-      return [...(config.projectDiscovery ? await teamOnly(live) : live), ...withSamples];
+      return [...live, ...withSamples];
     } catch (err) {
       // With sample data on, the samples still show when IBM Cloud Projects can't be reached.
       if (withSamples.length && err?.code === 'projects_unavailable') return withSamples;
@@ -479,37 +506,29 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
-   * With project discovery on, Workplane can see every project in the account. The team's list keeps to its own
-   * resource group plus the projects an Admin added; the rest are suggestions (listSuggestions, Admins only).
+   * The team's projects are those in Workplane's own resource group and the ones an Admin added, whatever else its access
+   * lets it see. One whose group isn't known isn't the team's. Takes IBM Cloud's own project records.
    */
-  async function teamOnly(live) {
-    const added = new Set(await importedProjectIds());
-    return live.filter((p) => isTeamProject(p, added));
-  }
-  function isTeamProject(p, added) {
-    if (added.has(p.id)) return true;
-    if (!p.resourceGroupId || !config.resourceGroupId) return true;
-    return p.resourceGroupId === config.resourceGroupId;
-  }
+  const inOwnGroup = (p) => Boolean(config.resourceGroupId) && p?.resource_group_id === config.resourceGroupId;
   async function listSuggestions() {
     if (!config.projectDiscovery) return { enabled: false, suggestions: [] };
     if (config.demoMode) return { enabled: true, suggestions: [] };
-    const live = await listLiveProjects();
-    const added = new Set(await importedProjectIds());
+    const live = await listLiveProjects({ others: true });
     return {
       enabled: true,
       suggestions: live
-        .filter((p) => !isTeamProject(p, added))
         .map((p) => ({ id: p.id, name: p.name, region: p.region, configCount: p.configCount, consoleUrl: p.consoleUrl }))
     };
   }
 
-  async function listLiveProjects() {
+  /** The team's projects with their configurations, or (`others`) the ones it doesn't have. Only those are read further. */
+  async function listLiveProjects({ others = false } = {}) {
     if (!iamClient?.isConfigured()) {
       throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
     }
     try {
-      const items = await apiList('/v1/projects', 'projects');
+      const added = new Set(await importedProjectIds());
+      const items = (await apiList('/v1/projects', 'projects')).filter((p) => (inOwnGroup(p) || added.has(p.id)) !== others);
       const results = [];
       const configsOf = await Promise.all(
         items.map((p) =>
@@ -539,6 +558,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           name: p.definition?.name || p.id,
           region: p.location || config.region,
           resourceGroupId: p.resource_group_id || '',
+          ...(inOwnGroup(p) ? {} : { outsideGroup: true }),
           configCount: configs.length,
           // The teardown job must not take "couldn't read them" for "nothing left to undeploy".
           ...(configsOf[i] ? {} : { configsUnavailable: true }),
@@ -557,8 +577,11 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       }
       if (!timersOn()) return results;
       // Self-destruct timers live only in each project's IBM Cloud tags.
-      const tagged = await Promise.all(results.map(async (r) => withSelfDestruct(r, r.crn ? await getTags(r.crn).catch(() => []) : [])));
-      return tagged;
+      // Workplane runs them only in its own resource group: elsewhere a tag is another team's, and only noted.
+      return await Promise.all(results.map(async (r) => {
+        const timed = withSelfDestruct(r, r.crn ? await getTags(r.crn).catch(() => []) : []);
+        return r.outsideGroup ? { ...r, ...(timed.selfDestruct ? { timerElsewhere: true } : {}) } : timed;
+      }));
     } catch (err) {
       logError('Projects API list failed', err);
       const unavailable = keepUpstream(projectsUnavailableError(err?.message || ''), err);
@@ -626,7 +649,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         // No state in the answer is no answer.
         if (!full?.state) return { id: String(c.id), state: String(c.state || ''), unread: true };
         const now = { ...c, ...full };
-        return { id: String(c.id), state: String(full.state), heldState: heldState(now), lastUndeploy: lastUndeploy(now), deployRun: run(now.last_deployed), undeployRun: run(now.last_undeployed) };
+        return { id: String(c.id), state: String(full.state), heldState: heldState(now), deployedVersion: Boolean(now.deployed_version), lastUndeploy: lastUndeploy(now), deployRun: run(now.last_deployed), undeployRun: run(now.last_undeployed) };
       })
     );
   }
@@ -720,10 +743,14 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return apiPost(`${configPath(projectId, configId)}/deploy`, undefined, { alreadyOk: true });
   }
 
-  /** Undeploy one configuration through IBM Cloud Projects (which runs the Schematics destroy for it). */
+  /**
+   * Undeploy one configuration through IBM Cloud Projects (which runs the Schematics destroy for it). `already`: there's
+   * nothing to undeploy. `busy`: it wasn't started, because another run is still going.
+   */
   async function undeployConfig(projectId, configId) {
     if (config.demoMode) return { state: 'undeploying' };
-    return apiPost(`${configPath(projectId, configId)}/undeploy`, undefined, { alreadyOk: true });
+    const answer = await apiPost(`${configPath(projectId, configId)}/undeploy`, undefined, { alreadyOk: true });
+    return answer.busy ? { busy: true } : answer;
   }
 
   async function schematicsGet(region, path) {
@@ -883,7 +910,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       const res = await changeTrust(trustUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: projectCrn, type: 'crn', description: `IBM Cloud Projects project ${projectName} (Workplane one click deploy)`.slice(0, 250) })
+        body: JSON.stringify({ identifier: projectCrn, type: 'crn', description: `IBM Cloud Projects project ${String(projectName).slice(0, 150)} ${TRUST_NOTE}` })
       });
       if (res.ok) return { ok: true };
       const said = ibmErrorMessage(await res.text().catch(() => ''));
@@ -915,6 +942,58 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return false;
   }
 
+  /**
+   * IBM Cloud checks the permission to create a project against the whole account, so access
+   * to Workplane's resource group isn't enough. Says which permission is missing and the way on without it.
+   */
+  const createRefused = (name) =>
+    `IBM Cloud didn't let Workplane create the project, so nothing was created. ${config.projectCreateRole
+      ? `Creating projects takes permission for the whole account, and the custom role this Workplane has for it (${config.projectCreateRole}) didn't work. An Admin checks in IBM Cloud IAM that it still holds resource-controller.instance.create for IBM Cloud Projects; a new role can take a few minutes.`
+      : 'Creating projects takes permission for the whole account, and this Workplane only has access to its own resource group. An Admin turns it on with the commands in the project_creation_note output of Workplane\'s own IBM Cloud project.'} To go on now, an Admin creates an empty project named “${name}” in the ${config.resourceGroupName} resource group in IBM Cloud Projects. Then try again, and Workplane uses it.`;
+
+  /**
+   * The empty project an Admin made for this one: the same name, in Workplane's own resource group, with no configuration
+   * in it. Null when there is none, or when that can't be told for certain.
+   */
+  async function emptyProjectNamed(name) {
+    const found = (await apiList('/v1/projects', 'projects', 5, { complete: true })).find((p) => inOwnGroup(p) && p.definition?.name === name && !/delet/i.test(String(p.state || '')));
+    if (!found) return null;
+    const configs = await apiList(`/v1/projects/${encodeURIComponent(found.id)}/configs`, 'configs', 5, { complete: true });
+    return configs.length ? null : found;
+  }
+
+  /**
+   * Take projects that no longer exist off the deploy profile's trust: deleting a project in IBM Cloud leaves its CRN
+   * there. Only trust Workplane added itself (by its description) is looked at: what someone added by hand stays.
+   *
+   * A project counts as gone only when it's missing from a complete list read after the trust was, and a minute later (one
+   * created this moment may not be listed yet) IBM Cloud answers 404 for it, right after the same identity could read
+   * another project in the group. A 401 or 403 says nothing about the project: Workplane may have lost its access, and
+   * would take the trust of every live project away. Returns how many.
+   */
+  async function pruneDeployTrust() {
+    if (config.demoMode || !config.projectDeployTrustedProfileId || !config.resourceGroupId || !iamClient?.isConfigured?.()) return 0;
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(trustUrl().replace(/\/crn$/, ''), { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, ibmFresh: true });
+    if (!res.ok) throw upstreamError('IBM Cloud IAM', res, { bodyText: await res.text().catch(() => ''), expose: false });
+    const body = await res.json();
+    const trusted = (Array.isArray(body?.identities) ? body.identities : []).filter((i) => String(i?.description || '').endsWith(TRUST_NOTE)).map((i) => String(i?.identifier || '')).filter((crn) => /^crn:v1:[^:]+:[^:]+:project:/.test(crn));
+    if (!trusted.length) return 0;
+    const projects = await apiList('/v1/projects', 'projects', 10, { complete: true });
+    const listed = new Set(projects.map((p) => String(p.crn || '')));
+    const known = projects.find((p) => p?.id && inOwnGroup(p));
+    const missing = trusted.filter((crn) => !listed.has(crn));
+    if (!missing.length || !known) return 0;
+    const statusOf = (id) => apiGetFresh(`/v1/projects/${encodeURIComponent(id)}`).then(() => 200, (err) => err?.upstream?.status || 0);
+    await sleep(GONE_CHECK_MS);
+    let gone = 0;
+    for (const crn of missing) {
+      if ((await statusOf(known.id)) !== 200) return gone; // no proof of access: stop
+      if ((await statusOf(crn.split(':')[7] || '-')) === 404 && (await removeDeployTrust(crn))) gone += 1;
+    }
+    return gone;
+  }
+
   /** Why a create call failed, in words for everyone; the IDs stay on `err.upstream`. */
   function explainCreate(err, step) {
     const status = err?.upstream?.status;
@@ -923,9 +1002,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       err.friendly = {
         code: 'projects_access',
         message: step === 'project'
-          ? `IBM Cloud didn't let Workplane create the project in the ${config.resourceGroupName} resource group, so nothing was created. Ask an Admin to update Workplane to its latest version in IBM Cloud Projects, which sets the access it needs, then try again.`
-          : "IBM Cloud didn't let Workplane add this template to the project. Ask an Admin to check Workplane's access to the team catalog and to IBM Cloud Projects, then try again."
+          ? createRefused(err.projectName)
+          : "IBM Cloud didn't let Workplane add this template to the project. Workplane needs Editor on IBM Cloud Projects in its resource group and Viewer on the team catalog: an Admin checks both in IBM Cloud IAM (its trusted profile), then you try again."
       };
+      if (step === 'project') err.friendly.code = 'project_create_access';
     } else if (status === 409 || /already exist|unique|duplicate/i.test(err.ibmMessage || '')) {
       err.friendly = { code: 'project_name_taken', message: 'A project or configuration with this name already exists in the IBM Cloud account. Choose another name and try again.' };
     } else if (status === 400 || status === 422) {
@@ -936,9 +1016,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
 
   /**
    * Add the configuration to a new project. A project IBM Cloud just created can answer 404 for a few seconds. If the
-   * configuration can't be added, the empty project is deleted again, so a retry with the same name works.
+   * configuration can't be added, the empty project is deleted again, so a retry with the same name works. One an Admin
+   * made (`keep`) stays.
    */
-  async function createFirstConfig(project, payload) {
+  async function createFirstConfig(project, payload, { keep = false } = {}) {
     const path = `/v1/projects/${encodeURIComponent(project.id)}`;
     for (let attempt = 1; ; attempt += 1) {
       try {
@@ -949,6 +1030,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           continue;
         }
         explainCreate(err, 'config');
+        if (keep) throw err;
         // Only a project that is certainly empty: a refused or timed-out create may still have added the configuration.
         const gone = await apiGetFresh(`${path}/configs?limit=1`)
           .then((list) => Array.isArray(list?.configs) && list.configs.length === 0)
@@ -1020,8 +1102,13 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         monitoring_enabled: true
       }
     };
-    const created = await apiPost('/v1/projects', projectPayload).catch((err) => {
-      throw explainCreate(err, 'project');
+    let madeByAdmin = false;
+    const created = await apiPost('/v1/projects', projectPayload).catch(async (err) => {
+      // Not allowed to create it: an Admin may have made it already, empty, for Workplane to fill.
+      const ready = [401, 403].includes(err?.upstream?.status) ? await emptyProjectNamed(cleanName).catch((e) => (logError('Could not look for an empty project', e), null)) : null;
+      if (!ready) throw explainCreate(Object.assign(err, { projectName: cleanName }), 'project');
+      madeByAdmin = true;
+      return ready;
     });
 
     let configId = '';
@@ -1044,7 +1131,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
             ...(inputs && typeof inputs === 'object' ? inputs : {})
           }
         }
-      });
+      }, { keep: madeByAdmin });
       configId = String(cfg?.id || '');
     }
 
@@ -1073,7 +1160,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
 
   /**
    * Whether this Workplane (its trusted profile) can see a project, for importing one the team was just given access
-   * to. Projects the profile can read show up in listProjects on their own, wherever their resource group is.
+   * to. `own`: it's in Workplane's resource group, so it's on the team's list already; any other, an Admin adds.
    */
   async function checkProjectAccess(projectId) {
     if (config.demoMode) {
@@ -1099,7 +1186,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         };
         demoState.push(proj);
       }
-      return { visible: true, name: proj.name };
+      return { visible: true, own: true, name: proj.name };
     }
     if (!iamClient?.isConfigured()) throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
     const token = await iamClient.getAccessToken();
@@ -1110,7 +1197,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     if ([401, 403, 404].includes(res.status)) return { visible: false };
     if (!res.ok) throw upstreamError('IBM Cloud Projects', res, { bodyText: await res.text().catch(() => '') });
     const body = await res.json().catch(() => ({}));
-    return { visible: true, name: body?.definition?.name || body?.name || projectId };
+    return { visible: true, own: inOwnGroup(body), name: body?.definition?.name || body?.name || projectId };
   }
 
   /**
@@ -1145,6 +1232,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     readTimerTags,
     readTeardownConfigs,
     undeployConfig,
+    pruneDeployTrust,
     getConfigDetail,
     setConfigInput,
     ensureDeployTrust,

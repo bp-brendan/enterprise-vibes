@@ -1049,3 +1049,21 @@ test('selecting a resource fades the connectors that are not its own; exports ne
   assert.ok(!/ opacity=/.test(renderSvg(layout, DEFAULT_DIAGRAM_STYLE, {})));
   assert.ok(!/ opacity=/.test(toCatalogSvg(layout, DEFAULT_DIAGRAM_STYLE, { title: 't' })));
 });
+
+test('a watsonx.ai project made by a REST call is an AI resource; "this" takes its module\'s name', () => {
+  const res = (module, type, name, crn = '') => ({ mode: 'managed', ...(module ? { module } : {}), type, name, instances: [{ attributes: crn ? { crn } : {} }] });
+  const { nodes } = buildGraph(sanitizeState({ resources: [
+    res('module.watsonx_ai.module.configure_project[0]', 'restapi_object', 'configure_project'),
+    res('module.webhooks', 'restapi_object', 'partner'),
+    res('module.team_site', 'ibm_cos_bucket', 'this'),
+    res('', 'ibm_code_engine_project', 'this')
+  ] }));
+  const of = (t, n) => nodes.find((x) => x.type === t && x.address.endsWith(n));
+  const wx = of('restapi_object', 'configure_project');
+  assert.deepEqual([wx.lane, wx.product], ['AI', 'watsonx.ai project']);
+  const other = of('restapi_object', 'partner');
+  assert.deepEqual([other.lane, other.product], ['Other', 'REST API object']);
+  assert.equal(of('ibm_cos_bucket', 'this').name, 'team_site');
+  assert.equal(of('ibm_code_engine_project', 'this').name, 'code_engine_project');
+  assert.equal(of('ibm_cos_bucket', 'this').address, 'module.team_site.ibm_cos_bucket.this', 'the address keeps the real name');
+});

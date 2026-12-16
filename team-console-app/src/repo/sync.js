@@ -1182,15 +1182,16 @@ export function createRepoSync({
   /** Add repo blocks to a status pulse result (before the green summary). */
   function mergePulse(pulse, blocks) {
     if (!pulse || !blocks.length) return pulse;
-    const nonGreen = pulse.blocks.filter((b) => b.tone !== 'green');
+    const last = pulse.blocks.filter((b) => ['no-projects', 'none-running'].includes(b.id));
+    const nonGreen = pulse.blocks.filter((b) => b.tone !== 'green' && !['no-projects', 'none-running'].includes(b.id));
     const healthy = pulse.counts?.healthy ?? 0;
     const green = pulse.blocks.filter((b) => b.tone === 'green' && b.id !== 'all-healthy');
-    if (!green.length) {
-      green.push({ id: 'operational-summary', tone: 'green', badge: `${healthy} Projects`, text: 'operational', actionType: 'external', url: 'https://cloud.ibm.com/status' });
+    if (!green.length && healthy) {
+      green.push({ id: 'operational-summary', tone: 'green', badge: `${healthy} ${healthy === 1 ? 'Project' : 'Projects'}`, text: 'healthy', actionType: 'external', url: 'https://cloud.ibm.com/status' });
     }
     return {
       ...pulse,
-      blocks: [...nonGreen, ...blocks, ...green],
+      blocks: [...nonGreen, ...blocks, ...green, ...last],
       counts: { ...pulse.counts, attention: (pulse.counts?.attention || 0) + blocks.filter((b) => b.tone !== 'neutral').length }
     };
   }

@@ -79,7 +79,7 @@ export function pulseForAgents(pulse, scope) {
   let attention = 0;
   for (const b of pulse.blocks || []) {
     if (b.projectId || b.projectName || b.actionType === 'outputs' || b.id === 'projects-unavailable') continue;
-    if (b.id === 'all-healthy' || b.id === 'operational-summary') continue;
+    if (['all-healthy', 'operational-summary', 'no-projects', 'none-running'].includes(b.id)) continue;
     const { affects: _a, detail: _d, ...rest } = b;
     blocks.push(rest);
     if (b.tone === 'red') urgent += 1;

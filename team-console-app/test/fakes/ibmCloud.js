@@ -6,8 +6,14 @@
 const ACCOUNT = '0123456789abcdef0123456789abcdef'; // pragma: allowlist secret
 const LOCATIONS = ['us-south', 'us-east', 'eu-gb', 'eu-de', 'ca-tor'];
 
-/** What IBM documents Workplane's own profile needs (create a project: Projects Editor, Schematics Editor and Manager, Viewer on the group). */
-export const CONSOLE_ACCESS = { project: ['Viewer', 'Editor'], 'resource-group': ['Viewer'], schematics: ['Editor', 'Manager', 'Reader'], 'deploy-profile': ['Editor'], catalog: ['Editor'] };
+/**
+ * What Workplane's own profile needs: in its resource group, what IBM documents for creating a project (Projects Editor,
+ * Schematics Editor and Manager, Viewer on the group), and for the create alone the custom role
+ * with resource-controller.instance.create on Projects for the whole account (`project-account`). IBM's documentation
+ * doesn't say that last part; a live create without it answered 401, and with it 201.
+ */
+export const CREATE_ROLE = 'Workplane Project Creator';
+export const CONSOLE_ACCESS = { 'project-account': [CREATE_ROLE], project: ['Viewer', 'Editor'], 'resource-group': ['Viewer'], schematics: ['Editor', 'Manager', 'Reader'], 'deploy-profile': ['Editor'], catalog: ['Editor'] };
 /** What the deploy profile needs to run a team catalog template. */
 export const DEPLOY_ACCESS = { 'iam-identity': ['Service ID creator', 'User API key creator', 'Administrator'], 'iam-groups': ['Administrator'], 'resource-group': ['Viewer'], 'all-services': ['Administrator', 'Manager'], catalog: ['Viewer'] };
 /** IBM's one-time service-to-service authorizations for Projects. */
@@ -24,11 +30,11 @@ export function createFakeIbmCloud({
   settleReads = 1,
   newProjectNotFound = 0,
   patchDrops = '', // an input the PATCH loses, as a replace-not-merge surprise would
-  trustConflicts = 0,
-  keepsDeployedVersion = false // the API doesn't say whether deployed_version goes away after an undeploy: be ready for both
+  trustConflicts = 0
 } = {}) {
   const projects = new Map();
   const trust = new Set();
+  const trustNotes = new Map(); // CRN → the description it was added with
   const calls = [];
   const hooks = {};
   let seq = 0;
@@ -43,12 +49,13 @@ export function createFakeIbmCloud({
   const summary = (c) => ({
     id: c.id, version: c.version, state: c.state, ...(c.stateCode ? { state_code: c.stateCode } : {}), created_at: c.at, modified_at: c.at, href: 'https://projects.api.cloud.ibm.com/x', deployment_model: 'project_deployed',
     definition: { name: c.definition.name, description: '', locator_id: c.definition.locator_id }, project: { id: c.projectId },
-    ...(c.deployed || (keepsDeployedVersion && c.holds !== undefined) ? { deployed_version: { state: 'deployed', version: c.version, definition: {}, href: 'x' } } : {})
+    ...(c.deployed ? { deployed_version: { state: c.state === 'undeploying_failed' ? c.state : 'deployed', version: c.version, definition: {}, href: 'x' } } : {})
   });
   const full = (c) => ({
     ...summary(c), is_draft: c.state === 'draft', references: {}, definition: structuredClone(c.definition),
     needs_attention_state: c.attention.map((event, i) => ({ event_id: `6f1c0000-0000-4000-8000-00000000000${i}`, event, severity: 'ERROR', timestamp: c.at })),
-    outputs: c.deployed ? versions[c.definition.locator_id].outputs || [{ name: 'app_url', value: 'https://app.workplane.example', sensitive: false }] : [],
+    // As seen live: the outputs are still listed after an undeploy.
+    outputs: c.holds !== undefined ? versions[c.definition.locator_id].outputs || [{ name: 'app_url', value: 'https://app.workplane.example', sensitive: false }] : [],
     ...(c.workspace ? { schematics: { workspace_crn: c.workspace } } : {}), ...(c.validated ? { last_validated: c.validated } : {}), ...(c.applied ? { last_deployed: c.applied } : {}), ...(c.destroyed ? { last_undeployed: c.destroyed } : {}), ...(c.configError ? { config_error: { message: c.configError } } : {})
   });
   const run = (result, messages, error) => ({ href: 'x', result, job: { id: `us-south.JOB.${(seq += 1)}`, summary: { version: '1', [messages]: error ? { error_messages: [{ message: error }] } : {} } } });
@@ -87,22 +94,29 @@ export function createFakeIbmCloud({
       c.holds = true; // a failed deploy leaves what it made
       c.attention = v.applyError ? ['config.install-job.failed'] : [];
     } else {
+      // As seen live (December 2026). Failed: state and deployed_version say undeploying_failed, last_deployed stays.
+      // Succeeded: state "approved", no deployed_version, and last_deployed is gone. The undeploy's job ID looks unlike
+      // the others, and differs from run to run.
       c.destroyed = run(v.destroyError ? 'failed' : 'succeeded', 'destroy_messages', v.destroyError);
-      c.state = v.destroyError ? 'undeploying_failed' : 'draft';
-      if (!v.destroyError) c.deployed = c.holds = false;
+      c.destroyed.job.id = `.ACTIVITY.${(seq += 1).toString(16).padStart(8, '0')}`;
+      c.state = v.destroyError ? 'undeploying_failed' : 'approved';
+      if (!v.destroyError) {
+        c.deployed = c.holds = false;
+        c.applied = null;
+      }
     }
   }
 
   function projectsApi(method, path, query, body) {
     if (path === '/v1/projects' && method === 'POST') {
-      if (!can(access, 'project', 'Editor', 'Administrator')) return refused('create the project');
+      if (!can(access, 'project-account', CREATE_ROLE, 'Editor', 'Administrator')) return refused('create the project');
       if (!body?.definition?.name || !body.location || !body.resource_group) return problem(400, 'bad_request', 'definition.name, location and resource_group are required.');
       if (!LOCATIONS.includes(body.location)) return problem(400, 'invalid_location', `location must be one of: ${LOCATIONS.join(', ')}.`);
       // A name, not an ID; and the caller must see the group and be able to set up Schematics in it.
       if (!groups[body.resource_group] || !can(access, 'resource-group', 'Viewer', 'Administrator')) return refused(`use the resource group ${body.resource_group}`);
       if (!can(access, 'schematics', 'Manager') || !can(access, 'schematics', 'Editor', 'Administrator')) return refused('set up the project tooling');
       if ([...projects.values()].some((p) => p.definition.name === body.definition.name)) return problem(409, 'conflict', 'A project with this name already exists in the account.');
-      const id = `0000000${(seq += 1)}-ab8e-4c97-b01b-ab5af830be8a`;
+      const id = `${String((seq += 1)).padStart(8, '0')}-ab8e-4c97-b01b-ab5af830be8a`;
       const p = { id, crn: `crn:v1:bluemix:public:project:${body.location}:a/${ACCOUNT}:${id}::`, location: body.location, resource_group: body.resource_group, resource_group_id: groups[body.resource_group], state: 'ready', created_at: 'x', href: 'x', cumulative_needs_attention_view: [], definition: { destroy_on_delete: true, ...body.definition }, configs: new Map(), hidden: newProjectNotFound };
       projects.set(id, p);
       return reply(201, { ...p, configs: [], environments: [], hidden: undefined });
@@ -186,6 +200,8 @@ export function createFakeIbmCloud({
         if (c.state !== 'approved') return problem(400, 'not_approved', 'Only an approved configuration can be deployed.');
         return start('deploy', 'deploying');
       case 'POST undeploy':
+        // Also seen live: 409 while a Schematics action is still running, whatever the configuration's state says.
+        if (c.pending || c.schematicsBusy) return problem(409, 'conflict', 'The config is already in the requested state.');
         if (!c.holds) return reply(304, null);
         return start('undeploy', 'undeploying');
       default:
@@ -194,6 +210,7 @@ export function createFakeIbmCloud({
   }
 
   function iamApi(method, path, body) {
+    if (method === 'GET' && path === `/v1/profiles/${deployProfileId}/identities`) return reply(200, { entity_tag: '1', identities: [...trust].map((identifier) => ({ iam_id: `crn-${identifier}`, identifier, type: 'crn', ...(trustNotes.has(identifier) ? { description: trustNotes.get(identifier) } : {}) })) });
     const m = path.match(/^\/v1\/profiles\/([^/]+)\/identities\/crn(?:\/(.+))?$/);
     if (!m || m[1] !== deployProfileId) return problem(404, 'not_found', 'Profile not found.');
     if (!can(access, 'deploy-profile', 'Editor', 'Administrator')) return problem(403, 'forbidden', 'You are not allowed to perform the requested action.');
@@ -204,6 +221,7 @@ export function createFakeIbmCloud({
     if (method === 'DELETE') return trust.delete(decodeURIComponent(m[2] || '')) ? reply(204) : problem(404, 'not_found', 'Identity not found.');
     if (body?.type !== 'crn' || !/^crn:v1:bluemix:public:project:[a-z-]+:a\/[0-9a-f]{32}:[0-9a-f-]{36}::$/.test(body?.identifier || '')) return problem(400, 'bad_request', 'identifier must be the CRN of a project instance.');
     trust.add(body.identifier);
+    trustNotes.set(body.identifier, body.description || '');
     return reply(200, { iam_id: `crn-${body.identifier}`, identifier: body.identifier, type: 'crn' });
   }
 
@@ -235,8 +253,10 @@ export function createFakeIbmCloud({
     const method = String(opts.method || 'GET').toUpperCase();
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     calls.push({ method, host: u.host, path: u.pathname, body });
-    // Tests step in here: something else happens at this moment, or ('down') this call fails.
-    if ((await hooks.before?.({ method, host: u.host, path: u.pathname })) === 'down') return problem(503, 'unavailable', 'The service is temporarily unavailable.');
+    // Tests step in here: something else happens at this moment, or this call fails ('down', or a status).
+    const step = await hooks.before?.({ method, host: u.host, path: u.pathname });
+    if (step === 'down') return problem(503, 'unavailable', 'The service is temporarily unavailable.');
+    if (Number.isInteger(step)) return step === 401 ? refused('view the project') : problem(step, 'refused', 'Refused.');
     if (u.host === 'projects.api.cloud.ibm.com') return projectsApi(method, u.pathname, u.searchParams, body);
     if (u.host === 'iam.cloud.ibm.com') return iamApi(method, u.pathname, body);
     if (u.host === 'tags.global-search-tagging.cloud.ibm.com') return tagging(method, u.pathname, u.searchParams, body);
@@ -258,5 +278,13 @@ export function createFakeIbmCloud({
     Object.assign(c, { state: 'deployed', deployed: true, holds: true, attention: [], pending: null });
   }
 
-  return { hooks, finish, deployInConsole, fetch: fetchImpl, calls, projects, trust, tags, groups, iamClient: { isConfigured: () => true, getAccessToken: async () => 'token' } };
+  /** An Admin makes an empty project in IBM Cloud Projects itself. */
+  function createInConsole(name, group = Object.keys(groups)[0], extra = {}) {
+    const id = `${String((seq += 1)).padStart(8, '0')}-ab8e-4c97-b01b-ab5af830be8a`;
+    const p = { id, crn: `crn:v1:bluemix:public:project:us-south:a/${ACCOUNT}:${id}::`, location: 'us-south', resource_group: group, resource_group_id: groups[group] || 'another-group', state: 'ready', created_at: 'x', href: 'x', cumulative_needs_attention_view: [], definition: { name, destroy_on_delete: true }, configs: new Map(), hidden: 0, ...extra };
+    projects.set(id, p);
+    return p;
+  }
+
+  return { trustNotes, hooks, finish, deployInConsole, createInConsole, fetch: fetchImpl, calls, projects, trust, tags, groups, iamClient: { isConfigured: () => true, getAccessToken: async () => 'token' } };
 }

@@ -63,6 +63,7 @@ export function projectNotices(project, { nodes = [], incidents = [], keywordsOf
     .map((n) => ({ key: String(n?.event_id || ''), text: String(n?.message || n?.event_id || n || '').trim() }))
     .filter((n) => n.text);
   const failed = /fail/i.test(`${p.status || ''} ${p.statusLabel || ''}`);
+  const failTitle = /undeploy|uninstall/i.test(`${p.status || ''} ${p.statusLabel || ''}`) ? 'Undeploy failed' : 'Deploy failed';
   // While a new run is under way, the last run's failure is history: it comes back only if this one fails too.
   const working = Boolean(workState(p));
   for (const a of attention) {
@@ -70,13 +71,13 @@ export function projectNotices(project, { nodes = [], incidents = [], keywordsOf
     if (/drift/i.test(a.text)) {
       out.push({ id: `drift:${hash(a.text)}`, kind: 'drift', severity: 'yellow', title: 'Drift', text: a.text.slice(0, 200), nodes: driftNodes(nodes, a.text) });
     } else if (/fail/i.test(`${a.key} ${a.text}`)) {
-      out.push({ id: `failed:${a.key || hash(a.text)}`, kind: 'failed', severity: 'red', title: 'Deploy failed', text: a.text.slice(0, 200), nodes: [] });
+      out.push({ id: `failed:${a.key || hash(a.text)}`, kind: 'failed', severity: 'red', title: failTitle, text: a.text.slice(0, 200), nodes: [] });
     } else {
       out.push({ id: `attention:${a.key || hash(a.text)}`, kind: 'attention', severity: p.statusTone === 'red' ? 'red' : 'yellow', title: 'Needs attention', text: a.text.slice(0, 200), nodes: [] });
     }
   }
   if (!attention.length && !failed && p.statusTone === 'yellow') out.push({ id: 'attention:project', kind: 'attention', severity: 'yellow', title: 'Needs attention', text: String(p.statusLabel || 'Needs attention'), nodes: [] });
-  if (failed && !out.some((n) => n.kind === 'failed')) out.push({ id: 'failed:project', kind: 'failed', severity: 'red', title: 'Deploy failed', text: String(p.statusLabel || 'The last deploy failed'), nodes: [] });
+  if (failed && !out.some((n) => n.kind === 'failed')) out.push({ id: 'failed:project', kind: 'failed', severity: 'red', title: failTitle, text: String(p.statusLabel || 'The last deploy failed'), nodes: [] });
   const sd = p.selfDestruct;
   if (sd?.expiresAt && !sd.tornDownAt) {
     const left = new Date(sd.expiresAt).getTime() - now;

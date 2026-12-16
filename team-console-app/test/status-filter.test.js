@@ -145,7 +145,7 @@ test('out-of-region notices do not mark an app tile, and excluded apps never get
   const pulse = await svc.getStatusPulse({ apps: APPS, appsCount: 4 });
   assert.equal(pulse.appStatuses['code-engine'], undefined);
   assert.equal(pulse.appStatuses.power, undefined);
-  assert.equal(pulse.blocks.at(-1).badge, 'All clear');
+  assert.deepEqual([pulse.counts.urgent, pulse.counts.attention], [0, 0]);
 });
 
 test('a legacy custom app statusUrl is ignored (feeds removed) and project attention pluralizes cleanly', async () => {
