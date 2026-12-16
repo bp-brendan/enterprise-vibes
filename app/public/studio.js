@@ -10,8 +10,8 @@
   const state = {
     manifest: null,
     contents: {},
-    activePath: 'index.html',
-    dirty: false,
+    activePath: 'index.html', // the file the AI builder changes
+    previewPage: 'index.html', // the page the preview shows
     pendingVibe: null,
     posture: null,
     agentGuide: null,
@@ -34,7 +34,6 @@
     chooseFileBtn: $('chooseFileBtn'),
     workingWithAiBtn: $('workingWithAiBtn'),
     fileInput: $('fileInput'),
-    fileList: $('fileList'),
     versionList: $('versionList'),
     versionModal: $('versionModal'),
     versionModalTitle: $('versionModalTitle'),
@@ -44,38 +43,27 @@
     versionDiffStats: $('versionDiffStats'),
     versionRestoreFileBtn: $('versionRestoreFileBtn'),
     versionRestoreAllBtn: $('versionRestoreAllBtn'),
-    tabFiles: $('tabFiles'),
-    tabVersions: $('tabVersions'),
-    filesPane: $('filesPane'),
-    versionsPane: $('versionsPane'),
-    newFileName: $('newFileName'),
-    addFileBtn: $('addFileBtn'),
-    activeFileLabel: $('activeFileLabel'),
-    activeFileSelect: $('activeFileSelect'),
     uploadProgress: $('uploadProgress'),
     uploadProgressTitle: $('uploadProgressTitle'),
     uploadProgressList: $('uploadProgressList'),
-    dirtyBadge: $('dirtyBadge'),
     statusMsg: $('statusMsg'),
-    codeEditor: $('codeEditor'),
-    centerSplit: $('centerSplit'),
-    uploadToggle: $('uploadToggle'),
+    uploadFlyout: $('uploadFlyout'),
     uploadPanel: $('uploadPanel'),
-    codeToggle: $('codeToggle'),
-    shareToggle: $('shareToggle'),
+    uploadItem: $('uploadItem'),
+    historyPanel: $('historyPanel'),
+    historyToggle: $('historyToggle'),
     sharePanel: $('sharePanel'),
-    codeFlyout: $('codeFlyout'),
+    shareItem: $('shareItem'),
+    exportPanel: $('exportPanel'),
+    exportItem: $('exportItem'),
     aiFlyout: $('aiFlyout'),
     peopleFlyout: $('peopleFlyout'),
     exportZipDataNote: $('exportZipDataNote'),
     aiToggle: $('aiToggle'),
-    historyPanel: $('historyPanel'),
-    codePanel: $('codePanel'),
     aiPanel: $('aiPanel'),
     viewportTablet: $('viewportTablet'),
     moreMenuBtn: $('moreMenuBtn'),
     moreMenu: $('moreMenu'),
-    saveBtn: $('saveBtn'),
     previewStage: $('previewStage'),
     previewFrame: $('previewFrame'),
     viewportDesktop: $('viewportDesktop'),
@@ -134,8 +122,17 @@
     shareMsg: $('shareMsg'),
     wxModelSelect: $('wxModelSelect'),
     wxModeTag: $('wxModeTag'),
-    tokenMeterText: $('tokenMeterText'),
-    tokenMeterFill: $('tokenMeterFill'),
+    wxTokens: $('wxTokens'),
+    wxTokenPill: $('wxTokenPill'),
+    wxTokenPop: $('wxTokenPop'),
+    wxTokenLight: $('wxTokenLight'),
+    wxTokenLeft: $('wxTokenLeft'),
+    wxTokenResets: $('wxTokenResets'),
+    wxTokenStatus: $('wxTokenStatus'),
+    wxTokenResetText: $('wxTokenResetText'),
+    wxTokenNumbers: $('wxTokenNumbers'),
+    wxFileRow: $('wxFileRow'),
+    wxFileSelect: $('wxFileSelect'),
     wxDisabledNotice: $('wxDisabledNotice'),
     wxMessages: $('wxMessages'),
     wxPendingBox: $('wxPendingBox'),
@@ -172,8 +169,6 @@
     carbonTemplateFile: $('carbonTemplateFile'),
     carbonTemplateCreateBtn: $('carbonTemplateCreateBtn'),
     carbonTemplateMsg: $('carbonTemplateMsg'),
-    viewportTablet: $('viewportTablet'),
-    moreMenuBtn: $('moreMenuBtn'),
     shareModeTag: $('shareModeTag'),
     shareTeamBox: $('shareTeamBox'),
     shareTeamUrl: $('shareTeamUrl'),
@@ -256,7 +251,6 @@
     } catch {
       /* storage unavailable */
     }
-    state.dirty = false; // don't block the redirect with the unsaved-changes prompt
     window.location.href = '/auth/login';
     return true;
   }
@@ -344,30 +338,6 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Dirty state guards
-  // ---------------------------------------------------------------------------
-
-  function setDirty(dirty) {
-    state.dirty = dirty;
-    els.dirtyBadge.classList.toggle('hidden', !dirty);
-  }
-
-  function dirtyWarning() {
-    return state.dirty ? `\n\nYou also have unsaved changes in ${state.activePath} that will be lost.` : '';
-  }
-
-  function confirmDiscard() {
-    if (!state.dirty) return true;
-    return window.confirm(`You have unsaved changes in ${state.activePath}. Discard them?`);
-  }
-
-  window.addEventListener('beforeunload', (e) => {
-    if (!state.dirty) return;
-    e.preventDefault();
-    e.returnValue = '';
-  });
-
-  // ---------------------------------------------------------------------------
   // Owner preview (short-lived /s/<previewToken>/ URL)
   // ---------------------------------------------------------------------------
 
@@ -415,6 +385,9 @@
 
   function cacheBusted(url) {
     const u = new URL(url, window.location.href);
+    if (state.previewPage !== 'index.html') {
+      u.pathname = `${u.pathname.replace(/\/$/, '')}/${state.previewPage.split('/').map(encodeURIComponent).join('/')}`;
+    }
     u.searchParams.set('t', String(Date.now()));
     return u.toString();
   }
@@ -459,7 +432,7 @@
     refreshPreviewUrl(true)
       .then((url) => {
         const w = window.open(url, '_blank', 'noopener,noreferrer');
-        if (!w) setStatus('Preview link refreshed. Press "Open" again to open it.');
+        if (!w) setStatus('Preview link refreshed. Press "Launch" again to open it.');
       })
       .catch((err) => setStatus(err.message, true));
   });
@@ -535,96 +508,37 @@
   // Files + versions
   // ---------------------------------------------------------------------------
 
-  async function deleteFile(filePath) {
-    const ok = window.confirm(
-      `Delete ${filePath} from your live site?\n\nThis takes effect right away. You can bring it back by restoring an earlier snapshot from Versions.` +
-        (state.activePath === filePath ? dirtyWarning() : '')
+  const fileMeta = (filePath) => state.manifest?.files.find((f) => f.path === filePath);
+  /** The text of a file as it is on the site, with plain line breaks: what the AI is given and compared with. */
+  const fileText = (filePath) => String(state.contents[filePath] ?? '').replace(/\r\n?/g, '\n');
+
+  /** The AI builder names the file it changes, and lets the owner choose when the site has several text files. */
+  function renderFileChoice() {
+    const editable = (state.manifest?.files || []).filter((f) => f.editable);
+    els.wxFileSelect.replaceChildren(
+      ...editable.map((f) => {
+        const opt = document.createElement('option');
+        opt.value = f.path;
+        opt.textContent = f.path;
+        return opt;
+      })
     );
-    if (!ok) return;
-    try {
-      await apiJson(`/api/site/file?path=${encodeURIComponent(filePath)}`, { method: 'DELETE' });
-      if (state.activePath === filePath) {
-        state.activePath = 'index.html';
-        setDirty(false);
-      }
-      await refreshWorkspace();
-      reloadPreview();
-      setStatus(`Deleted ${filePath}`);
-    } catch (err) {
-      setStatus(err.message, true);
-    }
+    els.wxFileSelect.value = state.activePath;
+    els.wxFileRow.classList.toggle('hidden', editable.length < 2);
+    els.wxPrompt.placeholder = `Ask watsonx.ai to change ${state.activePath}…`;
   }
 
-  function renderFileMenu(files) {
-    if (!els.activeFileSelect) return; // no file menu: edits happen in the preview, the AI and the Code panel
-    els.activeFileSelect.replaceChildren();
-    for (const file of files) {
-      const opt = document.createElement('option');
-      opt.value = file.path;
-      opt.textContent = file.editable ? file.path : `${file.path} (binary)`;
-      els.activeFileSelect.appendChild(opt);
-    }
-    els.activeFileSelect.value = state.activePath;
-  }
-
-  function renderFiles() {
-    els.fileList.replaceChildren();
-    const files = state.manifest?.files || [];
-    renderFileMenu(files);
-    for (const file of files) {
-      const li = document.createElement('li');
-      li.className = `file-item ${file.path === state.activePath ? 'active' : ''}`;
-
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'file-open';
-      if (file.path === state.activePath) openBtn.setAttribute('aria-current', 'true');
-
-      const nameDiv = document.createElement('span');
-      nameDiv.className = 'file-name';
-      nameDiv.textContent = file.path;
-
-      const metaDiv = document.createElement('span');
-      metaDiv.className = 'file-meta';
-      metaDiv.textContent = `${file.size} B${file.editable ? '' : ' · binary'}${file.path === state.activePath ? ' · open' : ''}`;
-
-      openBtn.append(nameDiv, metaDiv);
-      openBtn.addEventListener('click', () => selectFile(file.path));
-      li.appendChild(openBtn);
-
-      if (file.path !== 'index.html') {
-        const del = document.createElement('button');
-        del.className = 'file-del';
-        del.type = 'button';
-        del.title = `Delete ${file.path}`;
-        del.setAttribute('aria-label', `Delete ${file.path}`);
-        del.textContent = '✕';
-        del.addEventListener('click', () => deleteFile(file.path));
-        li.appendChild(del);
-      }
-
-      els.fileList.appendChild(li);
-    }
-  }
-
-  function showFile(filePath) {
+  /** Choose the file to change. The preview follows to a page; for styles and scripts it stays on the page it shows. */
+  function setActiveFile(filePath) {
     state.activePath = filePath;
-    els.activeFileLabel.textContent = filePath;
-    const fileMeta = state.manifest?.files.find((f) => f.path === filePath);
-    if (fileMeta && fileMeta.editable) {
-      els.codeEditor.disabled = false;
-      els.codeEditor.value = state.contents[filePath] ?? '';
-    } else {
-      els.codeEditor.disabled = true;
-      els.codeEditor.value = `/* Binary asset (${filePath}) — can't be edited here; it appears in the preview. */`;
-    }
-    setDirty(false);
-    renderFiles();
+    if (/\.html?$/i.test(filePath)) state.previewPage = filePath;
+    renderFileChoice();
   }
 
-  els.activeFileSelect?.addEventListener('change', () => {
-    const wanted = els.activeFileSelect.value;
-    if (!selectFile(wanted)) els.activeFileSelect.value = state.activePath;
+  els.wxFileSelect.addEventListener('change', () => {
+    const shown = state.previewPage;
+    setActiveFile(els.wxFileSelect.value);
+    if (state.previewPage !== shown) reloadPreview();
   });
 
   // Upload progress: shown only while an upload runs and briefly after, then dismissed.
@@ -651,35 +565,23 @@
     }
   }
 
-  // User-initiated file switch: guard unsaved edits.
-  function selectFile(filePath) {
-    if (filePath === state.activePath) return true;
-    if (!confirmDiscard()) return false;
-    showFile(filePath);
-    return true;
-  }
-
   async function refreshWorkspace() {
     const data = await apiJson('/api/site');
     state.manifest = data.manifest;
     state.contents = data.contents || {};
-    if (!state.manifest.files.some((f) => f.path === state.activePath)) {
-      state.activePath = 'index.html';
-    }
-    showFile(state.activePath);
+    if (!fileMeta(state.previewPage)) state.previewPage = 'index.html';
+    setActiveFile(fileMeta(state.activePath) ? state.activePath : 'index.html');
     await refreshVersions();
   }
 
   async function restoreVersion(ver) {
     const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
     const ok = window.confirm(
-      `Restore the snapshot from ${when}?\n\nThis replaces your whole live site with that version. Your current site is kept as a snapshot, so you can switch back.` +
-        dirtyWarning()
+      `Restore the snapshot from ${when}?\n\nThis replaces your whole live site with that version. Your current site is kept as a snapshot, so you can switch back.`
     );
     if (!ok) return false;
     try {
       await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, { method: 'POST', body: '{}' });
-      setDirty(false);
       await refreshWorkspace();
       reloadPreview();
       setStatus(`Restored the version from ${when}`);
@@ -693,8 +595,7 @@
   async function restoreVersionFile(ver, filePath) {
     const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
     const ok = window.confirm(
-      `Restore ${filePath} as it was on ${when}?\n\nOnly this file changes; the rest of your site stays as it is. The current site is kept in Versions.` +
-        (state.dirty && state.activePath === filePath ? dirtyWarning() : '')
+      `Restore ${filePath} as it was on ${when}?\n\nOnly this file changes; the rest of your site stays as it is. The current site is kept in History.`
     );
     if (!ok) return false;
     try {
@@ -702,7 +603,6 @@
         method: 'POST',
         body: JSON.stringify({ path: filePath })
       });
-      if (state.activePath === filePath) setDirty(false);
       await refreshWorkspace();
       reloadPreview();
       setStatus(`Restored ${filePath} from ${when}`);
@@ -904,14 +804,46 @@
   // Posture + watsonx availability
   // ---------------------------------------------------------------------------
 
-  function updateTokenMeter(watsonxInfo) {
-    const limit = watsonxInfo?.monthlyTokenLimit || 300000;
-    const used = watsonxInfo?.usage?.totalTokens || 0;
-    const pct = Math.min(100, Math.round((used / limit) * 100));
-    els.tokenMeterText.textContent = `${used.toLocaleString()} / ${limit.toLocaleString()}`;
-    els.tokenMeterFill.style.width = `${pct}%`;
-    showTokenLimit(used >= limit);
+  // The monthly AI allowance: a small pill that says how much is left; the numbers and the reset date are a click away.
+  function updateTokenMeter(wx) {
+    const m = window.TokenMeter.describe({
+      used: wx?.usage?.totalTokens,
+      limit: wx?.monthlyTokenLimit,
+      month: wx?.usage?.month,
+      blocked: state.wxAccountUsedUp
+    });
+    const resets = new Date(`${m.resets}T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' });
+    els.wxTokens.classList.toggle('hidden', wx?.enabled === false);
+    els.wxTokenLight.className = `wx-token-light is-${m.tone}`;
+    els.wxTokenLeft.textContent = m.left;
+    els.wxTokenResets.textContent = `, resets ${resets}`;
+    els.wxTokenStatus.textContent = m.status;
+    els.wxTokenResetText.textContent = `Resets ${resets} (UTC)`;
+    els.wxTokenNumbers.textContent = m.numbers;
+    showTokenLimit(m.usedUp);
   }
+
+  function setTokenPop(open) {
+    els.wxTokenPop.hidden = !open;
+    els.wxTokenPill.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  const tokenPopOpen = () => !els.wxTokenPop.hidden;
+  els.wxTokenPill.addEventListener('click', () => setTokenPop(!tokenPopOpen()));
+  // Capture: Escape closes the details first, and the panel only on the next press.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !tokenPopOpen()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setTokenPop(false);
+    els.wxTokenPill.focus();
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (tokenPopOpen() && !els.wxTokens.contains(e.target)) setTokenPop(false);
+  });
+  els.wxTokens.addEventListener('focusout', (e) => {
+    if (e.relatedTarget && !els.wxTokens.contains(e.relatedTarget)) setTokenPop(false);
+  });
+  window.addEventListener('blur', () => setTokenPop(false)); // a click in the preview goes to its own window
 
   // Out of free tokens: say so, and point to connecting the owner's own coding agent instead.
   function showTokenLimit(show) {
@@ -927,9 +859,9 @@
     els.wxDisabledNotice.classList.toggle('hidden', !disabled);
     if (disabled) {
       els.wxDisabledNotice.textContent =
-        'ⓘ The AI assistant is turned off for this deployment, so it can\'t suggest changes. You can still edit, save and share your site. To turn it on, set enable_watsonx_ai to true in IBM Cloud Projects, then validate and deploy.';
+        'ⓘ The AI assistant is turned off for this deployment, so it can\'t suggest changes. You can still upload and share your site, or connect your own agent. To turn it on, set enable_watsonx_ai to true in IBM Cloud Projects, then validate and deploy.';
     }
-    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
+    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxFileSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
       el.disabled = Boolean(disabled);
     }
     if (state.wxLimitReached) showTokenLimit(true);
@@ -1062,6 +994,7 @@
         els.wxModelSelect.appendChild(opt);
       }
     }
+    state.wxAccountUsedUp = false;
     updateTokenMeter(wx);
     applyWatsonxAvailability(wx);
     applyDesignMode(posture);
@@ -1111,43 +1044,38 @@
   // Save + upload
   // ---------------------------------------------------------------------------
 
-  async function saveFile(filePath, content, summary, { via, model } = {}) {
+  /**
+   * Publishes one file. Throws when it isn't saved, with `designReport` on the error when the Carbon check refused it.
+   * `onReport` gets the check's findings for a file that was saved.
+   */
+  async function saveFile(filePath, content, summary, { via, model, onReport } = {}) {
     let result;
     try {
       result = await apiJson('/api/site/file', {
         method: 'PUT',
-        body: JSON.stringify({
-          path: filePath,
-          content,
-          summary: summary || `Edited ${filePath}`,
-          ...(via ? { via, model } : {})
-        })
+        body: JSON.stringify({ path: filePath, content, summary, ...(via ? { via, model } : {}) })
       });
     } catch (err) {
       if (err.status === 422 && err.data?.designReport) {
-        renderDesignReport(err.data.designReport, { rejected: true });
-        throw new Error(`Not saved: ${filePath} failed the Carbon check. Fix the errors listed above the editor, then save again.`);
+        const refused = new Error(`${filePath} failed the Carbon check, so it wasn't saved.`);
+        refused.designReport = err.data.designReport;
+        throw refused;
       }
       throw err;
     }
-    setDirty(false);
-    state.activePath = filePath;
-    await refreshWorkspace();
+    // It's live now: a failed refresh after this must not read as a failed save.
+    state.manifest = result.manifest || state.manifest;
+    state.contents[filePath] = content;
+    setActiveFile(filePath);
+    await refreshWorkspace().catch(() => {});
     reloadPreview();
     let message = `Saved and deployed ${filePath}`;
-    if (result?.designReport) {
-      renderDesignReport(result.designReport);
+    if (result.designReport) {
+      onReport?.(result.designReport);
       message += ` · ${designCountsText(result.designReport)}`;
-    } else {
-      hideDesignReport();
     }
     setStatus(message);
     return message;
-  }
-
-  async function saveActiveFile(summary) {
-    if (els.codeEditor.disabled) return;
-    await saveFile(state.activePath, els.codeEditor.value, summary);
   }
 
   function replacesWholeSite(name) {
@@ -1199,15 +1127,12 @@
             ? `${main.name} replaces your WHOLE site with the files in this ZIP. Every current file is removed.`
             : `${main.name} replaces your WHOLE site: every current file (CSS, scripts, images, other pages) is removed and it becomes index.html.`) +
           (extras.length ? ` The other ${extras.length} file${extras.length === 1 ? ' is' : 's are'} added next to it.` : '') +
-          ' Your current site is kept as a snapshot in Versions, so you can restore it.' +
-          dirtyWarning()
+          ' Your current site is kept as a snapshot in History, so you can restore it.'
       );
       if (!ok) {
         setStatus('Upload cancelled');
         return;
       }
-    } else if (!main && state.dirty && files.some((f) => f.name === state.activePath) && !confirmDiscard()) {
-      return;
     }
 
     const label = files.length === 1 ? files[0].name : `${files.length} files`;
@@ -1246,31 +1171,21 @@
       }
       if (err.status === 422 && err.data?.designReport) {
         renderDesignReport(err.data.designReport, { rejected: true });
-        throw new Error(`Not uploaded: a file failed the Carbon check. See the list above the editor.`);
+        throw new Error('Not uploaded: a file failed the Carbon check. Upload lists what to fix.');
       }
       throw err;
     }
 
-    if (main) {
-      state.activePath = 'index.html';
-      setDirty(false);
-    }
-    if (state.dirty) {
-      // Keep the user's unsaved editor text while refreshing the file list.
-      const keep = els.codeEditor.value;
-      await refreshWorkspace();
-      els.codeEditor.value = keep;
-      setDirty(true);
-    } else {
-      await refreshWorkspace();
-    }
+    if (main) setActiveFile('index.html');
+    await refreshWorkspace();
     reloadPreview();
     showUploadProgress('done', `Hosted ${hosted.length} file${hosted.length === 1 ? '' : 's'}`, hosted);
     const dataNote = mainResult?.dataBackupFound && typeof mainResult.dataNote === 'string' ? ` · ${mainResult.dataNote}` : '';
     const skipped = (skippedZips.length ? ` · skipped ${skippedZips.map((f) => f.name).join(', ')} (one .zip at a time)` : '') + dataNote;
+    renderDesignReport(mainResult?.designReport);
     if (mainResult?.designReport) {
-      renderDesignReport(mainResult.designReport);
-      setStatus(`Hosted ${label} · ${designCountsText(mainResult.designReport)}${skipped}`);
+      const more = !els.designReportBox.classList.contains('hidden') && openFlyoutName !== 'upload' ? ' (listed in Upload)' : '';
+      setStatus(`Hosted ${label} · ${designCountsText(mainResult.designReport)}${more}${skipped}`);
     } else {
       setStatus(`Hosted ${label}${skipped}`);
     }
@@ -1350,7 +1265,7 @@
     const diff = lineDiff(oldText, newText);
     box.replaceChildren();
     if (diff.tooLarge) {
-      stats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). ${box === els.wxDiff ? 'Review it in the editor after applying, or restore from Versions if needed.' : ''}`;
+      stats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). ${box === els.wxDiff ? 'Check it in the preview after applying; Undo or History brings the old file back.' : ''}`;
       box.classList.add('hidden');
       return;
     }
@@ -1388,7 +1303,7 @@
       if (rendered >= DIFF_MAX_RENDERED_LINES) {
         const s = document.createElement('span');
         s.className = 'diff-line diff-skip';
-        s.textContent = `  … diff truncated${box === els.wxDiff ? '; apply to see the full file in the editor' : ''} …\n`;
+        s.textContent = `  … diff truncated …\n`;
         frag.appendChild(s);
         skipped = 0;
         break;
@@ -1423,7 +1338,7 @@
   }
 
   // "Apply changes automatically" (on by default, remembered in this browser). Every save keeps a snapshot in
-  // Versions, and each applied change offers Undo.
+  // History, and each applied change offers Undo.
   const AUTO_APPLY_KEY = 'ev.autoApply';
   try {
     els.wxAutoApply.checked = localStorage.getItem(AUTO_APPLY_KEY) !== '0';
@@ -1460,13 +1375,12 @@
     if (state.wxDisabled) return;
     const prompt = els.wxPrompt.value.trim();
     if (!prompt) return;
-    if (els.codeEditor.disabled) {
-      appendWxMessage('Open a text file (HTML, CSS, JS…) first: the assistant edits the file that is open in the editor.', 'error');
+    const filePath = state.activePath;
+    if (!fileMeta(filePath)?.editable) {
+      appendWxMessage(`The AI can't change ${filePath}. It works on text files (HTML, CSS, JS…).`, 'error');
       return;
     }
-
-    const filePath = state.activePath;
-    const baseContent = els.codeEditor.value;
+    const baseContent = fileText(filePath);
     const template = state.design.system === 'carbon' ? els.wxTemplateSelect.value : '';
     const autoApply = els.wxAutoApply.checked;
     if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
@@ -1521,7 +1435,10 @@
     } catch (err) {
       waiting.remove();
       appendWxMessage(err.message, 'error');
-      if (/allowance .* is used up/i.test(err.message)) showTokenLimit(true);
+      if (/allowance .* is used up/i.test(err.message)) {
+        state.wxAccountUsedUp = true;
+        updateTokenMeter(state.posture?.watsonx);
+      }
     } finally {
       setGenerating(false);
     }
@@ -1531,17 +1448,15 @@
   async function applyPending(pending, { auto = false } = {}) {
     if (!pending) return false;
     const target = pending.filePath;
-    const meta = state.manifest?.files.find((f) => f.path === target);
-    if (!meta || !meta.editable) {
+    if (!fileMeta(target)?.editable) {
       appendWxMessage(`Can't apply: ${target} no longer exists in your site. Ask again.`, 'error');
       return false;
     }
     if (state.activePath !== target) {
-      if (!selectFile(target)) return false; // user kept their unsaved work elsewhere
+      setActiveFile(target);
       setStatus(`Switched to ${target} to apply the change`);
     }
-    const current = els.codeEditor.value;
-    if (current !== pending.baseContent) {
+    if (fileText(target) !== pending.baseContent) {
       if (auto) {
         appendWxMessage(`${target} changed while watsonx.ai was working, so the change was not applied automatically. Review it below.`, 'assistant');
         return false;
@@ -1554,20 +1469,26 @@
     const summary = `watsonx.ai (${pending.modelId}): ${pending.summary}`;
     els.wxApplyBtn.disabled = true;
     try {
-      els.codeEditor.value = pending.code;
-      setDirty(true);
-      const saved = await saveFile(target, pending.code, summary, { via: 'ai', model: pending.modelId });
+      const saved = await saveFile(target, pending.code, summary, {
+        via: 'ai',
+        model: pending.modelId,
+        onReport: (report) => appendWxReport(target, report)
+      });
       const tplMeta = pending.carbon?.template ? (state.carbonTemplates || []).find((t) => t.name === pending.carbon.template) : null;
       const dataNote = await ensureTemplateCollection(tplMeta?.data);
       if (dataNote) setStatus(`${saved}. ${dataNote}`);
       clearPending();
       return true;
     } catch (err) {
-      // Put the editor back so a refused change doesn't linger as unsaved text.
-      els.codeEditor.value = current;
-      setDirty(current !== (state.contents[target] ?? current));
-      setStatus(err.message, true);
-      if (auto) appendWxMessage(err.message, 'error');
+      // The suggestion stays in the review box, so it can be applied again or rejected.
+      setStatus(`Not applied. ${err.message}`, true);
+      if (err.designReport) renderWxDesignReport(err.designReport, pending.carbon);
+      appendWxMessage(
+        `Not applied: your site is unchanged. ${err.message} ${
+          err.designReport ? 'Ask again and say what to fix; the errors are listed with the suggestion below.' : 'The suggestion is kept below. Choose Apply & Deploy to try again.'
+        }`,
+        'error'
+      );
       return false;
     } finally {
       els.wxApplyBtn.disabled = false;
@@ -1584,22 +1505,18 @@
     undo.addEventListener('click', async () => {
       undo.disabled = true;
       const target = pending.filePath;
-      if (state.activePath !== target && !selectFile(target)) {
-        undo.disabled = false;
-        return;
-      }
-      if (els.codeEditor.value !== pending.code &&
-          !window.confirm(`${target} has changed since this edit. Undo anyway? Later changes to ${target} would be lost (they stay in Versions).`)) {
+      setActiveFile(target);
+      if (fileText(target) !== pending.code.replace(/\r\n?/g, '\n') &&
+          !window.confirm(`${target} has changed since this edit. Undo anyway? Later changes to ${target} would be lost (they stay in History).`)) {
         undo.disabled = false;
         return;
       }
       try {
-        els.codeEditor.value = pending.baseContent;
-        setDirty(true);
         await saveFile(target, pending.baseContent, `Undid watsonx.ai change: ${pending.summary}`);
         undo.replaceWith(document.createTextNode('Undone.'));
       } catch (err) {
-        setStatus(err.message, true);
+        setStatus(`Not undone. ${err.message}`, true);
+        appendWxMessage(`Not undone: the change to ${target} is still live. ${err.message} Choose Undo to try again, or restore an earlier version from History.`, 'error');
         undo.disabled = false;
       }
     });
@@ -1926,7 +1843,7 @@
     }
   }
 
-  // Share & export panel: links are read fresh each time it opens.
+  // Share panel: links are read fresh each time it opens.
   function openSharePanel() {
     setShareMsg('');
     els.shareResultBox.classList.add('hidden');
@@ -1974,84 +1891,17 @@
   });
 
   // ---------------------------------------------------------------------------
-  // Event bindings: editor, tabs, upload, header
+  // Event bindings: upload, header
   // ---------------------------------------------------------------------------
-
-  els.codeEditor.addEventListener('input', () => setDirty(true));
-  els.saveBtn.addEventListener('click', () => {
-    saveActiveFile().catch((err) => setStatus(err.message, true));
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      saveActiveFile().catch((err) => setStatus(err.message, true));
-    }
-  });
-
-  const tabs = [
-    { tab: els.tabFiles, pane: els.filesPane },
-    { tab: els.tabVersions, pane: els.versionsPane }
-  ];
-  function activateTab(index, focus = false) {
-    tabs.forEach(({ tab, pane }, i) => {
-      const on = i === index;
-      tab.classList.toggle('active', on);
-      tab.setAttribute('aria-selected', on ? 'true' : 'false');
-      tab.tabIndex = on ? 0 : -1;
-      pane.classList.toggle('hidden', !on);
-    });
-    if (focus) tabs[index].tab.focus();
-  }
-  tabs.forEach(({ tab }, i) => {
-    tab.addEventListener('click', () => activateTab(i));
-    tab.addEventListener('keydown', (e) => {
-      let next = null;
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % tabs.length;
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + tabs.length) % tabs.length;
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = tabs.length - 1;
-      if (next === null) return;
-      e.preventDefault();
-      activateTab(next, true);
-    });
-  });
-
-  els.addFileBtn.addEventListener('click', async () => {
-    const name = els.newFileName.value.trim();
-    if (!name) return;
-    if (!confirmDiscard()) return;
-    try {
-      await apiJson('/api/site/file', {
-        method: 'PUT',
-        body: JSON.stringify({ path: name, content: newFileContent(name), summary: `Created ${name}` })
-      });
-      els.newFileName.value = '';
-      setDirty(false);
-      state.activePath = name;
-      await refreshWorkspace();
-      setStatus(`Created ${name}`);
-    } catch (err) {
-      setStatus(err.message, true);
-    }
-  });
-  els.newFileName.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      els.addFileBtn.click();
-    }
-  });
 
   els.resetBtn.addEventListener('click', async () => {
     const ok = window.confirm(
-      'Reset to the starter site?\n\nThis replaces your WHOLE site with the starter page. Your current site is kept as a snapshot in Versions, so you can restore it.' +
-        dirtyWarning()
+      'Reset to the starter site?\n\nThis replaces your WHOLE site with the starter page. Your current site is kept as a snapshot in History, so you can restore it.'
     );
     if (!ok) return;
     try {
       await apiJson('/api/site/reset', { method: 'POST', body: '{}' });
-      setDirty(false);
-      state.activePath = 'index.html';
+      setActiveFile('index.html');
       await refreshWorkspace();
       reloadPreview();
       setStatus('Reset to starter site');
@@ -2863,8 +2713,6 @@
   });
 
   els.logoutBtn.addEventListener('click', async () => {
-    if (!confirmDiscard()) return;
-    setDirty(false);
     try {
       await apiJson('/auth/logout', { method: 'POST', body: '{}' });
     } catch (err) {
@@ -3004,33 +2852,6 @@
     }
   }
 
-  /** Starter content for "+ Add": in Carbon mode a new .html file is a minimal valid Carbon page. */
-  function newFileContent(name) {
-    if (state.design.system !== 'carbon' || !/\.html?$/i.test(name) || !state.design.version) return `/* ${name} */\n`;
-    const base = `/_carbon/${state.design.version}`;
-    const title = name.replace(/^.*\//, '').replace(/\.html?$/i, '').replace(/[-_]+/g, ' ').replace(/[<>&"]/g, '') || 'New page';
-    return [
-      '<!doctype html>',
-      '<html lang="en">',
-      '<head>',
-      '  <meta charset="utf-8" />',
-      '  <meta name="viewport" content="width=device-width, initial-scale=1" />',
-      `  <title>${title}</title>`,
-      `  <link rel="stylesheet" href="${base}/carbon.css" />`,
-      `  <script type="module" src="${base}/carbon.js"></script>`,
-      '</head>',
-      '<body class="cds--white">',
-      '  <main id="main-content" class="cds--css-grid">',
-      '    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">',
-      `      <h1>${title}</h1>`,
-      '    </div>',
-      '  </main>',
-      '</body>',
-      '</html>',
-      ''
-    ].join('\n');
-  }
-
   function isResponsiveReport(report) {
     return report?.designSystem === 'none';
   }
@@ -3047,29 +2868,24 @@
     return `${name}: ${report.errors} error(s), ${report.warnings} warning(s)`;
   }
 
-  function hideDesignReport() {
-    els.designReportBox.classList.add('hidden');
-    els.designReportList.replaceChildren();
-  }
-
-  // Preview-first: the code editor stays hidden unless the owner opens the Code panel.
   // ---------------------------------------------------------------------------
-  // Panels beside the preview, opened from the header utilities, one at a time. Some panels hold sub-views with
-  // tabs at the top: Code | History | Connect a repo, AI builder | Agent Connect, and People | Data.
+  // Panels beside the preview, one at a time, opened from a header button or from ⋮ (Upload, Share and Export). Some
+  // hold sub-views with tabs at the top: Upload | Connect a repo, AI builder | Agent Connect, and People | Data.
   // ---------------------------------------------------------------------------
   const flyouts = {
-    upload: { panel: els.uploadPanel, toggle: els.uploadToggle },
-    code: { panel: els.codeFlyout, view: els.codePanel, toggle: els.codeToggle },
-    history: { panel: els.codeFlyout, view: els.historyPanel, toggle: els.codeToggle },
-    repo: { panel: els.codeFlyout, view: repoEls.panel, toggle: els.codeToggle },
+    upload: { panel: els.uploadFlyout, view: els.uploadPanel, toggle: els.uploadItem },
+    repo: { panel: els.uploadFlyout, view: repoEls.panel, toggle: els.uploadItem },
     ai: { panel: els.aiFlyout, view: els.aiPanel, toggle: els.aiToggle },
     agent: { panel: els.aiFlyout, view: els.agentPanel, toggle: els.aiToggle },
-    share: { panel: els.sharePanel, toggle: els.shareToggle },
+    history: { panel: els.historyPanel, toggle: els.historyToggle },
+    share: { panel: els.sharePanel, toggle: els.shareItem },
+    export: { panel: els.exportPanel, toggle: els.exportItem },
     people: { panel: els.peopleFlyout, view: els.peoplePanel, toggle: els.peopleBtn },
     data: { panel: els.peopleFlyout, view: els.dataPanel, toggle: els.peopleBtn }
   };
   const flyoutPanels = [...new Set(Object.values(flyouts).map((f) => f.panel))];
-  const flyoutToggles = [...new Set(Object.values(flyouts).map((f) => f.toggle))];
+  const menuToggles = [els.uploadItem, els.shareItem, els.exportItem]; // always in ⋮
+  const flyoutToggles = [...new Set(Object.values(flyouts).map((f) => f.toggle))].filter((t) => !menuToggles.includes(t));
   const lastView = new Map(); // header button → the sub-view it last showed
   let openFlyoutName = null;
 
@@ -3081,10 +2897,22 @@
     const last = lastView.get(toggle);
     return keys.includes(last) ? last : keys[0] || null;
   }
-  /** Focus a header button, or ⋮ when the button has moved into the menu. */
+  /** Focus a header button, or ⋮ when what opens the panel is in the menu. */
   function focusToggle(toggle) {
     if (toggle && toggle.offsetParent !== null) toggle.focus();
     else els.moreMenuBtn.focus();
+  }
+  /** ⋮ looks and reads as active while the open panel came from it; its aria-expanded is about the menu only. */
+  function markMore() {
+    const toggle = openFlyoutName ? flyouts[openFlyoutName].toggle : null;
+    const inMenu = Boolean(toggle) && (menuToggles.includes(toggle) || toggle.classList.contains('is-overflow'));
+    els.moreMenuBtn.classList.toggle('is-active', inMenu);
+    els.moreMenuBtn.setAttribute('aria-label', inMenu ? `More, ${toggle.getAttribute('aria-label') || toggle.textContent.trim()} is open` : 'More');
+    for (const item of menuToggles) {
+      item.classList.toggle('is-active', item === toggle);
+      if (item === toggle) item.setAttribute('aria-current', 'true');
+      else item.removeAttribute('aria-current');
+    }
   }
 
   function setFlyout(name, { focus = true } = {}) {
@@ -3111,6 +2939,7 @@
       refreshDataPanel().catch((err) => setStatus(err.message, true));
     }
     openFlyoutName = next;
+    setTokenPop(false);
     const activeToggle = next ? flyouts[next].toggle : null;
     if (next) lastView.set(activeToggle, next);
     for (const panel of flyoutPanels) panel.classList.toggle('is-open', panel === nextPanel);
@@ -3133,20 +2962,19 @@
     if (next && focus) {
       const f = flyouts[next];
       const title = (f.view || f.panel).querySelector('.flyout-title');
-      const target = next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : title;
+      const target = next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : title;
       setTimeout(() => (target.disabled ? title : target).focus(), 0);
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Header: one row at every width. Brand and preview controls on the left; the actions (Upload, Code, AI builder,
-  // Share & export, People, Open) right-aligned, then ⋮, then Save & Deploy pinned at the far right. As it narrows
-  // (header-layout.js decides): every action label drops at once to a square icon, the product name goes, the
-  // lowest-priority actions move into ⋮, Save & Deploy shortens to "Deploy", then to an icon, and on phones the
-  // preview controls move into ⋮ too. Actions keep the owner's order (drag to reorder).
+  // Header: one row at every width. Brand and preview controls on the left; the actions (AI builder, History, People,
+  // Launch) right-aligned, then ⋮. As it narrows (header-layout.js decides): every action label drops at once to a
+  // square icon, the product name goes, the lowest-priority actions move into ⋮, and on phones the preview controls
+  // move into ⋮ first. Actions keep the owner's order (Alt-drag to reorder).
   // ---------------------------------------------------------------------------
   const HL = window.HeaderLayout;
-  const UTIL_ORDER_KEY = 'ev.utilOrder.v3'; // v3: one header; Upload, Code, AI builder, Share & export, People, Open
+  const UTIL_ORDER_KEY = 'ev.utilOrder.v3'; // a saved order may name actions that are gone (code, upload, share): ignored
   const shellHeader = document.querySelector('.shell-header');
   const togglesBox = document.querySelector('.flyout-toggles');
   const moreUtils = $('moreUtils');
@@ -3198,6 +3026,7 @@
     const items = hidden.map((t) => menuItem(t, utilLabel(t)));
     if (shellHeader.classList.contains('hdr-no-preview')) items.push(...PREVIEW_MENU.map(([b, label]) => menuItem(b, label)));
     moreUtils.replaceChildren(...items);
+    markMore();
   }
 
   // Measure every shown action with and without labels, then let header-layout.js decide what fits.
@@ -3225,27 +3054,14 @@
     return shellHeader.scrollWidth <= shellHeader.clientWidth + 0.5 && need <= shellActions.clientWidth + 0.5;
   };
   function layoutHeaderUtils() {
-    shellHeader.classList.remove('hdr-no-brand', 'hdr-save-short', 'hdr-save-icon', 'hdr-no-preview');
+    shellHeader.classList.remove('hdr-no-brand', 'hdr-no-preview');
     let plan = planHeaderActions();
     if (plan.overflow.length) {
       shellHeader.classList.add('hdr-no-brand');
       plan = planHeaderActions();
     }
-    if (plan.overflow.length) {
-      shellHeader.classList.add('hdr-save-short');
-      plan = planHeaderActions();
-    }
-    // Phones: the preview controls move into ⋮ before the panel actions do.
-    if (plan.overflow.length && window.innerWidth <= 480) {
-      shellHeader.classList.add('hdr-no-preview');
-      plan = planHeaderActions();
-    }
-    // Only when even every action in ⋮ leaves no room: Save & Deploy becomes an icon, then the preview controls go.
-    if (!headerFits()) {
-      shellHeader.classList.add('hdr-save-icon');
-      plan = planHeaderActions();
-    }
-    if (!headerFits()) {
+    // Phones: the preview controls move into ⋮ before the panel actions do. Elsewhere only when nothing else fits.
+    if ((plan.overflow.length && window.innerWidth <= 480) || !headerFits()) {
       shellHeader.classList.add('hdr-no-preview');
       planHeaderActions();
     }
@@ -3253,7 +3069,7 @@
     matchFlyoutToRow();
   }
 
-  // The open panel is never narrower than the utility row above it, so the active tab always sits over its panel.
+  // Every panel has one width: it lines up with the header actions above it, between 360 and 420 px.
   function rowLeft() {
     const shown = utilToggles().filter((t) => !t.classList.contains('hidden') && !t.classList.contains('is-overflow'));
     const lefts = shown.map((t) => t.getBoundingClientRect().left).filter((x) => x > 0);
@@ -3265,7 +3081,7 @@
       document.documentElement.style.removeProperty('--flyout-w');
       return;
     }
-    const width = Math.min(vw, Math.max(440, Math.ceil(vw - rowLeft())));
+    const width = Math.min(420, Math.max(360, Math.ceil(vw - rowLeft())));
     document.documentElement.style.setProperty('--flyout-w', `${width}px`);
   }
   new ResizeObserver(() => layoutHeaderUtils()).observe(shellHeader);
@@ -3273,7 +3089,7 @@
 
   // Alt-drag (Option-drag) an action to reorder it; Alt+←/→ does the same from the keyboard. Actions are only
   // draggable while Alt is held, so a normal click never starts a drag and the grab cursor shows only then.
-  // ⋮ and Save & Deploy stay pinned at the right.
+  // ⋮ stays pinned at the right.
   function setReordering(on) {
     togglesBox.classList.toggle('is-reordering', on);
     for (const t of utilToggles()) t.setAttribute('draggable', on ? 'true' : 'false');
@@ -3328,11 +3144,6 @@
   }
   layoutHeaderUtils();
 
-  function setCodeVisible(visible) {
-    if (visible) setFlyout('code', { focus: false });
-    else if (openFlyoutName === 'code') setFlyout(null);
-  }
-
   // Sub-view tabs: select to switch; ←/→ (and Home/End) move between the tabs that are turned on.
   for (const tab of document.querySelectorAll('.subview-tab')) {
     tab.addEventListener('click', () => setFlyout(tab.dataset.subview, { focus: false }));
@@ -3352,6 +3163,9 @@
       setFlyout(openFlyoutName && flyouts[openFlyoutName].toggle === toggle ? null : viewForToggle(toggle))
     );
   }
+  els.uploadItem.addEventListener('click', () => setFlyout('upload'));
+  els.shareItem.addEventListener('click', () => setFlyout('share'));
+  els.exportItem.addEventListener('click', () => setFlyout('export'));
   for (const panel of flyoutPanels) {
     const toggle = Object.values(flyouts).find((f) => f.panel === panel).toggle;
     panel.querySelector('[data-close-flyout]')?.addEventListener('click', () => {
@@ -3366,113 +3180,90 @@
       }
     });
   }
-  // The studio opens with Upload ready beside the preview on wider screens; on phones panels start closed.
-  setFlyout(window.matchMedia('(min-width: 721px)').matches ? 'upload' : null, { focus: false });
+  // The studio opens with AI builder beside the preview on wider screens; on phones panels start closed.
+  setFlyout(window.matchMedia('(min-width: 721px)').matches ? 'ai' : null, { focus: false });
 
-  function jumpToLine(line) {
-    setCodeVisible(true);
-    const lines = els.codeEditor.value.split('\n');
-    const target = Math.max(1, Math.min(lines.length, Number(line) || 1));
-    let pos = 0;
-    for (let i = 0; i < target - 1; i += 1) pos += lines[i].length + 1;
-    els.codeEditor.focus();
-    els.codeEditor.setSelectionRange(pos, pos + (lines[target - 1] || '').length);
-    const lineHeight = parseFloat(getComputedStyle(els.codeEditor).lineHeight) || 18;
-    els.codeEditor.scrollTop = Math.max(0, (target - 4) * lineHeight);
+  /** Upload opens instead when an empty site has no Choose file button of its own (the Carbon starter page), or the AI is off. */
+  function openUploadIfNeeded() {
+    const empty = ['starter', 'starter-reset'].includes(state.manifest?.source);
+    if (openFlyoutName !== 'ai' || els.aiFlyout.contains(document.activeElement)) return;
+    if (state.wxDisabled || (empty && !isStarterSite())) setFlyout('upload', { focus: false });
   }
 
-  function violationNode(v, { interactive }) {
-    const el = document.createElement(interactive ? 'button' : 'div');
-    if (interactive) el.type = 'button';
-    el.className = 'design-violation';
+  function violationNode(v) {
+    const li = document.createElement('li');
+    li.className = 'design-violation';
     const sev = document.createElement('span');
     sev.className = `design-violation-sev design-violation-sev--${v.severity === 'error' ? 'error' : 'warn'}`;
     sev.textContent = v.severity === 'error' ? 'Error' : 'Warning';
-    const where = `${v.path ? `${v.path} ` : ''}line ${v.line}: `;
-    el.append(sev, document.createTextNode(`${where}${v.message}`));
+    li.append(sev, `${v.path ? `${v.path} ` : ''}line ${v.line}: ${v.message}`);
     if (v.fix) {
       const fix = document.createElement('span');
       fix.className = 'design-violation-fix';
       fix.textContent = `Fix: ${v.fix}`;
-      el.appendChild(fix);
+      li.appendChild(fix);
     }
-    if (interactive) {
-      el.setAttribute('aria-label', `${sev.textContent}, ${where}${v.message}. ${v.fix ? `Fix: ${v.fix}. ` : ''}Press to go to the line.`);
-      el.addEventListener('click', () => {
-        if (v.path && v.path !== state.activePath && !selectFile(v.path)) return;
-        jumpToLine(v.line);
-      });
-    }
-    return el;
+    return li;
   }
 
-  /** Shows a design report above the editor. opts.rejected: the save was refused (enforce mode). */
+  /** The check's findings for an upload or a new page, in Upload. `rejected`: refused in enforce mode, so nothing changed. */
   function renderDesignReport(report, { rejected = false } = {}) {
-    if (!report) {
-      hideDesignReport();
-      return;
-    }
-    const list = Array.isArray(report.violations) ? report.violations : [];
-    els.designReportBox.classList.remove('hidden');
-    els.designReportBox.classList.toggle('design-report--error', rejected || report.errors > 0);
-    els.designReportBox.classList.toggle('design-report--ok', !rejected && report.errors === 0);
+    const findings = report?.violations || [];
+    els.designReportBox.classList.toggle('hidden', !findings.length);
+    if (!findings.length) return; // the status line says it passed
     const responsive = isResponsiveReport(report);
-    els.designReportTitle.textContent = rejected ? `${checkName(report)} failed: not saved` : checkName(report);
-    els.designReportList.setAttribute('aria-label', responsive ? 'Responsive check findings' : 'Carbon check findings');
+    els.designReportBox.classList.toggle('design-report--error', report.errors > 0);
+    els.designReportTitle.textContent = rejected ? `${checkName(report)} failed: not uploaded` : checkName(report);
     if (rejected) {
-      els.designReportSummary.textContent = `This studio enforces Carbon rules. Fix the ${report.errors} error(s) below and save again${report.warnings ? ` (${report.warnings} warning(s) are optional)` : ''}.`;
-    } else if (report.errors === 0 && report.warnings === 0) {
-      els.designReportSummary.textContent = responsive
-        ? 'Saved. The page has a viewport tag and no fixed-width page frames, so it should fit phones and tablets.'
-        : 'Saved. The page uses Carbon components correctly.';
+      els.designReportSummary.textContent = `Fix the ${report.errors} error(s) in your files, then upload again${report.warnings ? `. The ${report.warnings} warning(s) are optional` : ''}.`;
     } else if (responsive && !report.errors) {
-      els.designReportSummary.textContent = `Saved with ${report.warnings} warning(s) that may make the page hard to use on phones or tablets. They don't block saving. Select an item to go to its line.`;
+      els.designReportSummary.textContent = `Saved with ${report.warnings} warning(s) that may make the page hard to use on phones or tablets.`;
     } else {
-      els.designReportSummary.textContent = `Saved with ${report.errors} error(s) and ${report.warnings} warning(s). Select an item to go to its line.`;
+      els.designReportSummary.textContent = `Saved with ${report.errors} error(s) and ${report.warnings} warning(s).`;
     }
-    els.designReportList.replaceChildren();
-    for (const v of list) {
-      const li = document.createElement('li');
-      li.appendChild(violationNode(v, { interactive: true }));
-      els.designReportList.appendChild(li);
+    els.designReportList.replaceChildren(...findings.map(violationNode));
+    if (rejected) {
+      setFlyout('upload', { focus: false });
+      els.designReportTitle.focus();
     }
-    if (rejected) els.designReportTitle.focus();
   }
 
+  /** The findings for a suggestion that isn't applied yet, inside its review box. */
   function renderWxDesignReport(report, carbon) {
     els.wxDesignReport.replaceChildren();
-    if (!report) {
-      els.wxDesignReport.classList.add('hidden');
-      return;
-    }
-    els.wxDesignReport.classList.remove('hidden');
+    els.wxDesignReport.classList.toggle('hidden', !report);
+    if (!report) return;
     const head = document.createElement('p');
     const extras = [];
     if (carbon?.template) extras.push(`started from the ${carbon.template} template`);
     if (carbon?.repaired) extras.push('repaired once after the first check');
     head.textContent = `${designCountsText(report)}${extras.length ? ` (${extras.join(', ')})` : ''}.${
-      state.design.enforcement === 'enforce' && report.errors > 0 ? ' Enforce mode will reject this edit until the errors are fixed.' : ''
+      state.design.enforcement === 'enforce' && report.errors > 0 ? ' It can\'t be applied until the errors are fixed.' : ''
     }`;
-    els.wxDesignReport.appendChild(head);
     const ul = document.createElement('ul');
-    ul.className = 'wx-design-list';
-    for (const v of (report.violations || []).slice(0, 8)) {
-      const li = document.createElement('li');
-      li.appendChild(violationNode(v, { interactive: false }));
-      ul.appendChild(li);
-    }
-    if ((report.violations || []).length > 8) {
-      const li = document.createElement('li');
-      li.textContent = `…and ${report.violations.length - 8} more (shown in full after you apply).`;
-      ul.appendChild(li);
-    }
-    els.wxDesignReport.appendChild(ul);
+    ul.className = 'design-list';
+    ul.append(...(report.violations || []).map(violationNode));
+    els.wxDesignReport.append(head, ul);
+  }
+
+  /** The findings for an applied change, folded into the conversation. A clean check is only in the status line. */
+  function appendWxReport(filePath, report) {
+    const findings = report.violations || [];
+    if (!findings.length) return;
+    const details = document.createElement('details');
+    details.className = 'design-details';
+    const summary = document.createElement('summary');
+    summary.textContent = `${filePath} · ${designCountsText(report)}`;
+    const ul = document.createElement('ul');
+    ul.className = 'design-list';
+    ul.append(...findings.map(violationNode));
+    details.append(summary, ul);
+    appendWxMessage('', 'assistant').appendChild(details);
   }
 
   els.designReportCloseBtn.addEventListener('click', () => {
-    hideDesignReport();
-    if (openFlyoutName === 'code') els.codeEditor.focus();
-    else focusToggle(els.codeToggle);
+    els.designReportBox.classList.add('hidden');
+    els.dropzone.focus();
   });
 
   function renderTemplateChoices() {
@@ -3529,13 +3320,12 @@
       return;
     }
     const exists = state.manifest?.files.some((f) => f.path === fileName);
-    if (exists && !window.confirm(`${fileName} already exists. Replace it with the template? The current version stays in Versions.`)) return;
-    if (!confirmDiscard()) return;
+    if (exists && !window.confirm(`${fileName} already exists. Replace it with the template? The current version stays in History.`)) return;
     els.carbonTemplateCreateBtn.disabled = true;
     els.carbonTemplateMsg.textContent = 'Creating…';
     try {
       const tpl = await apiJson(`/api/carbon/templates/${encodeURIComponent(chosen.value)}`);
-      const saved = await saveFile(fileName, tpl.html, `New page from Carbon template ${chosen.value}`);
+      const saved = await saveFile(fileName, tpl.html, `New page from Carbon template ${chosen.value}`, { onReport: (report) => renderDesignReport(report) });
       const meta = tpl.data ? tpl : (state.carbonTemplates || []).find((t) => t.name === chosen.value);
       const dataNote = await ensureTemplateCollection(meta?.data);
       if (dataNote) setStatus(`${saved}. ${dataNote}`);
@@ -4051,9 +3841,9 @@
     .catch(() => {})
     .then(() => refreshPreviewUrl())
     .then(setPreviewFrame);
-  Promise.all([refreshWorkspace(), posturePromise, previewPromise]).catch((err) => {
-    setStatus(err.message, true);
-  });
+  Promise.all([refreshWorkspace(), posturePromise, previewPromise])
+    .then(openUploadIfNeeded)
+    .catch((err) => setStatus(err.message, true));
   checkOwnerClaim();
   document.addEventListener('visibilitychange', () => {
     // Timers can be throttled in background tabs; renew the preview link when the user returns.

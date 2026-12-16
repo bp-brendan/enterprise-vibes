@@ -1123,17 +1123,27 @@ async function clubhouse(browser) {
         await page.goto(`${srv.base}/studio`);
       }
       await page.waitForLoadState('networkidle');
-      await page.locator('#uploadToggle').waitFor({ state: 'visible' });
+      await page.locator('#moreMenuBtn').waitFor({ state: 'visible' });
       await shot(page, 'clubhouse', vp, `${theme.name}-home`);
       await axe(page, `${at} home`, undefined, theme);
       checkErrors(errors, `${at} home`);
+      // The AI tokens pill: its details open on click, and Escape closes them but not the panel.
+      const tokenPop = async (label) => {
+        await page.locator('#wxTokenPill').click();
+        await page.locator('#wxTokenPop').waitFor({ state: 'visible', timeout: 3000 });
+        await axe(page, `${label} token details`, '#wxTokens', theme);
+        await page.keyboard.press('Escape');
+        if (await page.locator('#wxTokenPop').isVisible()) fail(`${label}: Escape did not close the token details`);
+        if (!(await page.locator('#aiFlyout.is-open').count())) fail(`${label}: Escape on the token details closed the panel`);
+      };
       for (const [name, toggle, panel, menuLabel] of [
-        ['upload', '#uploadToggle', '#uploadPanel', 'Upload'],
-        ['code', '#codeToggle', '#codeFlyout', 'Code'],
         ['ai-builder', '#aiToggle', '#aiFlyout', 'AI builder'],
-        ['share-export', '#shareToggle', '#sharePanel', 'Share & export']
+        ['history', '#historyToggle', '#historyPanel', 'History'],
+        ['upload', '#uploadItem', '#uploadFlyout', 'Upload'],
+        ['share', '#shareItem', '#sharePanel', 'Share'],
+        ['export', '#exportItem', '#exportPanel', 'Export']
       ]) {
-        // Panels slide in with .is-open; on narrow screens the header buttons move into the ⋮ menu.
+        // Panels slide in with .is-open. Upload, Share and Export are always in the ⋮ menu; on narrow screens more moves there.
         const open = page.locator(`${panel}.is-open`);
         const close = async () => {
           // Escape closes a panel when focus is inside it; otherwise its own Close button (the toggle may sit in ⋮).
@@ -1142,12 +1152,12 @@ async function clubhouse(browser) {
           if (await open.count()) await page.locator(`${panel} [data-close-flyout]`).first().click({ timeout: 3000 }).catch(() => {});
           await open.waitFor({ state: 'detached', timeout: 3000 }).catch(() => fail(`${at} ${name}: did not close`));
         };
-        if (await open.count()) await close(); // e.g. Upload opens by itself on an empty site
+        if (await open.count()) await close(); // AI builder opens by itself on wide screens
         const reveal = async () => {
           if (await page.locator('#moreMenu.hidden').count()) await page.locator('#moreMenuBtn').click();
-          return page.locator('#moreUtils button', { hasText: menuLabel }).first();
+          return page.locator('#moreMenu [role=menuitem]', { hasText: menuLabel }).first();
         };
-        await drawer(page, { app: 'clubhouse', vp, theme, errors, name, open: toggle, root: `${panel}.is-open`, close, reveal });
+        await drawer(page, { app: 'clubhouse', vp, theme, errors, name, open: toggle, root: `${panel}.is-open`, close, reveal, check: name === 'ai-builder' ? tokenPop : undefined });
       }
       await context.close();
     }
@@ -1159,8 +1169,8 @@ async function clubhouse(browser) {
       await context.addCookies(JSON.parse(await fs.readFile(path.join(os.tmpdir(), 'clubhouse-state.json'), 'utf8')).cookies);
       await page.goto(`${srv.base}/studio`);
       await page.waitForLoadState('networkidle');
-      await page.locator('#saveBtn').waitFor({ state: 'visible' });
-      for (const width of [1280, 1188, 1184, 1180, 1177]) {
+      await page.locator('#moreMenuBtn').waitFor({ state: 'visible' });
+      for (const width of [1280, 852, 848, 844, 840]) {
         const at = `clubhouse header ${width} ${reducedMotion === 'reduce' ? 'reduced motion' : 'motion'}`;
         await page.setViewportSize({ width, height: 800 });
         await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300))); }));

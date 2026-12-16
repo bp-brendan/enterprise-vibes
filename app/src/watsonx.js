@@ -364,7 +364,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     if (Buffer.byteLength(content, 'utf8') > MAX_VIBE_FILE_BYTES) {
       throw httpError(
         400,
-        `This file is too large for the AI assistant (max ${MAX_VIBE_FILE_BYTES / 1024} KB). Split it into smaller files or edit it by hand.`
+        `This file is too large for the AI assistant (max ${MAX_VIBE_FILE_BYTES / 1024} KB). Split it into smaller files, or change it on your computer and upload it.`
       );
     }
 

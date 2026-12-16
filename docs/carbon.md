@@ -15,11 +15,11 @@ Choose how strict the check is with `design_enforcement`:
 
 | `design_enforcement` | What happens when you save a page with problems |
 | --- | --- |
-| `report` (default) | The page is saved. A **Carbon check** panel above the editor lists errors and warnings with line numbers and a suggested fix. |
+| `report` (default) | The page is saved. The **Carbon check** lists errors and warnings with line numbers and a suggested fix: in the AI builder after an AI change, in **Upload** after an upload or a new page. |
 | `enforce` | Pages with **errors** are not saved (the API returns `422`); warnings still save. Raw HTML controls that have a Carbon equivalent count as errors. |
 | `off` | No checks. Templates and Carbon tools are still available. |
 
-The studio header shows a Carbon badge, and **Security Posture** shows the mode.
+**⋮ → Security Posture** shows the mode.
 
 ## What you get in the studio
 

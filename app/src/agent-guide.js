@@ -31,7 +31,7 @@ function hostedSiteLine(config, origin) {
   const siteBase = siteBaseFor(config, origin);
   if (config.shareMode === 'public') return `${siteBase}/`;
   if (config.shareMode === 'users') return `${siteBase}/ (sign-in required: the owner and invited colleagues; share links also work)`;
-  return `${siteBase}/s/<share-token>/ (share links only; create them in Studio → Share)`;
+  return `${siteBase}/s/<share-token>/ (share links only; create them in Studio → ⋮ → Share)`;
 }
 
 const CARBON_TOOLS_TEXT =
@@ -113,7 +113,7 @@ function cspLine(config) {
 /** Deploy from a repo (deploy keys + public-repo webhook), shared by AGENTS.md, the IBM Bob skill and llms.txt. */
 function deploySection(origin, heading = '##') {
   return `${heading} Deploy from a repo (CI)
-Publish on every push instead of editing live. The owner opens **Studio → Code → Connect a repo**:
+Publish on every push instead of editing live. The owner opens **Studio → ⋮ → Upload → Connect a repo**:
 1. **Private or public repos, any build:** create a deploy key (\`ev_deploy_…\`, ${DEPLOY_KEY_TTL_DAYS.join('/')} days, at most ${MAX_ACTIVE_DEPLOY_KEYS} active), store it as the CI secret \`CLUBHOUSE_DEPLOY_KEY\`, and commit the generated \`.github/workflows/deploy-to-clubhouse.yml\` (set \`OUTPUT_DIR\` and uncomment the build step if the site is built).
 2. **Public GitHub repos without a build:** "Watch a public GitHub repo" gives a webhook payload URL (${origin}/api/hooks/github) and secret; each push to the branch publishes that exact commit.
 - A deploy key may ONLY \`POST ${origin}/api/site/upload\` (\`{"fileName":"site.zip","dataBase64":"…","commit":"<sha>","ref":"main","repo":"owner/name"}\`) and \`GET ${origin}/api/site/versions\`; everything else (MCP included) is 403. Snapshots are labelled "Deployed from <repo>@<sha7> (<ref>)".

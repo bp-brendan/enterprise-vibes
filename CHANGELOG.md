@@ -6,7 +6,14 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 
 - **An update no longer makes a second AI project.** The update to v2.5.2 may have added another watsonx.ai project with the same name. The deploy now keeps the project you have, and makes one only on a first deploy or when you ask for a new one with `renew_ai_project` after deleting the old one. Two projects with the same name in watsonx? Check which one **Security Posture → AI project** opens before you delete the other.
 - **The AI builder just says what it changed.** No more "Here is a brief 1-sentence summary of the change:" in front.
-- **A narrower AI builder.** The panel is 360 px wide instead of as wide as the buttons above it, so you see more of your page.
+- **A simpler header.** AI builder, History, People and **Launch** (it was Open) are buttons. **Upload**, **Share** and **Export** are now in **⋮**, with Security Posture and Sign Out. The studio opens with the AI builder beside your page.
+- **No more code view.** You can't edit a file's code in the studio any more, so **Save & Deploy** and "unsaved changes" are gone too. Change your site with the AI builder, your own agent, an upload or a repo. Agents and the API still read and write files.
+- **Choose the file the AI changes.** If your site has more than one page or text file, pick it under **File to change**. The preview shows that page.
+- **If a save fails, you don't lose the change.** The AI's suggestion stays in the box with the reason, so you can try again. The same goes for Undo.
+- **AI tokens at a glance.** The AI builder shows how much of this month's free allowance is left. Click it for the exact numbers and the reset date.
+- **History has its own button**, and **Connect a repo** is the second tab in **Upload**.
+- **Carbon check results are where you need them:** in the AI builder after an AI change, and in Upload after an upload or a new page.
+- **Narrower panels.** Every panel has the same width, in line with the buttons above it, so you see more of your page.
 - **The preview changes size smoothly.** Switching between full size, tablet and phone now animates in both directions and stays centred; full size used to jump.
 
 ## v2.5.2

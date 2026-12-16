@@ -54,7 +54,7 @@
 <rect width="380" height="210" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
 <path d="M0 12 a12 12 0 0 1 12 -12 h356 a12 12 0 0 1 12 12 v-5 h-380 z" fill="#8a3ffc"/>
 <text x="20" y="38" class="t">Studio app</text>
-<text x="20" y="66" class="b">Editor, preview, versions, sharing</text>
+<text x="20" y="66" class="b">AI builder, preview, history, sharing</text>
 <text x="20" y="89" class="b">Carbon templates and AI guidance</text>
 <text x="20" y="112" class="b">Carbon check on every save</text>
 <text x="20" y="135" class="b">MCP at /api/mcp</text>
@@ -135,7 +135,7 @@
 <text x="92" y="884" class="leg">You sign in to the studio (only your email)</text>
 <circle cx="590" cy="879" r="12" fill="#0f62fe"/>
 <text x="590" y="884" text-anchor="middle" class="num" style="font-size:13px">2</text>
-<text x="612" y="884" class="leg">Build by hand, with the AI, or your agent</text>
+<text x="612" y="884" class="leg">Build with the AI, your agent or an upload</text>
 <circle cx="70" cy="909" r="12" fill="#0f62fe"/>
 <text x="70" y="914" text-anchor="middle" class="num" style="font-size:13px">3</text>
 <text x="92" y="914" class="leg">Save checks Carbon, then stores a version</text>

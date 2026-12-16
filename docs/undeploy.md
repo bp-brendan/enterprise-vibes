@@ -9,11 +9,11 @@ Undeploy from the project in IBM Cloud Projects (or run `terraform destroy`). It
 > [!WARNING]
 > **Lite instances are shared.** IBM Cloud allows one free Lite instance per account of Object Storage, watsonx.ai Runtime and Cloudant, and one free watsonx.ai Studio. The first deployment in an account creates them. Later ones (Enterprise Vibes Clubhouse, Workplane or your own) find them and put their bucket, AI project or database inside. **Undeploying the deployment that created an instance deletes the instance and everything in it, including the other deployments' sites, versions and saved data.**
 
-1. **Export your site.** Studio → **Share & export** → **Export ZIP**. With Vibes Data on, the ZIP includes your saved data.
+1. **Export your site.** Studio → **⋮** → **Export** → **ZIP**. With Vibes Data on, the ZIP includes your saved data.
 2. **Check whether other deployments use the same instances.** In the IBM Cloud [resource list](https://cloud.ibm.com/resources), open the Object Storage, Cloudant and watsonx.ai instances. Buckets, databases or projects whose names don't start with this deployment's prefix belong to something else.
 3. **Find which deployment created them.** Object Storage and Cloudant instances are named after it (`<prefix>-<id>-cos`, `<prefix>-<id>-data`). The watsonx.ai instances are named `watsonx-runtime` and `watsonx-studio` whichever deployment made them; look for them among the configuration's resources in IBM Cloud Projects.
 4. **Undeploy that deployment last.** If you have to undeploy it sooner, export every other deployment's site and data first, and expect to deploy the others again.
-5. **Delete the AI project, if you want nothing left.** Studio → **⋯** → **Security Posture** → **AI project** → **Delete AI project** (in Workplane: **Customize → AI → Team AI assistant**). An undeploy leaves it, and the app that could delete it is gone then. If watsonx refuses, the app says who can delete it; undeploy all the same. The AI assistant is then off, until you change the hidden input `renew_ai_project` to any new value and deploy.
+5. **Delete the AI project, if you want nothing left.** Studio → **⋮** → **Security Posture** → **AI project** → **Delete AI project** (in Workplane: **Customize → AI → Team AI assistant**). An undeploy leaves it, and the app that could delete it is gone then. If watsonx refuses, the app says who can delete it; undeploy all the same. The AI assistant is then off, until you change the hidden input `renew_ai_project` to any new value and deploy.
 
 Undeploying a deployment that only *reuses* instances is safe for the others: it removes its own bucket and database, and leaves its AI project and the instances alone.
 

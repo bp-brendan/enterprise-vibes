@@ -1412,6 +1412,7 @@ export function createApp(overrides = {}, deps = {}) {
         '/studio.js': ['studio.js', 'application/javascript; charset=utf-8'],
         '/header-layout.js': ['header-layout.js', 'application/javascript; charset=utf-8'],
         '/agent-prompt.js': ['agent-prompt.js', 'application/javascript; charset=utf-8'],
+        '/token-meter.js': ['token-meter.js', 'application/javascript; charset=utf-8'],
         '/revibe.js': ['revibe.js', 'application/javascript; charset=utf-8'],
         '/login.js': ['login.js', 'application/javascript; charset=utf-8'],
         '/icon.svg': ['icon.svg', 'image/svg+xml; charset=utf-8']

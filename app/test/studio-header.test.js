@@ -51,7 +51,29 @@ test('header layout: the stored drag order wins and new actions keep their defau
   assert.deepEqual(mergeOrder(null, defaults), defaults);
   assert.deepEqual(mergeOrder(['share', 'upload', 'code', 'ai', 'people'], defaults), ['share', 'upload', 'code', 'ai', 'people', 'open']);
   assert.deepEqual(mergeOrder(['ai', 'gone', 'ai'], defaults), ['upload', 'code', 'ai', 'share', 'people', 'open']);
+  // An order saved by an earlier version may name buttons that are gone or now live in ⋮.
+  assert.deepEqual(mergeOrder(['open', 'code', 'share', 'upload', 'ai', 'people'], ['ai', 'history', 'people', 'open']), ['open', 'history', 'ai', 'people']);
   assert.deepEqual(mergeOrder(['open', 'ai'], defaults), ['upload', 'code', 'open', 'share', 'people', 'ai'], 'stored relative order kept');
+});
+
+test('AI tokens: what is left is never rounded to a misleading 100% or 0%', async () => {
+  const { describe } = await load('token-meter.js', 'TokenMeter');
+  const at = (used, extra = {}) => describe({ used, limit: 300000, month: '2026-12', ...extra });
+  const brief = (m) => [m.left, m.tone, m.usedUp];
+  assert.deepEqual(brief(at(0)), ['100%', 'green', false]);
+  assert.deepEqual(brief(at(1)), ['99%', 'green', false]);
+  assert.deepEqual(brief(at(6430)), ['98%', 'green', false]);
+  assert.deepEqual(brief(at(209999)), ['30%', 'green', false]);
+  assert.deepEqual(brief(at(210000)), ['30%', 'yellow', false]);
+  assert.deepEqual(brief(at(285000)), ['5%', 'red', false]);
+  assert.deepEqual(brief(at(299999)), ['under 1%', 'red', false]);
+  assert.deepEqual(brief(at(300000)), ['0%', 'red', true]);
+  assert.deepEqual(brief(at(310000)), ['0%', 'red', true]);
+  assert.deepEqual(brief(at(500, { blocked: true })), ['0%', 'red', true], 'other apps used the account’s allowance');
+  assert.equal(at(6430).numbers, '6,430 of 300,000 used this month');
+  assert.equal(at(6430).resets, '2027-01-01', 'midnight UTC on the 1st, like the server’s count');
+  assert.equal(describe({ month: '2026-02' }).resets, '2026-03-01');
+  assert.deepEqual([at(0), at(220000), at(290000), at(300000)].map((m) => m.status), ['Plenty left', 'Running low', 'Almost used up', 'Used up']);
 });
 
 test('Agent Connect: one prompt with the MCP URL and the key exactly once', async () => {
@@ -63,7 +85,7 @@ test('Agent Connect: one prompt with the MCP URL and the key exactly once', asyn
   assert.match(prompt, /"url":"https:\/\/studio\.example\.com\/api\/mcp"/);
   assert.match(prompt, /streamable-http/);
   assert.match(prompt, /"Authorization":"Bearer ev_agent_abc123SECRET"/);
-  for (const word of ['get_agent_guide', 'read_file', 'write_file', 'validate_carbon', 'list_versions', 'restore_version', 'Share & export', 'GET https://studio.example.com/api/agent-guide']) {
+  for (const word of ['get_agent_guide', 'read_file', 'write_file', 'validate_carbon', 'list_versions', 'restore_version', 'I do that in the studio', 'GET https://studio.example.com/api/agent-guide']) {
     assert.ok(prompt.includes(word), word);
   }
   assert.match(prompt, /out of site files and commits/);
@@ -99,7 +121,7 @@ test('Agent Connect: 30-day default, key never stored, shown only in the prompt'
 test('Upload: one line, Choose file, and "Working with AI?" opens AI builder on Agent Connect', async () => {
   const html = await read('studio.html');
   const js = await read('studio.js');
-  const panel = html.slice(html.indexOf('<aside id="uploadPanel"'), html.indexOf('</aside>', html.indexOf('<aside id="uploadPanel"')));
+  const panel = html.slice(html.indexOf('<section id="uploadPanel"'), html.indexOf('<section id="repoPanel"'));
   assert.match(panel, /<div class="dropzone-title">Drop an HTML file or a ZIP of your site\.<\/div>/);
   assert.match(panel, /<button id="chooseFileBtn" class="bx-btn bx-btn--primary" type="button">Choose file<\/button>/);
   assert.match(panel, /<button id="workingWithAiBtn" class="bx-btn bx-btn--secondary" type="button"[^>]*>Working with AI\?<\/button>/);

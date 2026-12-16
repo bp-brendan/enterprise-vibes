@@ -60,8 +60,8 @@
 <text x="20" y="38" class="t">Studio app</text>
 <text x="20" y="66" class="b">/studio and /api/*</text>
 <text x="20" y="89" class="b">MCP at /api/mcp</text>
-<text x="20" y="112" class="b">Agent Connect, Code,</text>
-<text x="20" y="135" class="b">Share &amp; export, versions</text>
+<text x="20" y="112" class="b">Agent Connect, upload,</text>
+<text x="20" y="135" class="b">share, export, history</text>
 <text x="20" y="158" class="b">Carbon checks, AI builder</text>
 <line x1="20" y1="219" x2="310" y2="219" stroke="#e0e0e0"/>
 <text x="20" y="244" class="s">Code Engine · scale to zero</text>

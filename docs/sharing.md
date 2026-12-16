@@ -6,7 +6,7 @@ Send someone a link and they see your site, without making it public. Links expi
 
 ## Share in four steps
 
-1. In the studio, click **Share & export**.
+1. In the studio, open **⋮** and click **Share**.
 2. Pick what to share:
    - **Site link**: just the site, exactly as a visitor would see it. This is the default.
    - **Revibe link**: your site inside a read-only Clubhouse page, with the source code of each file and a **Download bundle (.zip)** button so people can remix it in their own Enterprise Vibes Clubhouse.
