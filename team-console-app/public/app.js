@@ -2430,9 +2430,9 @@ function pillSkills() {
   return list.sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
 }
 
-/** True on narrow screens (under 420px), where the Ask placeholders use their short form so they don't truncate. */
+/** True on narrow screens (under 744px), where the Ask placeholders use their short form so they don't truncate. */
 function narrowPlaceholder() {
-  return typeof matchMedia === 'function' && matchMedia('(max-width: 419px)').matches;
+  return typeof matchMedia === 'function' && matchMedia('(max-width: 743px)').matches;
 }
 
 /** The hero Ask box: its long placeholder on wider screens, the short one (data-placeholder-short) on narrow ones. */
@@ -2451,7 +2451,7 @@ const ASK_OUT_PLACEHOLDER = 'Search with @ or run / skills. AI answers resume ne
 const ASK_OFF_PLACEHOLDER = 'Search with @ or run / skills. AI answers are turned off';
 const ASK_OUT_PLACEHOLDER_SHORT = 'Search with @ or run / skills';
 if (typeof matchMedia === 'function') {
-  matchMedia('(max-width: 419px)').addEventListener?.('change', syncAskPlaceholder);
+  matchMedia('(max-width: 743px)').addEventListener?.('change', syncAskPlaceholder);
   queueMicrotask(syncAskPlaceholder);
 }
 
@@ -4761,7 +4761,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
       rows: '2',
       // Not when something is sent at once: a phone's keyboard would cover the answer.
       'data-autofocus': initialPrompt || attachments.length ? null : '',
-      placeholder: narrowPlaceholder() ? 'Type / for a skill, or ask…' : 'Type / for a team skill, or ask anything about your team’s work',
+      placeholder: narrowPlaceholder() ? 'Ask, or type / for skills, @ to search' : 'Ask anything, or type / for a skill, @ for a project, app or person',
       'aria-label': `Ask ${assistantName}`
     });
     const clearBtn = el('button', {

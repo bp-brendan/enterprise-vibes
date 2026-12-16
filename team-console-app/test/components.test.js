@@ -574,10 +574,10 @@ test('view switch after an Admin edit: the reload waits for in-flight saves and 
 
 test('Ask placeholders lead with the skill hint, skip IBM jargon, and have a short form for narrow screens', async () => {
   const html = await (await import('node:fs/promises')).readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /placeholder="Type \/ for a team skill, or ask anything about your team’s work" data-placeholder-short="Type \/ for a skill, or ask…"/);
+  assert.match(html, /placeholder="Ask anything, or type \/ for a skill, @ for a project, app or person" data-placeholder-short="Ask, or type \/ for skills, @ to search"/);
   assert.doesNotMatch(html, /DAs|deployable architectures|Schematics/);
   assert.match(appJs, /function syncAskPlaceholder\(\)/);
-  assert.match(appJs, /narrowPlaceholder\(\) \? 'Type \/ for a skill, or ask…'/);
+  assert.match(appJs, /narrowPlaceholder\(\) \? 'Ask, or type \/ for skills, @ to search'/);
 });
 
 test('Manage team: People and Invite tabs, last-Admin guard, one agents line to Access, compact footer, access-group links, revoke', () => {

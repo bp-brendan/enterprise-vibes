@@ -12,6 +12,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
   - **Earlier Terraform state holds storage keys.** Until now Terraform saved watsonx's full description of Workplane's AI project, with its storage keys. The update takes it out of the current state, but earlier versions of the state in IBM Cloud Schematics may still have it, and anyone who can read that state can read the keys. IBM doesn't document how far these keys reach, so treat them as keys to the whole Object Storage instance, which can also hold Workplane's own data and other deployments' data. [How to replace them](../docs/undeploy.md#replace-the-storage-keys).
 - **The Deploy button stays put.** In **Start a project → Team catalog**, the note behind a template's info icon (**Deploys to your group**) now opens over the card and no longer pushes **Deploy** down. It opens on click, tap or keyboard, and closes with Escape, a click elsewhere or when you tab away.
 - **Ask opens the chat even with nothing typed.** The **Ask** button did nothing until you typed something. It now opens the chat, with your earlier messages, ready to type.
+- **The Ask box tells you about @.** Its hint now names both shortcuts: `/` for a skill, and `@` to find a project, app or person and mention it in your question.
 
 ## v2.8.5
 
