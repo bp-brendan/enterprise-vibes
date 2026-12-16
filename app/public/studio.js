@@ -1517,6 +1517,7 @@
       els.wxPendingSummary.textContent = result.summary || '';
       renderDiff(baseContent, result.code);
       els.wxPendingBox.classList.remove('hidden');
+      els.wxPendingBox.scrollIntoView?.({ block: 'end' });
     } catch (err) {
       waiting.remove();
       appendWxMessage(err.message, 'error');

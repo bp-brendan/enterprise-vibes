@@ -52,8 +52,11 @@ const SUMMARY_LABEL_RE = /^[*_#\s]*(?:(?:here(?:['’]s| is)|this is|below is)\s
 /** What the model said it did, without a label in front. Empty when the label was all there was. */
 export function cleanSummary(text) {
   const said = String(text || '').trim();
+  // "The summary: rewritten to be shorter." is about a summary on the page, not a label.
+  if (/^the\s+summary\s*:/i.test(said)) return said;
   const rest = said.replace(SUMMARY_LABEL_RE, '');
-  return rest === said ? said : rest.charAt(0).toUpperCase() + rest.slice(1);
+  // A capital for the new first word, unless it's a name such as index.html.
+  return rest === said ? said : rest.replace(/^[a-z]+(?=[\s,]|$)/, (w) => w.charAt(0).toUpperCase() + w.slice(1));
 }
 
 /**

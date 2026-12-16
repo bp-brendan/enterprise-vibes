@@ -2377,6 +2377,11 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-heig
 @media (min-width: 721px) {
   .flyout.ai-group { width: 360px; }
 }
+/* On a short window the panel scrolls, so Apply & Deploy and the message box stay reachable; key actions wrap. */
+.ai-group #aiPanel { overflow-y: auto; }
+.ai-group #aiPanel > * { flex-shrink: 0; }
+.ai-group #aiPanel > .wx-messages { flex-shrink: 1; }
+.ai-group .token-row { flex-wrap: wrap; }
 @media (min-width: 721px) {
   body:is([data-flyout="ai"], [data-flyout="agent"]):not([data-flyout=""]) .workspace-grid { margin-right: 360px; }
 }

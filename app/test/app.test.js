@@ -941,6 +941,8 @@ test('model replies: prose and an unclosed fence never end up in the page; cut-o
   const says = (said) => extractCodeFromReply(`${said}\n\`\`\`html\n${page}\n\`\`\``, current).summary;
   assert.equal(says('Here is a brief 1-sentence summary of the change: The headline has been changed to "Hello".'), 'The headline has been changed to "Hello".');
   for (const label of ['Summary:', '**Summary:**', '**Summary of changes**:', 'Here’s a short summary of the changes:\n\n', 'One-sentence summary:']) assert.equal(says(`${label} made it blue.`), 'Made it blue.', label);
+  assert.equal(says('The summary: rewritten to be shorter.'), 'The summary: rewritten to be shorter.', 'about a summary on the page');
+  assert.equal(says('Summary: index.html has a footer.'), 'index.html has a footer.', 'file names keep their case');
   assert.equal(says('Here is a brief summary of the change:'), 'Applied the watsonx.ai code update.', 'nothing but the label');
   for (const kept of ['Added a summary: three bullets above the fold.', 'Summary cards now stack on phones.']) assert.equal(says(kept), kept);
 
