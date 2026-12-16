@@ -125,7 +125,11 @@ locals {
   watsonx_project_name  = "${local.name_prefix}-watsonx"
   watsonx_runtime_guid  = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_runtime_guid : (local.explicit_wx_runtime_crn != "" ? split(":", local.explicit_wx_runtime_crn)[7] : "")) : ""
   watsonx_runtime_bound = var.enable_watsonx_ai && (local.create_watsonx_ai || local.explicit_wx_runtime_crn != "")
-  watsonx_url           = "https://${var.region}.ml.cloud.ibm.com"
+
+  # The project ID from before the app looked after its project; "" otherwise (terraform_data.watsonx_project_member in main.tf).
+  watsonx_known_project_id = try(tostring(terraform_data.watsonx_project_member[0].triggers_replace.project_id), "")
+
+  watsonx_url = "https://${var.region}.ml.cloud.ibm.com"
 
   dataplatform_api_map = {
     "us-south" = "https://api.dataplatform.cloud.ibm.com"

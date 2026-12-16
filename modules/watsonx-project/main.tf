@@ -4,20 +4,19 @@
 # As a Terraform resource it ties every plan and undeploy to watsonx: another deploying identity can't read it (403), and an
 # undeploy has failed on it ("Cannot delete the project due to failure retrieving active jobs and runtimes", with a 403
 # inside) although the identity was the one that made it. The cause of that 403 isn't known. So a script makes the project
-# when there is none with this name, with the app's trusted profile as its Admin (on an older project too, when the deploying identity may), and from then on the app looks after it
-# (finds it among its own projects, adds the owner, deletes it when asked). Terraform never reads, changes or deletes it,
+# when there is none yet, with the app's trusted profile as its Admin (on an older project too, when the deploying identity
+# may), and from then on the app looks after it (finds it among its own projects, adds the owner, deletes it when asked). Terraform never reads, changes or deletes it,
 # and an undeploy leaves it unless it was deleted in the app first.
 resource "terraform_data" "this" {
-  # On a first deploy, an update, or when one of these changes. Not on every deploy: each plan would then show a change, which
-  # IBM Cloud Projects may report as drift. A project someone deleted comes back with a new `renew` value.
+  # On a first deploy, or when one of these changes. Not on an app update, which must leave the project alone: watsonx can
+  # take a second project with the same name, and the app then can't tell which is its own. So neither the release nor the
+  # script belongs here. A project someone deleted comes back with a new `renew` value.
   triggers_replace = {
     name    = var.name
     storage = var.cos_crn
     runtime = var.runtime.crn
     profile = var.member.id
-    release = var.release
     renew   = var.renew
-    script  = filesha256("${path.module}/scripts/ensure-project.sh")
   }
 
   provisioner "local-exec" {
@@ -28,6 +27,8 @@ resource "terraform_data" "this" {
       PROJECT_NAME = var.name
       PROFILE_ID   = var.member.id
       PROFILE_NAME = var.member.name
+      # Not a trigger: it never changes once the state has it.
+      KNOWN_PROJECT_ID = var.known_project_id
       # nonsensitive() so Terraform shows the script's output, which never has the token.
       IAM_TOKEN = nonsensitive(var.iam_token)
       PROJECT = jsonencode({

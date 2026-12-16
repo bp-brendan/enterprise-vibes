@@ -110,6 +110,26 @@ test('once the old project is gone, the known ID is not used again', async () =>
   clock += 61_000;
   assert.equal(await app.id(), next);
   assert.equal(await w.app({ watsonxKnownProjectId: id }).id(), next);
+  // Nor after the new one is deleted too: the app then waits for the next one.
+  await app.remove();
+  const later = w.app({ watsonxKnownProjectId: id });
+  assert.equal((await later.status(OWNER)).state, 'deleted');
+  const third = w.add();
+  assert.equal(await w.app({ watsonxKnownProjectId: id }).id(), third);
+});
+
+test('the old project was deleted in watsonx, so the app never heard: it moves to the one a renewing deploy made', async () => {
+  for (const says of [403, 404]) {
+    const w = fakeWatsonx();
+    const old = w.add();
+    const app = w.app({ watsonxKnownProjectId: old });
+    assert.equal(await app.id(), old);
+    w.projects.delete(old);
+    w.hooks.answer = (_m, p) => (p.includes(old) ? says : undefined);
+    const next = w.add();
+    assert.equal(await app.afterRefusal(403), next, `${says}`);
+    assert.equal(await w.app({ watsonxKnownProjectId: old }).id(), next, 'also after a restart');
+  }
 });
 
 test('it takes only the project with this name, storage and runtime, and never guesses between two', async () => {
@@ -331,29 +351,37 @@ const TAKEN = [400, '{"reason":"Project name is not unique"}'];
 const listOf = (storage = 'cos-1', runtime = 'rt-1') => [200, JSON.stringify({ resources: [{ metadata: { guid: 'x' }, entity: { name: `${NAME}-2` } }, { metadata: { guid: ID }, entity: { name: NAME, compute: [{ guid: runtime }], storage: { guid: storage, properties: { key: SECRET } } } }] })];
 const LIST = listOf();
 const AS = (role, id = PROFILE) => [200, JSON.stringify({ members: [{ id, user_name: id, role }] })];
+const NONE = [200, '{"resources":[]}'];
+const TWO = [200, JSON.stringify({ resources: [1, 2].map((n) => ({ metadata: { guid: `p${n}` }, entity: { name: NAME } })) })];
+const CREATE = 'POST /transactional/v2/projects?verify_unique_name=true';
+const makes = (r) => r.asked.filter((a) => a === CREATE).length;
 
-test('the deploy step makes the project once with the app as Admin, and never fails the deploy', async () => {
+test('the deploy step looks first, makes the project once with the app as Admin, and never fails the deploy', async () => {
   const cases = [
-    ['new', [MADE, [200, '{}']], 2, /is ready\.$/],
-    ['there already, the app an Admin', [TAKEN, LIST, AS('admin')], 3, /is there already, with the app as Admin\.$/],
-    ['an older project: the app becomes Admin', [TAKEN, LIST, AS('editor'), [200]], 4, /app is now an Admin of it/],
-    ['an older project the app was never added to', [TAKEN, LIST, AS('viewer', 'Profile-other'), [200]], 4, /app is now an Admin of it/],
-    ['an older project on the second page', [TAKEN, [200, '{"resources":[{"metadata":{"guid":"x"},"entity":{"name":"other"}}],"bookmark":"a b"}'], LIST, AS('admin')], 4, /app as Admin\.$/],
-    ['an older project, refused', [TAKEN, LIST, AS('editor'), [403, '{"reason":"no"}']], 4, /couldn't be made an Admin of it \(HTTP 403/],
-    ['an older project, another deployer', [TAKEN, [200, '{"resources":[]}']], 2, /isn't a member of it.*nothing was changed/],
-    ['same name, other storage', [TAKEN, listOf('cos-2')], 2, /other storage, so nothing was changed/],
-    ['two with this name', [TAKEN, [200, JSON.stringify({ resources: [1, 2].map((n) => ({ metadata: { guid: `p${n}` }, entity: { name: NAME } })) })]], 2, /WARNING: There are several/],
-    ['another runtime: connected', [TAKEN, listOf('cos-1', 'rt-2'), [200], AS('admin')], 4, /now with this deployment's watsonx.ai Runtime, with the app as Admin/],
-    ['an expired sign-in', [[401, '{}']], 1, /WARNING: .*sign-in had expired.*renew_ai_project to any new value and deploy/],
-    ['an older project, no list', [TAKEN, [500, 'x']], 2, /is there already/],
-    ['another 400', [[400, '{"reason":"storage is invalid"}']], 1, /WARNING: .*storage is invalid/],
-    ['not allowed', [[403, '{"reason":"no"}']], 1, /WARNING: .*Administrator and Manager on the Object Storage instance/],
-    ['no answer in time: may exist, so no second try', [['000', '', 28]], 1, /WARNING: .*didn't confirm.*Join as admin/],
-    ['no connection, then fine', [['000', '', 7], MADE, [200, '{}']], 3, /is ready\.$/],
-    ['too many requests for ever', [[429]], 3, /WARNING/],
-    ['a profile not known yet', [MADE, [400, 'not yet'], [400, 'not yet'], [200]], 4, /is ready\.$/],
-    ['never added: removed again', [MADE, ...Array(6).fill([400, 'bad profile']), [204]], 8, /WARNING: .*bad profile.*removed again/],
-    ['never added, not removed either', [MADE, ...Array(6).fill([400, 'bad profile']), [500]], 8, /WARNING: .*Join as admin, and adds the trusted profile studio-profile/]
+    ['new', [NONE, MADE, [200, '{}']], 3, /was made and is ready\.$/],
+    ['there already, the app an Admin', [LIST, AS('admin')], 2, /is there already, with the app as Admin\.$/],
+    ['an older project: the app becomes Admin', [LIST, AS('editor'), [200]], 3, /app is now an Admin of it/],
+    ['an older project the app was never added to', [LIST, AS('viewer', 'Profile-other'), [200]], 3, /app is now an Admin of it/],
+    ['an older project on the second page', [[200, '{"resources":[{"metadata":{"guid":"x"},"entity":{"name":"other"}}],"bookmark":"a b"}'], LIST, AS('admin')], 3, /app as Admin\.$/],
+    ['an older project, refused', [LIST, AS('editor'), [403, '{"reason":"no"}']], 3, /couldn't be made an Admin of it \(HTTP 403/],
+    ['an older project, another deployer', [NONE, TAKEN], 2, /isn't a member of it.*nothing was changed/],
+    ['same name, other storage', [listOf('cos-2'), TAKEN], 2, /other storage, so nothing was changed/],
+    ['two with this name', [TWO], 1, /WARNING: There are several/],
+    ['another runtime: connected', [listOf('cos-1', 'rt-2'), [200], AS('admin')], 3, /now with this deployment's watsonx.ai Runtime, with the app as Admin/],
+    ['an expired sign-in', [[401, '{}'], [401, '{}']], 2, /WARNING: .*sign-in had expired.*renew_ai_project to any new value and deploy/],
+    ['no list: a first deploy still gets its project', [[500, 'x'], [500, 'x'], [500, 'x'], MADE, [200]], 5, /couldn't be listed \(HTTP 500\)[^]*was made and is ready\.$/],
+    ['a list that is no list', [[200, 'x'], MADE, [200]], 3, /couldn't be listed \(an answer that can't be read\)[^]*is ready\.$/],
+    ['no list at first, then one', [['000', '', 28], LIST, AS('admin')], 3, /with the app as Admin\.$/],
+    ['no list, and the name is taken', [[403], TAKEN], 2, /is there already\. The app's role in it wasn't checked/],
+    ['found before the list broke off', [[200, LIST[1].replace(/}$/, ',"bookmark":"b"}')], [403], AS('admin')], 3, /with the app as Admin\.$/],
+    ['another 400', [NONE, [400, '{"reason":"storage is invalid"}']], 2, /WARNING: .*storage is invalid/],
+    ['not allowed', [NONE, [403, '{"reason":"no"}']], 2, /WARNING: .*Administrator and Manager on the Object Storage instance/],
+    ['no answer in time: may exist, so no second try', [NONE, ['000', '', 28]], 2, /WARNING: .*didn't confirm.*Join as admin/],
+    ['no connection, then fine', [NONE, ['000', '', 7], MADE, [200, '{}']], 4, /is ready\.$/],
+    ['too many requests for ever', [[429]], 6, /WARNING/],
+    ['a profile not known yet', [NONE, MADE, [400, 'not yet'], [400, 'not yet'], [200]], 5, /is ready\.$/],
+    ['never added: removed again', [NONE, MADE, ...Array(6).fill([400, 'bad profile']), [204]], 9, /WARNING: .*bad profile.*removed again/],
+    ['never added, not removed either', [NONE, MADE, ...Array(6).fill([400, 'bad profile']), [500]], 9, /WARNING: .*Join as admin, and adds the trusted profile studio-profile/]
   ];
   for (const [name, answers, calls, says] of cases) {
     const r = await deployStep(answers);
@@ -366,8 +394,47 @@ test('the deploy step makes the project once with the app as Admin, and never fa
   }
   const script = await fs.readFile(path.join(ROOT, 'modules/watsonx-project/scripts/ensure-project.sh'), 'utf8');
   assert.doesNotMatch(script, /\/tmp\//, 'nothing is run from a shared folder');
-  const r = await deployStep([MADE, [200]]);
-  assert.deepEqual(r.asked, ['POST /transactional/v2/projects?verify_unique_name=true', `POST /v2/projects/${ID}/members`]);
+  const r = await deployStep([NONE, MADE, [200]]);
+  assert.deepEqual(r.asked, ['GET /v2/projects?limit=100', CREATE, `POST /v2/projects/${ID}/members`]);
+});
+
+test('an earlier release left the project ID: the step works on that one and makes no other, unless watsonx says it is gone', async () => {
+  const OLD = '7d3c1c5e-0000-4000-8000-000000000001';
+  const one = (runtime = 'rt-1') => [200, JSON.stringify({ metadata: { guid: OLD }, entity: { name: NAME, compute: [{ guid: runtime }], storage: { guid: 'cos-1', properties: { key: SECRET } } } })];
+  const cases = [
+    ['the app an Admin', [one(), AS('admin')], 2, 0, /with the app as Admin\.$/],
+    ['the app becomes Admin', [one(), AS('editor'), [200]], 3, 0, /app is now an Admin of it/],
+    ['refused', [one(), AS('editor'), [403, '{"reason":"no"}']], 3, 0, /couldn't be made an Admin of it \(HTTP 403/],
+    ['another runtime', [one('rt-2'), [200], AS('admin')], 3, 0, /now with this deployment's watsonx.ai Runtime/],
+    ['another deployer, or gone', [[403, '{}']], 1, 0, /couldn't be checked \(HTTP 403\).*no new one was made.*Join as admin.*studio-profile as Admin/],
+    ['an expired sign-in', [[401, '{}']], 1, 0, /WARNING: .*HTTP 401.*no new one was made.*renew_ai_project/],
+    ['watsonx down', [[503]], 3, 0, /WARNING: .*HTTP 503.*no new one was made.*renew_ai_project/],
+    ['no answer', [['000', '', 28]], 3, 0, /WARNING: .*HTTP 000.*no new one was made/],
+    ['deleted, then renewed', [[404, '{}'], NONE, MADE, [200]], 4, 1, /no longer exists\.\n.*was made and is ready\.$/],
+    ['deleted and renewed before', [[404, '{}'], LIST, AS('admin')], 3, 0, /with the app as Admin\.$/]
+  ];
+  for (const [name, answers, calls, made, says] of cases) {
+    const r = await deployStep(answers, { KNOWN_PROJECT_ID: OLD });
+    assert.equal(r.code, 0, name);
+    assert.deepEqual([r.asked.length, makes(r)], [calls, made], `${name}: ${r.asked}`);
+    assert.equal(r.asked[0], `GET /v2/projects/${OLD}`);
+    assert.match(r.out.trim(), says, name);
+    assert.ok(!r.out.includes(SECRET) && !r.out.includes('very-secret') && !r.args.join().includes('very-secret'), name);
+    assert.ok(r.args.every((a) => /--connect-timeout \d+ -m \d+/.test(a)), name);
+  }
+});
+
+test('an app update does not run the step, and both solutions hand it the ID they already know', async () => {
+  const tf = await fs.readFile(path.join(ROOT, 'modules/watsonx-project/main.tf'), 'utf8');
+  const triggers = tf.match(/triggers_replace = \{([^}]*)\}/)[1].match(/\w+(?=\s*=)/g);
+  assert.deepEqual(triggers, ['name', 'storage', 'runtime', 'profile', 'renew'], 'nothing that a new release changes');
+  for (const d of ['solutions/quickstart', 'modules/team-console-core']) {
+    const s = await fs.readFile(path.join(ROOT, d, 'main.tf'), 'utf8');
+    const call = s.match(/module "watsonx_project" \{[^]*?\n\}/)[0];
+    assert.match(call, /known_project_id\s+= local\.watsonx_known_project_id/);
+    assert.doesNotMatch(call, /effective_image/);
+    assert.match(s, /"WATSONX_KNOWN_PROJECT_ID"\s+value = local\.watsonx_known_project_id/);
+  }
 });
 
 test('nothing in Terraform deletes the project or reads it: only the script asks watsonx, and only when deploying', async () => {
