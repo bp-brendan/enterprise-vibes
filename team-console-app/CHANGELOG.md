@@ -4,6 +4,14 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
+- **Creating projects:** IBM Cloud checks the permission to create a project against the whole account, so Workplane's access to its own resource group isn't enough and **Deploy** was refused. Now it says which permission is missing and how to go on: an Admin creates an empty project with that name, and Workplane takes it from there. To let Workplane create projects itself, the new input `project_create_role` takes the name of a role, off by default. [The choices and what each can reach](../docs/team-console.md#creating-projects).
+- **Only your projects:** Workplane lists projects in its own resource group and the ones an Admin added, whatever else its access can see, and reads no others. Members can no longer add a project from another group. If a project from another group is missing after the update, an Admin adds it again under **Start a project → Import an existing project**.
+- **Signed out while a page was open?** The message now has a **Sign in** button. It opens in a second tab, so what you had open or typed is still there when you come back.
+- **Refused by IBM Cloud?** The message names the access that's missing, and no longer tells you to update a Workplane that's up to date.
+- **Status pulse with no projects** says **No projects yet**, with a **Start a project** button. Projects still being created or deployed no longer count in "healthy".
+- **Project tiles** show the most useful outputs: pinned ones, then the app's own address. A hidden value never takes a row.
+- **Diagrams:** a watsonx.ai project shows as one, with the other AI resources. A resource that Terraform calls "this" shows its module's name.
+
 - **See what a template sets up, and roughly what it costs, before you start** ([docs](../docs/team-console.md#preview-a-template)). **⋯ → Preview diagram and cost** on any template, and **Diagram and cost** on the start form, show two views for the chosen variation, at exactly the version that would deploy. Members see both for team catalog templates.
   - **Publisher's diagram** opens in the same viewer as project diagrams, with zoom, pan, minimap, full screen and download, and closing it brings the panel back where you were. Templates with several diagrams let you switch. The picture always sits on white, and stays a picture: nothing in a publisher's file can run.
   - **What you'll get** draws the publisher's cost estimate in Workplane's diagram style: each service with its plan and monthly cost, the total, and the cost parts when you select one. It says what the total leaves out (services billed by usage, items with no price listed) and when the estimate was made, and never calls anything free.

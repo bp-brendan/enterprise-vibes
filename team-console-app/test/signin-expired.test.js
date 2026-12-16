@@ -54,6 +54,13 @@ test('a stale callback keeps a safe return-to; a reloaded callback after signing
     assert.equal(res.status, 302);
     assert.equal(res.headers.get('location'), `/auth/login?retry=1&return=${encodeURIComponent(back)}`);
 
+    // A sign-in from an open page ends on the page that closes its tab; nothing else of ours, and nowhere else.
+    for (const [asked, kept] of [['/auth/signed-in', '/auth/signed-in'], ['/auth/signed-in?x=//evil.example', ''], ['//evil.example', ''], ['/api/projects', '']]) {
+      const c = (await get(srv, `/auth/login?return=${encodeURIComponent(asked)}`)).headers.get('set-cookie').split(';')[0];
+      const r = await get(srv, '/auth/callback?code=abc&state=some-other-attempt', { Cookie: c });
+      assert.equal(r.headers.get('location'), `/auth/login?retry=1${kept ? `&return=${encodeURIComponent(kept)}` : ''}`, asked);
+    }
+
     // Already signed in (the callback URL reloaded after a sign-in that worked): straight in, no new sign-in.
     res = await get(srv, '/auth/callback?code=abc&state=used-state', { Cookie: srv.cookieFor('admin@corp.example', 'admin') });
     assert.equal(res.status, 302);

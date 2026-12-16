@@ -221,7 +221,7 @@ export function buildTeamContextMd({
   }
 
   if (want.has('attention')) {
-    const blocks = (statusPulse?.blocks || []).filter((b) => b.tone && b.tone !== 'green');
+    const blocks = (statusPulse?.blocks || []).filter((b) => b.tone && b.tone !== 'green' && b.id !== 'no-projects');
     const lines = blocks.map((b) => `- [${String(b.tone).toUpperCase()}] ${b.badge}: ${b.text}`);
     const seenText = new Set(blocks.map((b) => b.text));
     for (const st of Object.values(statusPulse?.appStatuses || {})) {

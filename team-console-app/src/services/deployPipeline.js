@@ -208,7 +208,7 @@ export function publicDeployment(record, { now = Date.now(), viewer = '' } = {})
 const REFUSED = new Set([401, 403]);
 const LIST_LAG_MS = 5 * 60 * 1000;
 /** IBM Cloud refused Workplane itself (its own trusted profile), before the deploy profile came into it. */
-export const ACCESS_HINT = "IBM Cloud didn't allow Workplane to do this. Ask an Admin to update Workplane to its latest version in IBM Cloud Projects, which sets the access it needs, then choose Deploy again.";
+export const ACCESS_HINT = "IBM Cloud didn't allow Workplane to do this. It needs the Editor role on IBM Cloud Projects in its resource group: an Admin checks that Workplane's trusted profile still has it in IBM Cloud IAM, then choose Deploy again.";
 // Only evidence that someone moved the configuration on clears a failure; needs_attention can be a never-validated draft.
 const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying']);
 

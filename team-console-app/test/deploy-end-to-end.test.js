@@ -84,17 +84,86 @@ test('the fake refuses what IBM Cloud refuses: the resource group by ID, and a c
   assert.equal((await post({ ...good, resource_group: cloud.groups[RG] })).status, 401);
   assert.equal((await post({ ...good, location: 'jp-tok' })).status, 400);
   assert.equal((await post(good)).status, 201);
-  for (const gone of ['resource-group', 'schematics', 'project']) {
-    const { svc } = setup({ access: { ...CONSOLE_ACCESS, [gone]: gone === 'project' ? ['Viewer'] : [] } });
+  for (const gone of ['resource-group', 'schematics', 'project-account']) {
+    const { svc } = setup({ access: { ...CONSOLE_ACCESS, [gone]: [] } });
     const err = await svc.createProject({ name: 'starter-dev', ...TEMPLATE }).catch((e) => e);
     assert.equal(err.upstream.status, 401, gone);
     for (const admin of [true, false]) {
       const { body } = errorPayload(err, { admin });
-      assert.match(body.error, /^IBM Cloud didn't let Workplane create the project in the team-rg resource group, so nothing was created\. Ask an Admin to update Workplane/);
+      assert.match(body.error, /^IBM Cloud didn't let Workplane create the project, so nothing was created\. .*project\.instance\.create.*an Admin creates an empty project named “starter-dev” in the team-rg resource group/);
       assert.doesNotMatch(JSON.stringify(body), /[{]\\"|ISB022E/);
       assert.match(body.transactionId, /^txn-/);
     }
   }
+});
+
+/* ---------- Creating a project takes account-wide permission ---------- */
+
+const GROUP_ONLY = { ...CONSOLE_ACCESS, 'project-account': [] };
+
+test('no create permission: the reason names it, and an empty project an Admin made is used as it is', async () => {
+  const { cloud, svc } = setup({ access: GROUP_ONLY });
+  const start = (name = 'starter-dev') => svc.createProject({ name, region: 'us-south', ...TEMPLATE, inputs: { prefix: 'dev' } });
+  const err = await start().catch((e) => e);
+  assert.equal(err.friendly.code, 'project_create_access');
+  assert.match(err.friendly.message, /only has access to its own resource group\. To go on now, an Admin creates an empty project/);
+  assert.doesNotMatch(err.friendly.message, /latest version|update Workplane/);
+  assert.equal(cloud.projects.size, 0);
+  const made = cloud.createInConsole('starter-dev');
+  const created = await start();
+  assert.equal(created.id, made.id);
+  assert.equal(created.deployAuthorization.trusted, true);
+  const { record } = await deploy(svc, created);
+  assert.equal(record.stage, 'deployed', 'the group-scoped roles do the rest');
+});
+
+test('only a certain match is used: the same name, in our group, empty, not being deleted', async () => {
+  const cases = {
+    'another group': (c) => c.createInConsole('starter-dev', 'their-rg'),
+    'another name': (c) => c.createInConsole('Starter-dev'),
+    'being deleted': (c) => c.createInConsole('starter-dev', RG, { state: 'deleting_failed' }),
+    'not empty': (c) => c.createInConsole('starter-dev').configs.set('x', { id: 'x', projectId: 'p', version: 1, state: 'draft', definition: { name: 'someone-elses' }, attention: [] }),
+    'configurations unreadable': (c) => { c.createInConsole('starter-dev'); c.hooks.before = ({ method, path }) => (method === 'GET' && path.endsWith('/configs') ? 'down' : undefined); }
+  };
+  for (const [what, prepare] of Object.entries(cases)) {
+    const { cloud, svc } = setup({ access: GROUP_ONLY });
+    prepare(cloud);
+    const err = await quiet(() => svc.createProject({ name: 'starter-dev', ...TEMPLATE }).catch((e) => e));
+    assert.equal(err.friendly?.code, 'project_create_access', what);
+    assert.ok(!cloud.calls.some((c) => c.method === 'POST' && c.path.endsWith('/configs')), `${what}: left alone`);
+  }
+});
+
+test("an Admin's empty project stays when the template can't be added", async () => {
+  const { cloud, svc } = setup({ access: { ...GROUP_ONLY, catalog: [] } });
+  const made = cloud.createInConsole('starter-dev');
+  const err = await svc.createProject({ name: 'starter-dev', ...TEMPLATE }).catch((e) => e);
+  assert.match(err.friendly.message, /didn't let Workplane add this template/);
+  assert.ok(cloud.projects.has(made.id));
+  assert.ok(!cloud.calls.some((c) => c.method === 'DELETE'));
+});
+
+test('a role that was given but does not work is named', async () => {
+  const { svc } = setup({ access: GROUP_ONLY }, { PROJECT_CREATE_ROLE: 'Workplane Project Creator' });
+  const err = await svc.createProject({ name: 'starter-dev', ...TEMPLATE }).catch((e) => e);
+  assert.match(err.friendly.message, /the role this Workplane was given for it \(Workplane Project Creator\) didn't work/);
+});
+
+test('whatever its access allows, Workplane lists only its own group and added projects, and reads no others', async () => {
+  const { cloud, svc, config } = setup();
+  await svc.createProject({ name: 'ours', ...TEMPLATE });
+  const theirs = cloud.createInConsole('theirs', 'their-rg', { state: 'deleting_failed' });
+  const added = cloud.createInConsole('added', 'their-rg');
+  const unknown = cloud.createInConsole('no-group', 'their-rg', { resource_group_id: undefined });
+  cloud.calls.length = 0;
+  assert.deepEqual((await svc.listProjects()).map((p) => p.name), ['ours']);
+  assert.ok(!cloud.calls.some((c) => [theirs.id, added.id, unknown.id].some((id) => c.path.includes(id))), 'their configurations are never read');
+  await assert.rejects(svc.getProjectOutputs(theirs.id), /not found/);
+  await assert.rejects(svc.getProjectResources(theirs.id), /not found/);
+  const withAdded = createProjectsService(config, { iamClient: cloud.iamClient, fetchImpl: cloud.fetch, importedProjectIds: async () => [added.id] });
+  assert.deepEqual((await withAdded.listProjects()).map((p) => p.name).sort(), ['added', 'ours']);
+  const noGroup = createProjectsService({ ...config, resourceGroupId: '' }, { iamClient: cloud.iamClient, fetchImpl: cloud.fetch });
+  assert.deepEqual(await noGroup.listProjects(), [], 'its own group unknown: nothing is assumed to be the team\'s');
 });
 
 test('create: an unknown resource group name is refused before IBM Cloud; a long one is sent whole', async () => {
@@ -199,8 +268,8 @@ test('a new configuration that answers 404 at first is waited for; one that is g
 
 test('listing: a version that may hold resources shows under a draft, a failed validation and any list shape', async () => {
   const held = async (config) => {
-    const fetchImpl = async (url) => new Response(JSON.stringify(/\/configs\?/.test(url) ? { configs: [{ id: 'c1', definition: { name: 'c' }, ...config }] } : /\/configs\/c1$/.test(url) ? { id: 'c1', outputs: [] } : { projects: [{ id: 'p1', definition: { name: 'p' } }] }), { status: 200 });
-    const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
+    const fetchImpl = async (url) => new Response(JSON.stringify(/\/configs\?/.test(url) ? { configs: [{ id: 'c1', definition: { name: 'c' }, ...config }] } : /\/configs\/c1$/.test(url) ? { id: 'c1', outputs: [] } : { projects: [{ id: 'p1', resource_group_id: 'rg-team', definition: { name: 'p' } }] }), { status: 200 });
+    const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, resourceGroupId: 'rg-team' }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
     return (await svc.listProjects())[0].configs[0].heldState;
   };
   for (const state of ['draft', 'validating_failed', 'approved']) {

@@ -118,6 +118,7 @@ export const CLASSIFICATION = [
   T(/^ibm_cloudant/, 'Storage', 'data--base', 'Cloudant'),
   T(/^ibm_storage_/, 'Storage', 'save'),
   // AI.
+  T(/^restapi_object$/, 'Other', 'api', 'REST API object'),
   T(/watsonx|machine_learning|^ibm_pm|^ibm_watson/, 'AI', 'machine-learning-model'),
   // Security.
   T(/^ibm_(kms|kp|hpcs)_key_ring/, 'Security', 'password', 'Key ring'),
@@ -328,8 +329,10 @@ export function plumbingLabel(type) {
 }
 
 /** Lane, icon and product name for a resource type (and its CRN's service), with the skill's overrides first. */
-export function classifyResource(type, { crn = '', style = DEFAULT_DIAGRAM_STYLE } = {}) {
+export function classifyResource(type, { crn = '', module = '', name = '', style = DEFAULT_DIAGRAM_STYLE } = {}) {
   const t = String(type || '').toLowerCase();
+  // A REST call says nothing about what it makes; IBM's watsonx.ai module makes the project with one.
+  if (t === 'restapi_object' && /watsonx/i.test(module) && /project/i.test(`${module}.${name}`) && !laneOverride(t, style)) return { lane: 'AI', icon: 'machine-learning', product: 'watsonx.ai project', service: 'watsonx.ai' };
   const svc = crnService(crn).toLowerCase();
   const byType = CLASSIFICATION.find((c) => c.re.test(t));
   const bySvc = svc ? SERVICE_LANES.find((c) => c.re.test(svc)) : null;
@@ -514,6 +517,16 @@ function moduleWords(n) {
 }
 
 /**
+ * What a resource is called in the diagram. "this" is Terraform's way of saying "the only one": the module's name says
+ * more, or without a module the type. Its address keeps the real name.
+ */
+function resourceLabel(r) {
+  if (r.name !== 'this') return r.name;
+  const mod = /^module\.([A-Za-z0-9_-]+)/.exec(moduleSegs(r.module).pop() || '')?.[1];
+  return mod && mod !== 'this' ? mod : String(r.type || '').replace(/^ibm_/, '') || r.name;
+}
+
+/**
  * Give nodes that would read the same (same name and product) a `qualifier` that tells them apart, in the diagram
  * and the text alternative: the module instance, else the module, else the configuration, else the type, else a
  * number. Nodes that already read differently get none.
@@ -561,12 +574,12 @@ export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId
   const iamCandidates = [];
   const prefix = configName ? `${configName}:` : '';
   const makeNode = (r, id) => {
-    const cls = classifyResource(r.type, { crn: r.crn, style });
+    const cls = classifyResource(r.type, { crn: r.crn, module: r.module, name: r.name, style });
     const node = {
       id,
       address: r.address,
       type: r.type,
-      name: r.name,
+      name: resourceLabel(r),
       ...(r.module ? { module: r.module } : {}),
       ...(r.instance ? { instance: r.instance } : {}),
       ...(configName ? { config: configName } : {}),

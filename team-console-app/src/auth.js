@@ -802,6 +802,7 @@ export function createAuthManager(
 
   function safeReturnTo(raw) {
     const v = String(raw || '');
+    if (v === '/auth/signed-in') return v;
     return v.length <= 3000 && /^\/oauth\/authorize\?[\x21-\x7e]*$/.test(v) ? v : '';
   }
 

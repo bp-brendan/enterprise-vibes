@@ -13,7 +13,7 @@ import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
-import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, firstVisitNote, noticesFor, tilePill } from './projectTile.js';
+import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, firstVisitNote, noticesFor, tilePill, usefulOutputs } from './projectTile.js';
 import { pulseOnlyNotices } from './projectNotices.js';
 import { deployTiming, estimateText, mergeProjects, pulseWork, settleProject, validatedText, workState } from './deployProgress.js';
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from './ownerEmail.js';
@@ -244,6 +244,7 @@ function showToast(msg, { action = null, error = false, details = [] } = {}) {
  */
 function showError(err, { action = null, details = err?.details || [] } = {}) {
   const msg = typeof err === 'string' ? err : isNetworkError(err) ? NETWORK_ERROR_TEXT : err?.message;
+  if (err?.signIn) action = { label: 'Sign in', onClick: signInAgain };
   showToast(msg || 'That didn’t work. Try again in a minute.', { action, details, error: true });
 }
 
@@ -311,6 +312,13 @@ async function api(url, opts = {}) {
     err.upstream = data?.upstream || null;
     err.code = data?.code || '';
     err.data = data;
+    if (res.status === 401 && data?.loginUrl) {
+      err.message = SIGN_IN_AGAIN_TEXT;
+      err.signIn = true;
+      err.actions = () => [el('button', { type: 'button', class: 'tc-pill-cta tc-btn-xs', text: 'Sign in', onClick: signInAgain })];
+    }
+    // IBM Cloud lets an Admin create the project Workplane can't: one click to where that's done.
+    if (data?.limit === 'project_create_access' && isAdmin()) err.actions = () => [createExternalLink('https://cloud.ibm.com/projects', 'Open IBM Cloud Projects ↗', { className: 'tc-btn-subtle tc-btn-xs' })];
     // IBM Cloud itself is down: the plain message, plus the shared IBM Cloud notice with the status link.
     if (data?.outage) {
       err.outage = true;
@@ -321,6 +329,35 @@ async function api(url, opts = {}) {
   }
   return data;
 }
+
+/* Signed out while the page was open: signing in happens in a second tab, so this page (an open panel, a confirm, a
+   half-filled form) stays exactly as it is. */
+const SIGN_IN_AGAIN_TEXT = 'You’ve been signed out. Sign in, then carry on here: nothing on this page is lost.';
+let signInPending = false;
+function signInAgain() {
+  signInPending = true;
+  const href = `/auth/login?return=${encodeURIComponent('/auth/signed-in')}`;
+  if (!window.open(href, 'workplane-sign-in')) window.location.href = '/auth/login';
+}
+/** Back on this page: signed in again? Then the notes about it go. As someone else, the page starts over. */
+async function checkSignedIn() {
+  if (!signInPending || document.hidden) return;
+  const me = await api('/api/me').catch(() => null);
+  if (!me || !signInPending) return;
+  signInPending = false;
+  if (me.user?.email !== state.me?.user?.email || me.user?.role !== state.me?.user?.role) {
+    window.location.reload();
+    return;
+  }
+  for (const [key, err] of [...deployErrors]) {
+    if (!err?.signIn) continue;
+    deployErrors.delete(key);
+    refreshDeployNote(key);
+  }
+  showToast('You’re signed in again. Carry on where you were.');
+}
+window.addEventListener('focus', checkSignedIn);
+document.addEventListener('visibilitychange', checkSignedIn);
 
 /* Optimistic saves: the page changes at once, the request runs behind it, and a failure puts it back. */
 const inFlight = new Set();
@@ -2466,6 +2503,14 @@ function renderStatusPulse() {
       stack.appendChild(row);
       continue;
     }
+    if (b.id === 'no-projects') {
+      stack.appendChild(el('div', { class: 'tc-status-block tone-neutral tc-status-split', 'data-no-projects': '1' }, [
+        el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
+        body,
+        ...(canStartProject() ? [el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Start a project', onClick: () => openNewProjectDrawer('team') })] : [])
+      ]));
+      continue;
+    }
     if (b.actionType === 'agent-requests' || b.actionType === 'notifications') {
       stack.appendChild(el('button', { type: 'button', class: `tc-status-block ${toneClass}`, onClick: () => (b.actionType === 'notifications' ? openSettingsDrawer('notifications') : openAgentRequestsDrawer()) }, [
         el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
@@ -2494,7 +2539,7 @@ function renderStatusPulse() {
   stack.appendChild(el('div', { id: 'tc-pulse-work', class: 'tc-pulse-work' }));
   renderPulseWork();
   // All clear (or nothing to report): say what status pulse watches and when it checks again.
-  if (!blocks.length || blocks.every((b) => b.id === 'all-healthy')) stack.appendChild(emptyView('status'));
+  if (blocks.length && blocks.every((b) => b.id === 'all-healthy')) stack.appendChild(emptyView('status'));
   scrollFade(stack, { axis: 'y' });
 }
 
@@ -2503,6 +2548,8 @@ function renderStatusPulse() {
  * person's deploys just finished. Built from the same projects as the tiles, and never part of the pulse's counts, Ask,
  * agents' get_urgent_status or notifications.
  */
+/** Admins can always add a template first; a member needs one in the team catalog to start from. */
+const canStartProject = () => isAdmin() || !state.catalog || (state.catalog.privateOfferings || []).some((o) => o.deployable !== false);
 let pulseWorkTimer = null;
 let pulseWorkOpen = false;
 function renderPulseWork() {
@@ -2510,6 +2557,9 @@ function renderPulseWork() {
   if (!host) return;
   const imports = (state.catalog?.privateOfferings || []).filter((d) => d.importState === 'importing').map((d) => ({ id: d.id, label: d.label }));
   const { running, done, summary } = pulseWork(state.projects, { imports: workStale() ? [] : imports, admin: isAdmin(), sinceOf, offline: workStale() });
+  // The first project is on its way: the page knows before the pulse does.
+  const none = host.parentElement?.querySelector('[data-no-projects]');
+  if (none) none.hidden = Boolean(state.projects?.length);
   clearTimeout(pulseWorkTimer);
   if (done.length) pulseWorkTimer = setTimeout(renderPulseWork, Math.max(1000, Math.min(...done.map((d) => d.leavesInMs))));
   const sig = JSON.stringify([running, done.map((d) => d.id), summary]);
@@ -3293,6 +3343,9 @@ function getOrderedOutputs(project) {
   return { pinned, unpinned, ordered: [...pinned, ...unpinned], pinSet };
 }
 
+/** The outputs worth a row on the tile: pinned, then the app's own address; never a hidden one. */
+const bestOutputs = (project) => usefulOutputs(project.outputs, { pinned: state.config?.pinnedOutputs?.[project.id] || [], linkOf: (o) => outputExternalUrl(o.value, o.key) || '' });
+
 /** Same rule as the server: pinning puts the key first; unpinning removes it. */
 function toggledPins(pins, projectId, outputKey) {
   const next = structuredClone(pins || {});
@@ -3691,13 +3744,12 @@ function renderProjects() {
   }
 
   for (const proj of projects) {
-    const { ordered } = getOrderedOutputs(proj);
-    const previewOutputs = ordered.slice(0, 2);
+    const previewOutputs = bestOutputs(proj).slice(0, 2);
 
     const previewBox = el('div', { class: 'tc-outputs-preview' });
     if (previewOutputs.length === 0) {
       const clock = timingOf(proj);
-      previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: clock ? clock.text : workState(proj) ? 'Outputs show here when it finishes.' : emptyCopy('outputs').text }));
+      previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: clock ? clock.text : workState(proj) ? 'Outputs show here when it finishes.' : proj.outputs?.length ? 'Its outputs are hidden. Reveal them in IBM Cloud Projects.' : emptyCopy('outputs').text }));
     } else {
       for (const out of previewOutputs) {
         // One anatomy for every row: label line + one-line value. A link value makes the whole label-and-value block
@@ -5192,6 +5244,10 @@ function renderImportProjectPanel(body) {
       await loadProjects();
       renderProjects();
       showToast(`Imported ${r.name || 'project'}`);
+      return;
+    }
+    if (r.needsAdmin) {
+      result.replaceChildren(ui.notice({ title: 'An Admin adds this one', text: 'This project is outside your team’s resource group, so only an Admin can put it on the team’s list. Send them its link: they paste it here.' }));
       return;
     }
     const checkBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Check access' });
@@ -11064,12 +11120,9 @@ function paintProgress(box, proj) {
   ]));
   if (hadFocus) box.focus({ preventScroll: true });
 }
-/** Up to three outputs worth showing when a deploy finishes: links first, pinned ones before the rest; never hidden ones. */
+/** Up to three outputs worth showing when a deploy finishes. */
 function mainOutputs(proj) {
-  const { ordered } = getOrderedOutputs(proj);
-  const safe = ordered.filter((o) => !o.sensitive && o.value && String(o.value).length <= 200);
-  const isLink = (o) => Boolean(outputExternalUrl(o.value, o.key));
-  return [...safe.filter(isLink), ...safe.filter((o) => !isLink(o))].slice(0, 3);
+  return bestOutputs(proj).filter((o) => String(o.value).length <= 200).slice(0, 3);
 }
 
 async function loadTeam() {

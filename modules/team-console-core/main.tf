@@ -585,6 +585,20 @@ resource "ibm_iam_trusted_profile_policy" "console_project_discovery" {
   }
 }
 
+# Off by default. IBM Cloud Projects checks the permission to create a project (project.instance.create) at account scope: with
+# every role IBM documents scoped to the resource group, POST /v1/projects still answers 401 "User not authorized".
+# Everything after the create works with the group-scoped policy (console_projects), which stays as it is.
+resource "ibm_iam_trusted_profile_policy" "console_project_create" {
+  count       = var.project_create_role == "" ? 0 : 1
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Opt-in: create IBM Cloud projects, which IBM checks against the whole account. Workplane lists only its own resource group and projects an Admin added."
+  roles       = [var.project_create_role]
+
+  resources {
+    service = "project"
+  }
+}
+
 resource "ibm_iam_trusted_profile_policy" "console_appid" {
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "Manage App ID login view customization and read SAML configuration for Company SSO sign-ins."
@@ -618,12 +632,12 @@ resource "ibm_iam_trusted_profile_policy" "console_projects" {
   }
 }
 
-# Creating a project needs more than Projects Editor: Viewer on the resource group itself, or IBM Cloud Projects answers
-# 401 "User not authorized" (docs: secure-enterprise "Assigning user and service access to projects"), and Editor and
-# Manager on Schematics for the project's tooling (teardown_schematics below).
+# IBM documents Viewer on the resource group itself for creating a project (docs: secure-enterprise "Assigning user and
+# service access to projects"), and Editor and Manager on Schematics for the project's tooling (teardown_schematics
+# below). The create itself also needs an account-wide permission: see console_project_create above.
 resource "ibm_iam_trusted_profile_policy" "console_resource_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "See the Workplane resource group itself, which IBM Cloud requires to create projects in it."
+  description = "See the Workplane resource group itself, which IBM Cloud requires for projects in it."
   roles       = ["Viewer"]
 
   resources {
@@ -1005,6 +1019,11 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "PROJECT_DISCOVERY"
     value = var.enable_project_discovery ? "true" : "false"
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "PROJECT_CREATE_ROLE"
+    value = var.project_create_role
   }
   dynamic "run_env_variables" {
     for_each = var.one_click_deploy_profile ? [ibm_iam_trusted_profile.deploy[0].id] : []

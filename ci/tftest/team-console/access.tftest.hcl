@@ -42,9 +42,13 @@ run "access_groups_least_privilege" {
   }
   assert {
     condition     = contains(module.team_console_core.console_project_roles, "Editor")
-    error_message = "Workplane's own trusted profile needs Projects Editor to create, validate, approve and deploy."
+    error_message = "Workplane's own trusted profile needs Projects Editor to validate, approve and deploy."
   }
-  # IBM Cloud answers "401 User not authorized" to a create without Viewer on the resource group itself.
+  assert {
+    condition     = length(module.team_console_core.console_project_create_policies) == 0
+    error_message = "Workplane gets no account-wide Projects role unless project_create_role is set."
+  }
+  # IBM documents Viewer on the resource group itself for creating a project.
   assert {
     condition     = module.team_console_core.console_resource_group_policy.resource_type == "resource-group" && module.team_console_core.console_resource_group_policy.resource == "0123456789abcdef0123456789abcdef" && toset(module.team_console_core.console_resource_group_policy.roles) == toset(["Viewer"]) # pragma: allowlist secret
     error_message = "Workplane's own trusted profile needs Viewer (and no more) on its resource group itself to create projects in it."
@@ -53,4 +57,52 @@ run "access_groups_least_privilege" {
     condition     = toset(module.team_console_core.console_resource_group_policy.schematics) == toset(["Reader", "Editor", "Manager"])
     error_message = "IBM documents Schematics Editor and Manager for creating projects; Reader reads their state."
   }
+}
+
+# The opt-in: IBM Cloud checks creating a project against the whole account. One policy, the named role only, Projects only.
+run "project_create_role_is_opt_in" {
+  command = plan
+
+  providers = {
+    ibm     = ibm
+    random  = random
+    restapi = restapi
+    time    = time
+    http    = http
+  }
+
+  variables {
+    enable_watsonx_ai            = false
+    existing_resource_group_name = "team-rg"
+    project_create_role          = "Workplane Project Creator"
+  }
+
+  assert {
+    condition     = length(module.team_console_core.console_project_create_policies) == 1 && toset(one(module.team_console_core.console_project_create_policies).roles) == toset(["Workplane Project Creator"]) && one(module.team_console_core.console_project_create_policies).service == "project"
+    error_message = "project_create_role gives the console profile that one role on Projects, and nothing else."
+  }
+  assert {
+    condition     = contains(module.team_console_core.console_project_roles, "Editor")
+    error_message = "The group-scoped Editor stays: it does everything after the create."
+  }
+}
+
+run "project_create_role_refuses_administrator" {
+  command = plan
+
+  providers = {
+    ibm     = ibm
+    random  = random
+    restapi = restapi
+    time    = time
+    http    = http
+  }
+
+  variables {
+    enable_watsonx_ai            = false
+    existing_resource_group_name = "team-rg"
+    project_create_role          = "Administrator"
+  }
+
+  expect_failures = [var.project_create_role]
 }

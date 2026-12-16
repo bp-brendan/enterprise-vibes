@@ -104,18 +104,18 @@ test('projects read their timer from IBM Cloud tags only when teardown is on', a
   const fetchImpl = async (raw) => {
     const url = String(raw);
     calls.push(url);
-    if (url.endsWith('/v1/projects?limit=100')) return jsonResponse({ projects: [{ id: 'p1', crn: 'crn:v1:bluemix:public:project:us-south:a/acc:p1::', definition: { name: 'sandbox' } }] });
+    if (url.endsWith('/v1/projects?limit=100')) return jsonResponse({ projects: [{ id: 'p1', resource_group_id: 'rg-team', crn: 'crn:v1:bluemix:public:project:us-south:a/acc:p1::', definition: { name: 'sandbox' } }] });
     if (url.includes('/configs?')) return jsonResponse({ configs: [{ id: 'c1', state: 'deployed', definition: { name: 'cfg' } }] });
     if (url.startsWith('https://tags.global-search-tagging.cloud.ibm.com/v3/tags?')) return jsonResponse({ items: [{ name: `${EXPIRES_TAG}:2026-12-14t10:00z` }, { name: `${OWNER_TAG}:abc` }] });
     return jsonResponse({}, 404);
   };
   const iamClient = { isConfigured: () => true, getAccessToken: async () => 'tok' };
-  const on = createProjectsService(loadConfig({ DEMO_MODE: 'false', EPHEMERAL_TEARDOWN_MODE: 'on' }), { iamClient, fetchImpl });
+  const on = createProjectsService(loadConfig({ DEMO_MODE: 'false', RESOURCE_GROUP_ID: 'rg-team', EPHEMERAL_TEARDOWN_MODE: 'on' }), { iamClient, fetchImpl });
   const [p] = await on.listProjects();
   assert.equal(p.expiresAt, '2026-12-14T10:00:00.000Z');
   assert.deepEqual(p.configs, [{ id: 'c1', name: 'cfg', state: 'deployed', unread: true }]);
   calls.length = 0;
-  const off = createProjectsService(loadConfig({ DEMO_MODE: 'false' }), { iamClient, fetchImpl });
+  const off = createProjectsService(loadConfig({ DEMO_MODE: 'false', RESOURCE_GROUP_ID: 'rg-team' }), { iamClient, fetchImpl });
   const [q] = await off.listProjects();
   assert.equal(q.expiresAt, undefined);
   assert.ok(!calls.some((u) => u.includes('global-search-tagging')), 'no tagging calls while teardown is off');

@@ -300,3 +300,43 @@ test('demo: Deploy again on the failing sample runs again instead of waiting on 
     Date.now = real;
   }
 });
+
+test('Status pulse sums up only settled projects; agents and Ask get the same', async () => {
+  const { createStatusService } = await import('../src/services/ibmStatus.js');
+  const { loadConfig } = await import('../src/config.js');
+  const { pulseForAgents } = await import('../src/agentViews.js');
+  const { buildTeamContextMd } = await import('../src/context.js');
+  const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'true' });
+  const p = (id, status, extra = {}) => ({ id, name: id, region: 'us-south', status, statusLabel: status, statusTone: status === 'deployed' ? 'green' : 'neutral', needsAttentionState: [], configs: [], outputs: [], ...extra });
+  const running = { deployment: { active: true, stage: 'deploying' } };
+  const pulse = (list) => createStatusService(cfg, { projectsService: { listProjects: async () => list } }).getStatusPulse({ apps: [] });
+  const only = await pulse([p('a', 'deploying', running)]);
+  assert.deepEqual([only.blocks, only.counts], [[], { urgent: 0, attention: 0, healthy: 0 }], 'the In progress row says it all');
+  assert.equal((await pulse([p('a', 'deployed'), p('b', 'deploying', running)])).blocks[0].text, 'No alerts · 1 of 1 Projects healthy');
+  const drift = p('c', 'needs_attention', { statusTone: 'yellow', needsAttentionState: [{ event_id: 'd', message: 'drift detected' }] });
+  assert.equal((await pulse([p('a', 'deployed'), p('b', 'validating'), drift])).blocks.at(-1).badge, '1 of 2 Projects');
+  const down = await createStatusService(cfg, { projectsService: { listProjects: async () => { throw Object.assign(new Error('down'), { code: 'projects_unavailable' }); } } }).getStatusPulse({ apps: [] });
+  assert.deepEqual(down.blocks.map((b) => b.id), ['projects-unavailable'], 'unreachable is not "none"');
+  const none = await pulse([]);
+  assert.deepEqual(none.counts, { urgent: 0, attention: 0, healthy: 0 });
+  assert.ok(!pulseForAgents(none, { projects: false }).blocks.some((b) => b.id === 'no-projects'), 'projects out of scope: nothing about them');
+  assert.doesNotMatch(buildTeamContextMd({ projects: [], statusPulse: none, consoleConfig: {} }), /NEUTRAL/, 'not something that needs attention');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /canStartProject\(\) \? \[el\('button'/);
+});
+
+test('tile outputs: pinned, then the app itself; never a hidden value, long text last, one row per address', async () => {
+  const { usefulOutputs } = await import('../public/projectTile.js');
+  const out = (key, value, sensitive = false) => ({ key, value, sensitive });
+  const linkOf = (o) => (/^https:/.test(o.value) ? o.value : '');
+  const outputs = [
+    out('next_steps_text', 'Open your studio.\nThen sign in.'), out('admin_initial_password', '••••••••', true), out('appid_callback_url', 'https://studio.workplane.example/auth/callback'),
+    out('project_console_url', 'https://cloud.ibm.com/projects/1'), out('next_step_primary_url', 'https://studio.workplane.example/'), out('region', 'us-south'), out('studio_launch_url', '••••••••', true),
+    out('studio_url', 'https://studio.workplane.example'), out('site_url', 'https://site.workplane.example'), out('empty', '')
+  ];
+  const keys = (opts) => usefulOutputs(outputs, { linkOf, ...opts }).map((o) => o.key);
+  assert.deepEqual(keys().slice(0, 2), ['studio_url', 'site_url']);
+  assert.deepEqual(keys(), ['studio_url', 'site_url', 'appid_callback_url', 'project_console_url', 'region', 'next_steps_text']);
+  assert.deepEqual(keys({ pinned: ['region', 'studio_launch_url'] }).slice(0, 2), ['region', 'studio_url'], 'a pin comes first, unless its value is hidden');
+  assert.deepEqual(usefulOutputs(undefined), []);
+});

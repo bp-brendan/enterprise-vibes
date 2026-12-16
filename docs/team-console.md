@@ -531,6 +531,20 @@ With `one_click_deploy_profile = false` (or before a deployment has this release
 
 The server refuses Deploy for a template the team catalog doesn't mark one click deploy, and the team's catalog, self-destruct and per-person limits apply as for any new project. The confirm says, in one line, where it goes: "Workplane deploys this to <group> under your team's rules", plus the self-destruct time when set. **Configure & launch** → **Start project** still creates a **draft**: its owner or an Admin chooses **Deploy** on the project (its status details, or right after creating it; nobody else sees the button), and Workplane runs the same validate → approve → deploy (`POST /api/projects/{id}/deploy`; people only, never an agent key). For a member, Workplane first reads the configuration once from IBM Cloud Projects and deploys only when it uses Workplane's deploy profile (never someone else's authorization) and its resource group inputs name a group the Admins allow now; templates with no team resource group input stay Admins only. Two clicks at once start one deploy. The same **Deploy again** retries a failed deploy. Projects with more than one configuration are deployed by an Admin in IBM Cloud Projects. In demo mode the stages are simulated (a project named with "fail" fails validation).
 
+## Creating projects
+
+IBM Cloud checks the permission to create a project (`project.instance.create`) against the whole account. Workplane's access covers its own resource group, so by default it can't create the project itself. Everything after that (validate, approve, deploy) works with its access to the group. IBM's guide to [creating a project](https://cloud.ibm.com/docs/secure-enterprise?topic=secure-enterprise-setup-project) doesn't mention the account-wide part; we found it in a live deployment. There are three ways to handle it:
+
+| Way | What it takes | What it can reach |
+| --- | --- | --- |
+| **An Admin makes the empty project** (default) | When someone deploys a template, Workplane says what to do: an Admin creates an empty project with that exact name in Workplane's resource group in [IBM Cloud Projects](https://cloud.ibm.com/projects). Then **Deploy** again, and Workplane uses it. | Nothing new |
+| **A custom role that can only create projects** | An account administrator makes an [IAM custom role](https://cloud.ibm.com/docs/account?topic=account-custom-roles) for the Projects service with the one action `project.instance.create`, once per account. Put its display name in `project_create_role` and deploy. | Creating projects anywhere in the account. Nothing on existing ones |
+| **Editor for the whole account** | `project_create_role = "Editor"` | Workplane could change, deploy, undeploy and delete **every project in the account**. It still lists only its own, but that's a limit in the app, not in IAM |
+
+Making the role takes Administrator on the **Role management** account service. IAM refuses two roles with the same actions, so Workplane doesn't make one itself: one role serves every Workplane in the account, and removing a Workplane leaves it in place. **The custom role hasn't been tried on a live account yet:** IBM's API reference names the action, but its published list of Projects actions leaves it out. If IAM doesn't offer it, use one of the other ways.
+
+Workplane uses an empty project only when it's certain: the same name, in its own resource group, with no configuration in it. If the template then can't be added, the project stays.
+
 ## Allowed resource groups
 
 Projects people start from the team catalog deploy only into resource groups your Admins allow. By default that is Workplane's own group.
@@ -678,7 +692,8 @@ The console runs as its own identity (an IBM Cloud trusted profile), not as you.
 - **manage its two team access groups** (`Users` and `Admins`), adding and removing members;
 - **invite people into the account**, only when invites are on (the default);
 - **manage its own App ID instance**, for sign-in options and the sign-in page's look;
-- **see, create, tag and undeploy projects in its resource group**, which takes Viewer on the group itself as well as Projects Editor (and, with `enable_project_discovery = true`, see every project in the account read-only, as suggestions for Admins);
+- **see, deploy, tag and undeploy projects in its resource group**, which takes Viewer on the group itself as well as Projects Editor (and, with `enable_project_discovery = true`, see every project in the account read-only, as suggestions for Admins);
+- **create projects**, only with `project_create_role` set, because IBM Cloud checks that permission against the whole account ([Creating projects](#creating-projects)). Whatever its access allows, Workplane lists only projects in its own resource group and the ones an Admin added;
 - **use Schematics in its resource group** (Editor and Manager, which IBM documents for creating projects; they cover every workspace in the group). Workplane's code only reads workspace state, for live architecture diagrams and the self-destruct timer (it keeps only resource types, names and dependencies, never values);
 - **read and write its own config bucket** (settings, notes and skills);
 - **use watsonx.ai** for Ask;
@@ -727,7 +742,7 @@ Set it back to `true` and deploy again to turn invites on.
 - **Activity** keeps the latest 200 Admin entries and, separately, the latest 200 member entries, so member activity never pushes Admin actions out. It records Customize, notes, skills, catalog and sign-in page edits, team member invites, removals and role changes, team profile photos, project creation and rollbacks.
 - **No stored cloud keys:** the app swaps its Code Engine compute-resource token for short-lived IAM tokens through a trusted profile. The profile's access:
   - `iam-groups` Editor on the two team groups only;
-  - `project` Viewer and Editor on the resource group, to create, validate, approve, deploy and undeploy projects for the team (Viewer on every project with `enable_project_discovery`);
+  - `project` Viewer and Editor on the resource group, to fill, validate, approve, deploy and undeploy projects for the team (Viewer on every project with `enable_project_discovery`; the role in `project_create_role` on every project when that is set);
   - Viewer on the resource group itself, without which IBM Cloud Projects refuses to create a project in it;
   - `schematics` Editor, Manager and Reader on the resource group (IBM's documented access for creating projects, and to read workspace state);
   - `globalcatalog-collection` Editor, for the team catalog;

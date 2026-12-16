@@ -6,8 +6,14 @@
 const ACCOUNT = '0123456789abcdef0123456789abcdef'; // pragma: allowlist secret
 const LOCATIONS = ['us-south', 'us-east', 'eu-gb', 'eu-de', 'ca-tor'];
 
-/** What IBM documents Workplane's own profile needs (create a project: Projects Editor, Schematics Editor and Manager, Viewer on the group). */
-export const CONSOLE_ACCESS = { project: ['Viewer', 'Editor'], 'resource-group': ['Viewer'], schematics: ['Editor', 'Manager', 'Reader'], 'deploy-profile': ['Editor'], catalog: ['Editor'] };
+/**
+ * What Workplane's own profile needs: in its resource group, what IBM documents for creating a project (Projects Editor,
+ * Schematics Editor and Manager, Viewer on the group), and for the create alone a role that holds project.instance.create
+ * for the whole account (`project-account`). IBM's documentation doesn't say that last part; a live create without it
+ * answered 401.
+ */
+export const CREATE_ROLE = 'Workplane Project Creator';
+export const CONSOLE_ACCESS = { 'project-account': [CREATE_ROLE], project: ['Viewer', 'Editor'], 'resource-group': ['Viewer'], schematics: ['Editor', 'Manager', 'Reader'], 'deploy-profile': ['Editor'], catalog: ['Editor'] };
 /** What the deploy profile needs to run a team catalog template. */
 export const DEPLOY_ACCESS = { 'iam-identity': ['Service ID creator', 'User API key creator', 'Administrator'], 'iam-groups': ['Administrator'], 'resource-group': ['Viewer'], 'all-services': ['Administrator', 'Manager'], catalog: ['Viewer'] };
 /** IBM's one-time service-to-service authorizations for Projects. */
@@ -95,7 +101,7 @@ export function createFakeIbmCloud({
 
   function projectsApi(method, path, query, body) {
     if (path === '/v1/projects' && method === 'POST') {
-      if (!can(access, 'project', 'Editor', 'Administrator')) return refused('create the project');
+      if (!can(access, 'project-account', CREATE_ROLE, 'Editor', 'Administrator')) return refused('create the project');
       if (!body?.definition?.name || !body.location || !body.resource_group) return problem(400, 'bad_request', 'definition.name, location and resource_group are required.');
       if (!LOCATIONS.includes(body.location)) return problem(400, 'invalid_location', `location must be one of: ${LOCATIONS.join(', ')}.`);
       // A name, not an ID; and the caller must see the group and be able to set up Schematics in it.
@@ -258,5 +264,13 @@ export function createFakeIbmCloud({
     Object.assign(c, { state: 'deployed', deployed: true, holds: true, attention: [], pending: null });
   }
 
-  return { hooks, finish, deployInConsole, fetch: fetchImpl, calls, projects, trust, tags, groups, iamClient: { isConfigured: () => true, getAccessToken: async () => 'token' } };
+  /** An Admin makes an empty project in IBM Cloud Projects itself. */
+  function createInConsole(name, group = Object.keys(groups)[0], extra = {}) {
+    const id = `0000000${(seq += 1)}-ab8e-4c97-b01b-ab5af830be8a`;
+    const p = { id, crn: `crn:v1:bluemix:public:project:us-south:a/${ACCOUNT}:${id}::`, location: 'us-south', resource_group: group, resource_group_id: groups[group] || 'another-group', state: 'ready', created_at: 'x', href: 'x', cumulative_needs_attention_view: [], definition: { name, destroy_on_delete: true }, configs: new Map(), hidden: 0, ...extra };
+    projects.set(id, p);
+    return p;
+  }
+
+  return { hooks, finish, deployInConsole, createInConsole, fetch: fetchImpl, calls, projects, trust, tags, groups, iamClient: { isConfigured: () => true, getAccessToken: async () => 'token' } };
 }

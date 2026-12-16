@@ -470,7 +470,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     const withSamples = (await sampleDataEnabled()) ? sampleProjects() : [];
     try {
       const live = await listLiveProjects();
-      return [...(config.projectDiscovery ? await teamOnly(live) : live), ...withSamples];
+      return [...live, ...withSamples];
     } catch (err) {
       // With sample data on, the samples still show when IBM Cloud Projects can't be reached.
       if (withSamples.length && err?.code === 'projects_unavailable') return withSamples;
@@ -479,37 +479,29 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
-   * With project discovery on, Workplane can see every project in the account. The team's list keeps to its own
-   * resource group plus the projects an Admin added; the rest are suggestions (listSuggestions, Admins only).
+   * The team's projects are those in Workplane's own resource group and the ones an Admin added, whatever else its access
+   * lets it see. One whose group isn't known isn't the team's. Takes IBM Cloud's own project records.
    */
-  async function teamOnly(live) {
-    const added = new Set(await importedProjectIds());
-    return live.filter((p) => isTeamProject(p, added));
-  }
-  function isTeamProject(p, added) {
-    if (added.has(p.id)) return true;
-    if (!p.resourceGroupId || !config.resourceGroupId) return true;
-    return p.resourceGroupId === config.resourceGroupId;
-  }
+  const inOwnGroup = (p) => Boolean(config.resourceGroupId) && p?.resource_group_id === config.resourceGroupId;
   async function listSuggestions() {
     if (!config.projectDiscovery) return { enabled: false, suggestions: [] };
     if (config.demoMode) return { enabled: true, suggestions: [] };
-    const live = await listLiveProjects();
-    const added = new Set(await importedProjectIds());
+    const live = await listLiveProjects({ others: true });
     return {
       enabled: true,
       suggestions: live
-        .filter((p) => !isTeamProject(p, added))
         .map((p) => ({ id: p.id, name: p.name, region: p.region, configCount: p.configCount, consoleUrl: p.consoleUrl }))
     };
   }
 
-  async function listLiveProjects() {
+  /** The team's projects with their configurations, or (`others`) the ones it doesn't have. Only those are read further. */
+  async function listLiveProjects({ others = false } = {}) {
     if (!iamClient?.isConfigured()) {
       throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
     }
     try {
-      const items = await apiList('/v1/projects', 'projects');
+      const added = new Set(await importedProjectIds());
+      const items = (await apiList('/v1/projects', 'projects')).filter((p) => (inOwnGroup(p) || added.has(p.id)) !== others);
       const results = [];
       const configsOf = await Promise.all(
         items.map((p) =>
@@ -915,6 +907,26 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return false;
   }
 
+  /**
+   * IBM Cloud checks the permission to create a project (`project.instance.create`) against the whole account, so access
+   * to Workplane's resource group isn't enough. Says which permission is missing and the way on without it.
+   */
+  const createRefused = (name) =>
+    `IBM Cloud didn't let Workplane create the project, so nothing was created. ${config.projectCreateRole
+      ? `Creating projects takes the project.instance.create permission for the whole account, and the role this Workplane was given for it (${config.projectCreateRole}) didn't work. An Admin checks that role in IBM Cloud IAM; a new one can take a few minutes.`
+      : 'Creating projects takes a permission for the whole account (project.instance.create), and this Workplane only has access to its own resource group.'} To go on now, an Admin creates an empty project named “${name}” in the ${config.resourceGroupName} resource group in IBM Cloud Projects. Then try again, and Workplane uses it.`;
+
+  /**
+   * The empty project an Admin made for this one: the same name, in Workplane's own resource group, with no configuration
+   * in it. Null when there is none, or when that can't be told for certain.
+   */
+  async function emptyProjectNamed(name) {
+    const found = (await apiList('/v1/projects', 'projects', 5, { complete: true })).find((p) => inOwnGroup(p) && p.definition?.name === name && !/delet/i.test(String(p.state || '')));
+    if (!found) return null;
+    const configs = await apiList(`/v1/projects/${encodeURIComponent(found.id)}/configs`, 'configs', 5, { complete: true });
+    return configs.length ? null : found;
+  }
+
   /** Why a create call failed, in words for everyone; the IDs stay on `err.upstream`. */
   function explainCreate(err, step) {
     const status = err?.upstream?.status;
@@ -923,9 +935,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       err.friendly = {
         code: 'projects_access',
         message: step === 'project'
-          ? `IBM Cloud didn't let Workplane create the project in the ${config.resourceGroupName} resource group, so nothing was created. Ask an Admin to update Workplane to its latest version in IBM Cloud Projects, which sets the access it needs, then try again.`
-          : "IBM Cloud didn't let Workplane add this template to the project. Ask an Admin to check Workplane's access to the team catalog and to IBM Cloud Projects, then try again."
+          ? createRefused(err.projectName)
+          : "IBM Cloud didn't let Workplane add this template to the project. Workplane needs Editor on IBM Cloud Projects in its resource group and Viewer on the team catalog: an Admin checks both in IBM Cloud IAM (its trusted profile), then you try again."
       };
+      if (step === 'project') err.friendly.code = 'project_create_access';
     } else if (status === 409 || /already exist|unique|duplicate/i.test(err.ibmMessage || '')) {
       err.friendly = { code: 'project_name_taken', message: 'A project or configuration with this name already exists in the IBM Cloud account. Choose another name and try again.' };
     } else if (status === 400 || status === 422) {
@@ -936,9 +949,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
 
   /**
    * Add the configuration to a new project. A project IBM Cloud just created can answer 404 for a few seconds. If the
-   * configuration can't be added, the empty project is deleted again, so a retry with the same name works.
+   * configuration can't be added, the empty project is deleted again, so a retry with the same name works. One an Admin
+   * made (`keep`) stays.
    */
-  async function createFirstConfig(project, payload) {
+  async function createFirstConfig(project, payload, { keep = false } = {}) {
     const path = `/v1/projects/${encodeURIComponent(project.id)}`;
     for (let attempt = 1; ; attempt += 1) {
       try {
@@ -949,6 +963,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           continue;
         }
         explainCreate(err, 'config');
+        if (keep) throw err;
         // Only a project that is certainly empty: a refused or timed-out create may still have added the configuration.
         const gone = await apiGetFresh(`${path}/configs?limit=1`)
           .then((list) => Array.isArray(list?.configs) && list.configs.length === 0)
@@ -1020,8 +1035,13 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         monitoring_enabled: true
       }
     };
-    const created = await apiPost('/v1/projects', projectPayload).catch((err) => {
-      throw explainCreate(err, 'project');
+    let madeByAdmin = false;
+    const created = await apiPost('/v1/projects', projectPayload).catch(async (err) => {
+      // Not allowed to create it: an Admin may have made it already, empty, for Workplane to fill.
+      const ready = [401, 403].includes(err?.upstream?.status) ? await emptyProjectNamed(cleanName).catch((e) => (logError('Could not look for an empty project', e), null)) : null;
+      if (!ready) throw explainCreate(Object.assign(err, { projectName: cleanName }), 'project');
+      madeByAdmin = true;
+      return ready;
     });
 
     let configId = '';
@@ -1044,7 +1064,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
             ...(inputs && typeof inputs === 'object' ? inputs : {})
           }
         }
-      });
+      }, { keep: madeByAdmin });
       configId = String(cfg?.id || '');
     }
 
@@ -1073,7 +1093,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
 
   /**
    * Whether this Workplane (its trusted profile) can see a project, for importing one the team was just given access
-   * to. Projects the profile can read show up in listProjects on their own, wherever their resource group is.
+   * to. `own`: it's in Workplane's resource group, so it's on the team's list already; any other, an Admin adds.
    */
   async function checkProjectAccess(projectId) {
     if (config.demoMode) {
@@ -1099,7 +1119,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         };
         demoState.push(proj);
       }
-      return { visible: true, name: proj.name };
+      return { visible: true, own: true, name: proj.name };
     }
     if (!iamClient?.isConfigured()) throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
     const token = await iamClient.getAccessToken();
@@ -1110,7 +1130,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     if ([401, 403, 404].includes(res.status)) return { visible: false };
     if (!res.ok) throw upstreamError('IBM Cloud Projects', res, { bodyText: await res.text().catch(() => '') });
     const body = await res.json().catch(() => ({}));
-    return { visible: true, name: body?.definition?.name || body?.name || projectId };
+    return { visible: true, own: inOwnGroup(body), name: body?.definition?.name || body?.name || projectId };
   }
 
   /**

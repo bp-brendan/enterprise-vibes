@@ -3620,7 +3620,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true, and the role named in project_create_role for the whole account when that is set (IBM Cloud checks creating projects account-wide)."
             },
             {
               "service_name": "globalcatalog-collection",
@@ -3969,6 +3969,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "project_create_role",
+              "display_name": "Role for Creating Projects",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Account-wide role Workplane creates IBM Cloud projects with. IBM Cloud checks the permission to create a project against the whole account, so access to one resource group isn't enough. Empty (default): Workplane gets no account-wide role; an Admin creates each empty project in IBM Cloud Projects and Workplane takes it from there. The narrow choice is the display name of an IAM custom role for the Projects service that holds only project.instance.create (an account administrator makes it once; every Workplane in the account can use it). Editor also works, but it lets Workplane change, deploy, undeploy and delete every project in the account, even though it only ever lists its own resource group and projects an Admin added. See docs/team-console.md."
             },
             {
               "key": "one_click_deploy_profile",
@@ -4671,7 +4679,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true, and the role named in project_create_role for the whole account when that is set (IBM Cloud checks creating projects account-wide)."
             },
             {
               "service_name": "globalcatalog-collection",
@@ -5020,6 +5028,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "project_create_role",
+              "display_name": "Role for Creating Projects",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Account-wide role Workplane creates IBM Cloud projects with. IBM Cloud checks the permission to create a project against the whole account, so access to one resource group isn't enough. Empty (default): Workplane gets no account-wide role; an Admin creates each empty project in IBM Cloud Projects and Workplane takes it from there. The narrow choice is the display name of an IAM custom role for the Projects service that holds only project.instance.create (an account administrator makes it once; every Workplane in the account can use it). Editor also works, but it lets Workplane change, deploy, undeploy and delete every project in the account, even though it only ever lists its own resource group and projects an Admin added. See docs/team-console.md."
             },
             {
               "key": "one_click_deploy_profile",
@@ -5722,7 +5738,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true, and the role named in project_create_role for the whole account when that is set (IBM Cloud checks creating projects account-wide)."
             },
             {
               "service_name": "globalcatalog-collection",
@@ -6071,6 +6087,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "project_create_role",
+              "display_name": "Role for Creating Projects",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Account-wide role Workplane creates IBM Cloud projects with. IBM Cloud checks the permission to create a project against the whole account, so access to one resource group isn't enough. Empty (default): Workplane gets no account-wide role; an Admin creates each empty project in IBM Cloud Projects and Workplane takes it from there. The narrow choice is the display name of an IAM custom role for the Projects service that holds only project.instance.create (an account administrator makes it once; every Workplane in the account can use it). Editor also works, but it lets Workplane change, deploy, undeploy and delete every project in the account, even though it only ever lists its own resource group and projects an Admin added. See docs/team-console.md."
             },
             {
               "key": "one_click_deploy_profile",

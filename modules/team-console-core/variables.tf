@@ -330,6 +330,18 @@ variable "enable_project_discovery" {
   nullable    = false
 }
 
+variable "project_create_role" {
+  type        = string
+  description = "Account-wide role Workplane creates IBM Cloud projects with. IBM Cloud checks the permission to create a project against the whole account, so access to one resource group isn't enough. Empty (default): Workplane gets no account-wide role; an Admin creates each empty project in IBM Cloud Projects and Workplane takes it from there. The narrow choice is the display name of an IAM custom role for the Projects service that holds only project.instance.create (an account administrator makes it once; every Workplane in the account can use it). Editor also works, but it lets Workplane change, deploy, undeploy and delete every project in the account, even though it only ever lists its own resource group and projects an Admin added. See docs/team-console.md."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.project_create_role == "" || (can(regex("^[A-Za-z0-9][A-Za-z0-9 _.-]{0,49}$", var.project_create_role)) && !contains(["administrator", "operator", "viewer", "manager", "writer", "reader"], lower(var.project_create_role)))
+    error_message = "Leave it empty, or give the display name of an IAM custom role for the Projects service (up to 50 characters), or Editor. The other built-in roles can't create projects or hold more than Workplane needs."
+  }
+}
+
 variable "one_click_deploy_profile" {
   type        = bool
   description = "Create the trusted profile IBM Cloud Projects deploys one click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and creates resources only in the Workplane resource group (add policies to its Deploys access group for templates that need more), but the IAM Identity Administrator role IBM requires is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted profiles, but only Workplane (under the team's rules) and Admins can deploy with it: members are view-only in IBM Cloud Projects. Free. Set false to leave deploy authentication to each configuration in IBM Cloud Projects."

@@ -110,3 +110,33 @@ export function firstVisitNote(proj) {
 
 /** The words after creating a draft (Configure & launch): it isn't deployed, and where to finish. */
 export const DRAFT_NEXT_STEP = 'Draft — choose Deploy here: Workplane validates, approves and deploys it.';
+
+/** Links that aren't the app itself: sign-in plumbing, machine endpoints, guides and the next-step repeats of a link. */
+const SIDE_LINK = /callback|redirect|acs|saml|sso|guide|docs?_|endpoint|api|mcp|next_step|secondary|console/i;
+const isConsoleLink = (href) => /^https:\/\/([a-z0-9-]+\.)*cloud\.ibm\.com(\/|$)/i.test(href);
+
+/**
+ * A project's outputs, most useful first, for the few rows a tile or a finished deploy has room for: pinned ones, then
+ * the app's own address, other links, IBM Cloud console links, short values, long text. Hidden values never take a row,
+ * and an address shows once. `linkOf(output)` gives an output's link, or ''.
+ */
+export function usefulOutputs(outputs = [], { pinned = [], linkOf = () => '' } = {}) {
+  const rank = (o) => {
+    const at = pinned.indexOf(o.key);
+    if (at >= 0) return at - pinned.length;
+    const href = linkOf(o);
+    if (href) return isConsoleLink(href) ? 3 : SIDE_LINK.test(o.key) ? 2 : 1;
+    return /\n/.test(String(o.value)) || String(o.value).length > 80 ? 5 : 4;
+  };
+  const seen = new Set();
+  return (outputs || [])
+    .filter((o) => o && !o.sensitive && String(o.value ?? '').trim())
+    .map((o, i) => ({ o, i, r: rank(o) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .filter(({ o }) => {
+      const href = linkOf(o);
+      const same = href ? href.replace(/\/$/, '') : `${o.key}=${o.value}`;
+      return seen.has(same) ? false : seen.add(same);
+    })
+    .map(({ o }) => o);
+}

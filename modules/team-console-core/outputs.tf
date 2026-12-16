@@ -168,6 +168,11 @@ output "console_project_roles" {
   value       = ibm_iam_trusted_profile_policy.console_projects.roles
 }
 
+output "console_project_create_policies" {
+  description = "Account-wide IBM Cloud Projects policies of Workplane's own trusted profile for creating projects: none unless project_create_role is set (see ci/tftest/team-console/access.tftest.hcl)."
+  value       = [for p in ibm_iam_trusted_profile_policy.console_project_create : { roles = p.roles, service = one(p.resources).service, resource_group_id = one(p.resources).resource_group_id }]
+}
+
 output "console_resource_group_policy" {
   description = "Roles of Workplane's own trusted profile on its resource group itself and on Schematics in it: what IBM Cloud requires, with Projects Editor, to create a project (see ci/tftest/team-console/access.tftest.hcl)."
   value = {

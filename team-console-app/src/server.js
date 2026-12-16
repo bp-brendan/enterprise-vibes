@@ -156,6 +156,13 @@ function signInExpiredPage(loginHref) {
 <p>If this keeps happening, allow cookies for this site and try again.</p>`);
 }
 
+/** After signing in again from an open page: this tab closes itself where the browser lets it. */
+function signedInPage() {
+  return noticePage('Signed in', 'You’re signed in', `<p>Go back to the tab you came from. It’s as you left it, and this one can be closed.</p>
+<p><a class="btn" href="/">Open Workplane here instead</a></p>
+<script src="/signedIn.js"></script>`);
+}
+
 /** A launch link that can't sign anyone in: why, and both ways forward (sign in normally, or get a fresh link). */
 function launchFailedPage(code) {
   const [heading, why] = {
@@ -1974,6 +1981,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         return sendRedirect(res, login.url, [login.cookie]);
       }
 
+      // Where a sign-in started from an open page ends (in its own tab): back to that page, where nothing was lost.
+      if (pathname === '/auth/signed-in' && method === 'GET') {
+        if (!config.demoMode && !(await auth.authenticateRequest(req).catch(() => null))) return sendRedirect(res, '/auth/login');
+        return sendText(res, 200, signedInPage(), 'text/html; charset=utf-8');
+      }
+
       if (pathname === '/auth/callback' && method === 'GET') {
         const code = url.searchParams.get('code') || '';
         const state = url.searchParams.get('state') || '';
@@ -2687,15 +2700,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/projects/import' && method === 'POST') {
           // Bring in a project someone can already reach in IBM Cloud: Workplane says exactly what access to grant (the
-          // person grants it with their own IBM Cloud rights; Workplane holds none outside its resource group), then
-          // checks. Once Workplane can see it, it is in everyone's project list.
+          // person grants it with their own IBM Cloud rights), then checks. Once an Admin adds it, it is in everyone's
+          // project list.
           const body = await readJsonBody(req);
           const projectId = parseProjectRef(body.project);
           if (!projectId) return sendJson(res, 400, { error: 'Paste a project link from cloud.ibm.com/projects, its ID or its CRN.' });
           const steps = projectImportSteps(config, projectId);
           const access = await projectsService.checkProjectAccess(projectId);
+          // Workplane may see more of the account than the team should: outside its own group, only an Admin adds one.
+          if (access.visible && !access.own && !isAdmin && !((await store.getConfig()).importedProjects || []).includes(projectId)) {
+            return sendJson(res, 200, { projectId, visible: false, needsAdmin: true, ...steps });
+          }
           if (access.visible) {
-            // Remember it, so it stays on the team's list even with project discovery on.
+            // Remember it: that's what keeps a project from another resource group on the team's list.
             const cfgNow = await store.getConfig();
             const ids = cfgNow.importedProjects || [];
             if (!ids.includes(projectId)) {
@@ -2703,7 +2720,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               await store.appendAudit({ action: 'edit', actor: String(session?.name || session?.email || 'Someone'), actorEmail: session?.email || '', detail: `Added project ${access.name || projectId}` });
             }
           }
-          return sendJson(res, 200, { projectId, ...access, ...steps });
+          const { own: _own, ...seen } = access;
+          return sendJson(res, 200, { projectId, ...seen, ...steps });
         }
 
         if (pathname === '/api/projects/suggestions' && method === 'GET') {

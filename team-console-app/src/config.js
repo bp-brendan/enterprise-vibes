@@ -171,6 +171,8 @@ export function loadConfig(env = process.env) {
     daConfigRaw: (env.WORKPLANE_DA_CONFIG || '').trim(),
     // Opt-in (DA enable_project_discovery): Workplane can see every project, and suggests the others to Admins.
     projectDiscovery: parseBool(env.PROJECT_DISCOVERY, false),
+    // The account-wide IBM Cloud Projects role Workplane creates projects with (DA project_create_role); '' without one.
+    projectCreateRole: (env.PROJECT_CREATE_ROLE || '').trim(),
     // The Platform Team's defaults and locks for Admin settings (DA fleet_policy, JSON). See src/policy.js.
     fleetPolicyRaw: (env.FLEET_POLICY || '').trim(),
     // Self-destruct timer teardown (DA ephemeral_teardown_mode): off (no timers offered), warn-only or on.
