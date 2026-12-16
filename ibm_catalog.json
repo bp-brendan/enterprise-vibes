@@ -3505,7 +3505,7 @@
       "name": "team-console",
       "label": "Workplane",
       "product_kind": "solution",
-      "version": "2.8.4",
+      "version": "2.8.5",
       "tags": [
         "ai",
         "code-engine",
@@ -3632,7 +3632,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true. With create_projects (the default), the trusted profile also gets a custom role for the whole account that can only create projects. For that the deploying identity needs Administrator on IBM Cloud Projects for the account, and Administrator on Role management if the role doesn't exist yet; without them the deployment still succeeds."
             },
             {
               "service_name": "globalcatalog-collection",
@@ -3981,6 +3981,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "create_projects",
+              "display_name": "Let Workplane Create Projects",
+              "type": "boolean",
+              "required": false,
+              "default_value": true,
+              "description": "Let Workplane create IBM Cloud projects, so one click deploy works from start to finish. IBM Cloud checks the permission to create a project against the whole account, so this gives Workplane's trusted profile an IAM custom role, Workplane Project Creator, for the Projects service in the account. The role can create projects and read compliance zones, nothing else, and every Workplane in the account shares it. The deploying identity needs Administrator on Role management (only if the role doesn't exist yet) and on IBM Cloud Projects for the whole account. Without them the deployment still succeeds, and the project_creation_note output says how an administrator turns it on. Set false and Workplane gets no account-wide Projects role: an Admin creates each empty project and Workplane takes it from there. Free."
             },
             {
               "key": "one_click_deploy_profile",
@@ -4579,6 +4587,10 @@
               "description": "Empty when IBM Cloud Projects is set up in this account; otherwise the one-time step an account administrator takes before projects can deploy."
             },
             {
+              "key": "project_creation_note",
+              "description": "Empty when Workplane can create projects. Otherwise why not, and the commands an account administrator runs to turn it on."
+            },
+            {
               "key": "deploy_lite_note",
               "description": "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
             },
@@ -4627,7 +4639,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.4"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.5"
         },
         {
           "name": "sso-cbr",
@@ -4683,7 +4695,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true. With create_projects (the default), the trusted profile also gets a custom role for the whole account that can only create projects. For that the deploying identity needs Administrator on IBM Cloud Projects for the account, and Administrator on Role management if the role doesn't exist yet; without them the deployment still succeeds."
             },
             {
               "service_name": "globalcatalog-collection",
@@ -5032,6 +5044,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "create_projects",
+              "display_name": "Let Workplane Create Projects",
+              "type": "boolean",
+              "required": false,
+              "default_value": true,
+              "description": "Let Workplane create IBM Cloud projects, so one click deploy works from start to finish. IBM Cloud checks the permission to create a project against the whole account, so this gives Workplane's trusted profile an IAM custom role, Workplane Project Creator, for the Projects service in the account. The role can create projects and read compliance zones, nothing else, and every Workplane in the account shares it. The deploying identity needs Administrator on Role management (only if the role doesn't exist yet) and on IBM Cloud Projects for the whole account. Without them the deployment still succeeds, and the project_creation_note output says how an administrator turns it on. Set false and Workplane gets no account-wide Projects role: an Admin creates each empty project and Workplane takes it from there. Free."
             },
             {
               "key": "one_click_deploy_profile",
@@ -5630,6 +5650,10 @@
               "description": "Empty when IBM Cloud Projects is set up in this account; otherwise the one-time step an account administrator takes before projects can deploy."
             },
             {
+              "key": "project_creation_note",
+              "description": "Empty when Workplane can create projects. Otherwise why not, and the commands an account administrator runs to turn it on."
+            },
+            {
               "key": "deploy_lite_note",
               "description": "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
             },
@@ -5678,7 +5702,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.4"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.5"
         },
         {
           "name": "demo",
@@ -5734,7 +5758,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true."
+              "notes": "In the Workplane resource group: Users get Viewer only (they deploy through Workplane), Admins Administrator, the trusted profile Viewer and Editor (creates, validates, approves, deploys, tags and undeploys projects), plus Viewer on every project in the account when enable_project_discovery is true. With create_projects (the default), the trusted profile also gets a custom role for the whole account that can only create projects. For that the deploying identity needs Administrator on IBM Cloud Projects for the account, and Administrator on Role management if the role doesn't exist yet; without them the deployment still succeeds."
             },
             {
               "service_name": "globalcatalog-collection",
@@ -6083,6 +6107,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "create_projects",
+              "display_name": "Let Workplane Create Projects",
+              "type": "boolean",
+              "required": false,
+              "default_value": true,
+              "description": "Let Workplane create IBM Cloud projects, so one click deploy works from start to finish. IBM Cloud checks the permission to create a project against the whole account, so this gives Workplane's trusted profile an IAM custom role, Workplane Project Creator, for the Projects service in the account. The role can create projects and read compliance zones, nothing else, and every Workplane in the account shares it. The deploying identity needs Administrator on Role management (only if the role doesn't exist yet) and on IBM Cloud Projects for the whole account. Without them the deployment still succeeds, and the project_creation_note output says how an administrator turns it on. Set false and Workplane gets no account-wide Projects role: an Admin creates each empty project and Workplane takes it from there. Free."
             },
             {
               "key": "one_click_deploy_profile",
@@ -6681,6 +6713,10 @@
               "description": "Empty when IBM Cloud Projects is set up in this account; otherwise the one-time step an account administrator takes before projects can deploy."
             },
             {
+              "key": "project_creation_note",
+              "description": "Empty when Workplane can create projects. Otherwise why not, and the commands an account administrator runs to turn it on."
+            },
+            {
               "key": "deploy_lite_note",
               "description": "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
             },
@@ -6729,7 +6765,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.4"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.8.5"
         }
       ]
     }

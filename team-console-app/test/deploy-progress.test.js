@@ -300,3 +300,105 @@ test('demo: Deploy again on the failing sample runs again instead of waiting on 
     Date.now = real;
   }
 });
+
+test('Status pulse sums up only settled projects; agents and Ask get the same', async () => {
+  const { createStatusService } = await import('../src/services/ibmStatus.js');
+  const { loadConfig } = await import('../src/config.js');
+  const { pulseForAgents } = await import('../src/agentViews.js');
+  const { buildTeamContextMd } = await import('../src/context.js');
+  const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'true' });
+  const p = (id, status, extra = {}) => ({ id, name: id, region: 'us-south', status, statusLabel: status, statusTone: status === 'deployed' ? 'green' : 'neutral', needsAttentionState: [], configs: [], outputs: [], ...extra });
+  const running = { deployment: { active: true, stage: 'deploying' } };
+  const pulse = (list) => createStatusService(cfg, { projectsService: { listProjects: async () => list } }).getStatusPulse({ apps: [] });
+  const only = await pulse([p('a', 'deploying', running)]);
+  assert.deepEqual([only.blocks, only.counts], [[], { urgent: 0, attention: 0, healthy: 0 }], 'the In progress row says it all');
+  const idle = await pulse([p('a', 'draft'), p('b', 'undeployed')]);
+  assert.deepEqual([idle.blocks.map((b) => [b.id, b.tone]), idle.counts.healthy], [[['none-running', 'neutral']], 0], 'a draft or an undeployed project is not healthy');
+  assert.match(buildTeamContextMd({ projects: [], statusPulse: idle, consoleConfig: {} }), /Nothing pending\. No project is deployed\./);
+  assert.doesNotMatch(buildTeamContextMd({ projects: [], statusPulse: idle, consoleConfig: {} }), /all healthy/);
+  assert.equal((await pulse([p('a', 'deployed'), p('b', 'draft')])).blocks[0].text, 'No alerts · 1 of 1 Projects healthy');
+  assert.equal((await pulse([p('a', 'deployed'), p('b', 'deploying', running)])).blocks[0].text, 'No alerts · 1 of 1 Projects healthy');
+  const drift = p('c', 'needs_attention', { statusTone: 'yellow', needsAttentionState: [{ event_id: 'd', message: 'drift detected' }] });
+  assert.equal((await pulse([p('a', 'deployed'), p('b', 'validating'), drift])).blocks.at(-1).badge, '1 of 2 Projects');
+  const down = await createStatusService(cfg, { projectsService: { listProjects: async () => { throw Object.assign(new Error('down'), { code: 'projects_unavailable' }); } } }).getStatusPulse({ apps: [] });
+  assert.deepEqual(down.blocks.map((b) => b.id), ['projects-unavailable'], 'unreachable is not "none"');
+  const none = await pulse([]);
+  assert.deepEqual(none.counts, { urgent: 0, attention: 0, healthy: 0 });
+  assert.ok(!pulseForAgents(none, { projects: false }).blocks.some((b) => b.id === 'no-projects'), 'projects out of scope: nothing about them');
+  assert.doesNotMatch(buildTeamContextMd({ projects: [], statusPulse: none, consoleConfig: {} }), /NEUTRAL/, 'not something that needs attention');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /canStartProject\(\) \? \[el\('button'/);
+});
+
+test('tile outputs: pinned, then the app itself; never a hidden value, long text last, one row per address', async () => {
+  const { usefulOutputs } = await import('../public/projectTile.js');
+  const out = (key, value, sensitive = false) => ({ key, value, sensitive });
+  const linkOf = (o) => (/^https:/.test(o.value) ? o.value : '');
+  const outputs = [
+    out('next_steps_text', 'Open your studio.\nThen sign in.'), out('admin_initial_password', '••••••••', true), out('appid_callback_url', 'https://studio.workplane.example/auth/callback'),
+    out('project_console_url', 'https://cloud.ibm.com/projects/1'), out('next_step_primary_url', 'https://studio.workplane.example/'), out('region', 'us-south'), out('studio_launch_url', '••••••••', true),
+    out('studio_url', 'https://studio.workplane.example'), out('site_url', 'https://site.workplane.example'), out('empty', '')
+  ];
+  const keys = (opts) => usefulOutputs(outputs, { linkOf, ...opts }).map((o) => o.key);
+  assert.deepEqual(keys().slice(0, 2), ['studio_url', 'site_url']);
+  assert.deepEqual(keys(), ['studio_url', 'site_url', 'appid_callback_url', 'project_console_url', 'region', 'next_steps_text']);
+  assert.deepEqual(keys({ pinned: ['region', 'studio_launch_url'] }).slice(0, 2), ['region', 'studio_url'], 'a pin comes first, unless its value is hidden');
+  assert.deepEqual(usefulOutputs(undefined), []);
+});
+
+test('an undeploy that failed says so, with what is left and what to do; the deploy before it has no say', async () => {
+  const { createFakeIbmCloud } = await import('./fakes/ibmCloud.js');
+  const { loadConfig } = await import('../src/config.js');
+  const cloud = createFakeIbmCloud({ groups: { 'team-rg': 'a'.repeat(32) }, versions: { 'cat-1.ver-1': { inputs: ['region'], destroyError: 'Cannot delete the project' } } });
+  const config = loadConfig({ DEMO_MODE: 'false', STORAGE_MODE: 'local', RESOURCE_GROUP_NAME: 'team-rg', RESOURCE_GROUP_ID: 'a'.repeat(32) });
+  const svc = createProjectsService(config, { iamClient: cloud.iamClient, fetchImpl: cloud.fetch, sleep: async () => {} });
+  const made = await svc.createProject({ name: 'web-dev', catalogId: 'cat-1', offeringId: 'off-1', versionLocator: 'cat-1.ver-1', offeringName: 'Starter' });
+  const c = cloud.projects.get(made.id).configs.get(made.configId);
+  cloud.deployInConsole(c);
+  const record = { projectId: made.id, stage: 'deployed', startedAt: iso(0), updatedAt: iso(MIN) };
+  const shown = async () => withDeployment((await svc.listProjects())[0], record, { now: T0 + 2 * MIN });
+  await svc.undeployConfig(made.id, c.id);
+  const going = await shown();
+  assert.deepEqual([tilePill(going).label, going.deployment], ['Undeploying…', undefined]);
+  cloud.finish();
+  c.destroyed.job.summary.destroy_summary = { success: 30, failed: 1, resources: { failed: ['restapi_object.configure_project'] } };
+  c.attention = ['config.uninstall-job.failed'];
+  const p = await shown();
+  assert.equal(p.deployment, undefined);
+  const [notice, ...more] = projectNotices(p);
+  assert.deepEqual(more, []);
+  assert.equal(notice.title, 'Undeploy failed');
+  assert.equal(notice.text, "Undeploying didn't finish: Cannot delete the project. 1 resource is left (restapi_object.configure_project). An Admin checks it in IBM Cloud Projects and undeploys it again there.");
+  assert.equal(tilePill(p).label, 'Undeploy failed');
+  c.destroyed.job.summary = {};
+  assert.match(projectNotices(await shown())[0].text, /^Undeploying didn't finish\. Some resources may be left\./, 'IBM Cloud gives no details: nothing is made up');
+});
+
+test('a deploy whose state cannot be read ends, and says that instead of "failed" or "validating" for ever', async () => {
+  for (const status of [401, 403, 500]) {
+    let clock = T0;
+    let reads = 0;
+    let data = {};
+    const store = { getDeployments: async () => structuredClone(data), updateDeployments: async (fn) => (data = await fn(structuredClone(data))) };
+    const projects = { getConfigDetail: async () => { if ((reads += 1) === 1) return { state: 'validating' }; throw Object.assign(new Error('x'), { upstream: { status, transactionId: 'txn-9' } }); } };
+    const pipe = createDeployPipeline({ projects, store, now: () => clock, setTimer: () => 0, clearTimer: () => {} });
+    await pipe.start({ projectId: 'p', configId: 'c', projectName: 'web', actor: {} });
+    for (let i = 0; i < 400; i += 1) { clock += MIN; await pipe.tick('p'); }
+    const r = (await pipe.records()).p;
+    assert.deepEqual([r.stage, r.unreadable], ['failed', true], `${status}`);
+    assert.ok(reads < 20, `${reads} reads`);
+    assert.match(r.reason, status === 500 ? /didn't answer several times in a row/ : /doesn't let Workplane read this project/);
+    const shown = withDeployment({ id: 'p', name: 'web', status: 'draft' }, r, { now: clock });
+    assert.deepEqual([shown.statusLabel, tilePill(shown).tone, deployCopy(shown).title], ["Can't read its state", 'yellow', "Can't read its state"]);
+    assert.ok(!deploySteps(shown).some((s) => s.state === 'failed'), 'no step is marked failed');
+    assert.ok(!/fail/i.test(`${tilePill(shown).label} ${projectNotices(shown).map((n) => n.title)}`));
+  }
+});
+
+test('the four-hour deadline holds without a single read that works', async () => {
+  let data = { p: { projectId: 'p', configId: 'c', projectName: 'web', stage: 'validating', startedAt: iso(0), updatedAt: iso(0), unread: 0, polls: 0 } };
+  let reads = 0;
+  const pipe = createDeployPipeline({ projects: { getConfigDetail: async () => { reads += 1; throw new Error('down'); } }, store: { getDeployments: async () => data, updateDeployments: async (fn) => (data = await fn(data)) }, now: () => T0 + 5 * 60 * MIN, setTimer: () => 0, clearTimer: () => {} });
+  await pipe.tick('p');
+  assert.deepEqual([data.p.stage, reads], ['failed', 0]);
+});

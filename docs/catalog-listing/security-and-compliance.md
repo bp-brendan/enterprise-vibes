@@ -2,6 +2,8 @@
 
 What protects your studio and the pages you host, in plain terms first and with the mechanism underneath. This describes a carefully configured **personal tool**. It is not certified, has not been assessed against IBM Cloud for Financial Services or any other framework, and comes with no security SLA beyond those of the IBM Cloud services it uses.
 
+Reviewing Workplane instead? See [its access guide](../access-lifecycle.md).
+
 ---
 
 ## 1. Your pages can't act as you

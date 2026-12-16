@@ -99,6 +99,11 @@ output "projects_authorizations_note" {
   value       = module.team_console_core.projects_authorizations_note
 }
 
+output "project_creation_note" {
+  description = "Empty when Workplane can create projects. Otherwise why not, and the commands an account administrator runs to turn it on."
+  value       = module.team_console_core.project_creation_note
+}
+
 output "deploy_lite_note" {
   description = "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
   value       = module.team_console_core.deploy_lite_note

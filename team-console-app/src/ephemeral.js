@@ -20,6 +20,8 @@ export const TEARDOWN_TXN_TAG = 'workplane-teardown-txn';
 export const TEARDOWN_ASKED_TAG = 'workplane-teardown-asked';
 /** Private Catalog offering tag that marks a template as eligible. */
 export const EPHEMERAL_READY_TAG = 'workplane:ephemeral_ready';
+/** A project an Admin added from another resource group can carry a timer tag, for example from another Workplane. */
+export const TIMER_ELSEWHERE = "This project has a self-destruct timer, but it's outside Workplane's resource group. Workplane doesn't run timers there, so it never undeploys something another team may rely on.";
 export const TEARDOWN_MODES = ['off', 'warn-only', 'on'];
 
 export const HOUR_MS = 60 * 60 * 1000;

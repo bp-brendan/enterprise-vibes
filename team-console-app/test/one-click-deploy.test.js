@@ -129,7 +129,7 @@ test('pipeline: a refused validate fails at once with the transaction ID', async
   const h = harness(fakeProjects({ failOn: 'validate' }));
   const r = await h.pipeline.start({ projectId: 'p1', configId: 'c1', projectName: 'web-dev', consoleUrl: 'u', actor: {} });
   assert.equal(r.stage, 'failed');
-  assert.match(r.reason, /couldn't start validation\. IBM Cloud didn't allow Workplane to do this\. Ask an Admin/);
+  assert.match(r.reason, /couldn't start validation\. IBM Cloud didn't allow Workplane to do this\. It needs the Editor role on IBM Cloud Projects in its resource group/);
   assert.equal(r.transactionId, 'txn-403');
   assert.equal(r.failedStage, 'validating');
   assert.match(deployStageActivity(r), /failed: .*transaction ID txn-403/);
@@ -239,9 +239,9 @@ test('Projects service: validate, approve and deploy call the documented endpoin
 test('classify: validating and deploying configs never show as Draft', async () => {
   const fetchImpl = async (url) => {
     if (url.includes('/configs?')) return new Response(JSON.stringify({ configs: [{ id: 'c1', state: 'deploying' }] }), { status: 200 });
-    return new Response(JSON.stringify({ projects: [{ id: 'p1', definition: { name: 'web-dev' } }] }), { status: 200 });
+    return new Response(JSON.stringify({ projects: [{ id: 'p1', resource_group_id: 'rg-team', definition: { name: 'web-dev' } }] }), { status: 200 });
   };
-  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
+  const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, resourceGroupId: 'rg-team' }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
   const [p] = await svc.listProjects();
   assert.equal(p.statusLabel, 'Deploying…');
 });

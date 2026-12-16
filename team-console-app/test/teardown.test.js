@@ -57,20 +57,18 @@ const configRead = (c) => c.method === 'GET' && /\/configs\/[^/]+$/.test(c.path)
 const undeployCall = (c) => c.path.endsWith('/undeploy');
 
 test('an ordinary run: undeployed once, then tagged and untrusted; others are never touched', async () => {
-  for (const keepsDeployedVersion of [false, true]) {
-    const t = await sandbox({ cloudOptions: { keepsDeployedVersion }, names: ['web-dev', 'later-dev', 'kept-dev'] });
-    const [, later, kept] = t.all;
-    t.cloud.tags.set(later.crn, [`${EXPIRES_TAG}:2026-12-20t10:00z`]);
-    t.cloud.tags.set(kept.crn, ['env:prod']);
-    assert.equal((await t.hour()).undeployRequested, 1);
-    assert.equal((await t.hour()).tornDown, 1);
-    for (let i = 0; i < 4; i += 1) await t.hour();
-    assert.deepEqual([t.asks(), t.asks(later), t.asks(kept)], [1, 0, 0], `keeps deployed_version: ${keepsDeployedVersion}`);
-    assert.deepEqual([t.has(TORN_DOWN_TAG).length, t.has(TEARDOWN_FAILED_TAG).length], [1, 0]);
-    assert.deepEqual([...t.cloud.trust].includes(t.crn), false);
-    assert.equal(t.cloud.trust.size, 2, 'the others keep their trust');
-    assert.ok(!JSON.stringify(t.logs).includes('@'), 'logs carry no emails');
-  }
+  const t = await sandbox({ names: ['web-dev', 'later-dev', 'kept-dev'] });
+  const [, later, kept] = t.all;
+  t.cloud.tags.set(later.crn, [`${EXPIRES_TAG}:2026-12-20t10:00z`]);
+  t.cloud.tags.set(kept.crn, ['env:prod']);
+  assert.equal((await t.hour()).undeployRequested, 1);
+  assert.equal((await t.hour()).tornDown, 1);
+  for (let i = 0; i < 4; i += 1) await t.hour();
+  assert.deepEqual([t.asks(), t.asks(later), t.asks(kept)], [1, 0, 0]);
+  assert.deepEqual([t.has(TORN_DOWN_TAG).length, t.has(TEARDOWN_FAILED_TAG).length], [1, 0]);
+  assert.deepEqual([...t.cloud.trust].includes(t.crn), false);
+  assert.equal(t.cloud.trust.size, 2, 'the others keep their trust');
+  assert.ok(!JSON.stringify(t.logs).includes('@'), 'logs carry no emails');
 });
 
 test('warn-only changes nothing, and off does not even list projects', async () => {
@@ -128,19 +126,17 @@ test('Extend right as a project is tagged torn down takes the tag off again and 
 });
 
 test('deployed again within the hour, then edited or failing validation: never torn down, never undeployed again, reported', async () => {
-  for (const keepsDeployedVersion of [false, true]) {
-    for (const state of ['draft', 'validating_failed', 'validated', 'deployed']) {
-      const t = await sandbox({ cloudOptions: { keepsDeployedVersion } });
-      await t.hour();
-      t.cloud.deployInConsole(t.c); // straight in IBM Cloud Projects: the expired timer is still there
-      t.c.state = state;
-      const s = await t.hour();
-      for (let i = 0; i < 4; i += 1) await t.hour();
-      assert.equal(t.asks(), 1, `${state}: the new deploy isn't the job's to remove`);
-      assert.equal(t.has(TORN_DOWN_TAG).length, 0, state);
-      assert.deepEqual([s.failed, t.has(TEARDOWN_FAILED_TAG).length], [1, 1], 'an Admin hears, once');
-      assert.equal(t.c.deployed, true);
-    }
+  for (const state of ['draft', 'validating_failed', 'validated', 'deployed']) {
+    const t = await sandbox();
+    await t.hour();
+    t.cloud.deployInConsole(t.c); // straight in IBM Cloud Projects: the expired timer is still there
+    t.c.state = state;
+    const s = await t.hour();
+    for (let i = 0; i < 4; i += 1) await t.hour();
+    assert.equal(t.asks(), 1, `${state}: the new deploy isn't the job's to remove`);
+    assert.equal(t.has(TORN_DOWN_TAG).length, 0, state);
+    assert.deepEqual([s.failed, t.has(TEARDOWN_FAILED_TAG).length], [1, 1], 'an Admin hears, once');
+    assert.equal(t.c.deployed, true);
   }
 });
 
@@ -162,7 +158,7 @@ test('deployed again in IBM Cloud Projects after it was torn down: the label goe
 });
 
 test('an undeploy from before proves nothing: deployed, undeployed by hand, deployed again, then the timer runs out', async () => {
-  const t = await sandbox({ cloudOptions: { keepsDeployedVersion: true } });
+  const t = await sandbox();
   await t.svc.undeployConfig(t.id, t.c.id);
   t.cloud.finish();
   t.cloud.deployInConsole(t.c);
@@ -236,6 +232,112 @@ test('two overlapping jobs: one undeploy that counts, no false failure, one torn
   assert.deepEqual([same.has(TORN_DOWN_TAG).length, same.has(TEARDOWN_FAILED_TAG).length, same.c.deployed], [1, 0, false]);
 });
 
+test('what IBM Cloud says after an undeploy, as seen live: the deploy record is gone, and that is torn down, not redeployed', async () => {
+  const t = await sandbox();
+  const before = (await t.svc.readTeardownConfigs(t.id))[0];
+  assert.ok(before.deployRun && before.deployedVersion);
+  await t.hour();
+  const after = (await t.svc.readTeardownConfigs(t.id))[0];
+  assert.deepEqual([after.state, after.deployRun, after.deployedVersion, after.heldState, after.lastUndeploy], ['approved', '', false, '', 'succeeded']);
+  assert.match(after.undeployRun, /^\.ACTIVITY\./);
+  assert.deepEqual([(await t.hour()).tornDown, t.has(TORN_DOWN_TAG).length, t.has(TEARDOWN_FAILED_TAG).length], [1, 1, 0]);
+  for (let i = 0; i < 3; i += 1) await t.hour();
+  assert.deepEqual([t.has(TORN_DOWN_TAG).length, t.has(TEARDOWN_FAILED_TAG).length, t.asks()], [1, 0, 1], 'outputs that are still listed make nobody think it is live');
+  const [p] = await t.svc.listProjects();
+  assert.deepEqual([p.status, p.statusLabel, p.outputs], ['undeployed', 'Undeployed', []]);
+});
+
+test('undeployed by hand before its timer runs out: torn down without asking', async () => {
+  const t = await sandbox();
+  await t.svc.undeployConfig(t.id, t.c.id);
+  t.cloud.finish();
+  const asks = t.asks();
+  assert.equal((await t.hour()).tornDown, 1);
+  assert.equal(t.asks(), asks);
+});
+
+test('a 409 means busy, never "already undeployed": wait, then ask again', async () => {
+  const t = await sandbox();
+  t.c.schematicsBusy = true;
+  for (let i = 0; i < 3; i += 1) assert.equal((await t.hour()).waiting, 1);
+  assert.deepEqual([t.has(TORN_DOWN_TAG).length, t.has(TEARDOWN_FAILED_TAG).length, t.has(TEARDOWN_ASKED_TAG).length, t.c.deployed], [0, 0, 0, true]);
+  assert.deepEqual(await t.svc.undeployConfig(t.id, t.c.id), { busy: true });
+  t.c.schematicsBusy = false;
+  await t.hour();
+  await t.hour();
+  assert.deepEqual([t.has(TORN_DOWN_TAG).length, t.c.deployed], [1, false]);
+});
+
+test('deleted projects come off the trust Workplane added; new ones, live ones and what someone added by hand stay', async () => {
+  const t = await sandbox({ names: ['gone-dev', 'live-dev', 'new-dev', 'hand-dev'] });
+  const [gone, live, fresh, hand] = t.all;
+  t.cloud.trustNotes.set(hand.crn, 'Added by the platform team');
+  const late = t.cloud.projects.get(fresh.id);
+  for (const p of [gone, fresh, hand]) t.cloud.projects.delete(p.id);
+  // One that was created this moment: trusted already, listed only a little later.
+  const svc = createProjectsService(t.config, { iamClient: t.cloud.iamClient, fetchImpl: t.cloud.fetch, sleep: async () => { t.cloud.projects.set(fresh.id, late); } });
+  assert.equal(await svc.pruneDeployTrust(), 1);
+  assert.deepEqual([...t.cloud.trust].sort(), [live.crn, fresh.crn, hand.crn].sort());
+});
+
+test('trust is never taken away when Workplane lost its access or cannot tell', async () => {
+  const about = (p) => (c) => c.host.startsWith('projects.') && c.path === `/v1/projects/${p.id}`;
+  for (const status of [401, 403, 'down']) {
+    const t = await sandbox({ names: ['gone-dev', 'live-dev'] });
+    const [gone, live] = t.all;
+    t.cloud.projects.delete(gone.id);
+    // Every project refused, the live one too: this says nothing about the deleted one.
+    t.cloud.hooks.before = (c) => (about(gone)(c) || about(live)(c) ? status : undefined);
+    assert.equal(await t.svc.pruneDeployTrust(), 0, `all ${status}`);
+    // The list no longer shows any project (access lost between two calls): nothing to prove access with.
+    const real = t.cloud.fetch;
+    const blind = createProjectsService(t.config, { iamClient: t.cloud.iamClient, sleep: async () => {}, fetchImpl: async (url, o) => (/\/v1\/projects\?/.test(String(url)) ? new Response('{"projects":[]}', { status: 200 }) : real(url, o)) });
+    t.cloud.hooks.before = (c) => (about(live)(c) ? 401 : undefined);
+    assert.equal(await blind.pruneDeployTrust(), 0);
+    // Only the deleted one is refused: still no proof that it's gone.
+    t.cloud.hooks.before = (c) => (about(gone)(c) ? status : undefined);
+    assert.equal(await t.svc.pruneDeployTrust(), 0, `one ${status}`);
+    assert.equal(t.cloud.trust.size, 2);
+  }
+});
+
+test('a timer outside its own resource group: not shown, not offered, never run, and the project says why', async () => {
+  const t = await sandbox();
+  t.cloud.projects.get(t.id).resource_group_id = 'another-group';
+  const added = createProjectsService(t.config, { iamClient: t.cloud.iamClient, fetchImpl: t.cloud.fetch, sleep: async () => {}, importedProjectIds: async () => [t.id] });
+  const [p] = await added.listProjects();
+  assert.deepEqual([p.selfDestruct, p.expiresAt, p.timerElsewhere, p.outsideGroup], [undefined, undefined, true, true]);
+  // Even a job that could see it, timer and all, leaves it alone.
+  const eager = { ...added, listProjects: async () => [{ ...p, selfDestruct: selfDestructFromTags(t.tags()) }] };
+  const s = await runTeardown({ config: t.config, projectsService: eager, now: () => new Date(T0), log: () => {} });
+  assert.deepEqual([s.expired, t.asks(), t.has(TEARDOWN_ASKED_TAG).length], [0, 0, 0]);
+  const srv = await startServer({ ...PROD_ENV, ...ENV }, { iamService: fakeIamService(), projectsService: added });
+  try {
+    const res = await fetch(`${srv.baseUrl}/api/projects/${t.id}/extend`, { method: 'POST', headers: { Cookie: srv.cookieFor(ADMIN, 'admin'), 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(res.status, 409);
+    assert.match((await res.json()).error, /outside Workplane's resource group/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('a deploy that failed partway after a teardown counts as newer, whatever its result and job ID', async () => {
+  for (const job of [true, false]) {
+    const t = await sandbox();
+    t.untag(TEARDOWN_ASKED_TAG);
+    await t.svc.undeployConfig(t.id, t.c.id); // torn down without Workplane asking: no marker to compare with
+    t.cloud.finish();
+    await t.hour();
+    assert.equal(t.has(TORN_DOWN_TAG).length, 1);
+    t.cloud.deployInConsole(t.c);
+    t.c.applied.result = 'failed';
+    if (!job) delete t.c.applied.job;
+    Object.assign(t.c, { state: 'validating_failed', deployed: false }); // validated again since; the undeploy before it succeeded
+    await t.hour();
+    assert.deepEqual([t.has(TORN_DOWN_TAG).length, t.has(TEARDOWN_FAILED_TAG).length], [0, 1], `job ID: ${job}`);
+  }
+});
+
 test('a failed undeploy is reported once, with its transaction ID; removing the failure tag tries exactly once more', async () => {
   const t = await sandbox({ cloudOptions: { versions: { [VERSION]: { inputs: ['region'], destroyError: 'The bucket is not empty' } } } });
   for (const round of [1, 2, 3]) {
@@ -265,12 +367,14 @@ test('no result after an hour: "already undeployed" settles it, still deployed i
   stuck.hours = 1;
   for (let i = 0; i < 4; i += 1) await stuck.hour();
   assert.deepEqual([stuck.asks(), stuck.has(TEARDOWN_FAILED_TAG).length, stuck.has(TORN_DOWN_TAG).length], [1, 1, 0]);
-  // Runs without job IDs can't be told apart, so "succeeded" alone is no proof.
+  // A deploy without a job ID can't be told from a newer one, so while one is on record nothing is concluded.
   const anonymous = await sandbox();
-  delete anonymous.c.applied.job;
   await anonymous.hour();
+  anonymous.cloud.deployInConsole(anonymous.c);
+  delete anonymous.c.applied.job;
+  anonymous.c.state = 'draft';
   for (let i = 0; i < 3; i += 1) await anonymous.hour();
-  assert.deepEqual([anonymous.has(TORN_DOWN_TAG).length, anonymous.has(TEARDOWN_FAILED_TAG).length], [0, 1]);
+  assert.deepEqual([anonymous.has(TORN_DOWN_TAG).length, anonymous.has(TEARDOWN_FAILED_TAG).length, anonymous.c.deployed], [0, 1, true]);
 });
 
 test('two expiry tags: the later one counts', () => {

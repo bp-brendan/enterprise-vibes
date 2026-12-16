@@ -10,6 +10,8 @@ This covers both products in this repository: **Enterprise Vibes Clubhouse** (`a
 - **Workplane sessions fail closed.** Sign-in needs the team's users access group (only `admin_emails` Admins get in without one), **Log out** ends only your own session and only from Workplane's own pages, and **Sign everyone out** is an audited Admin action.
 - **Data stays in the region you choose.** Every resource is created in the `region` input of your deployment; change it through IBM Cloud Projects.
 
+For Workplane, [Who can do what, from spin up to spin down](docs/access-lifecycle.md) lists every identity a deploy uses, what it reaches and what is left afterwards.
+
 ## Secrets that are stored
 
 A few values must exist at runtime. Terraform generates or receives them and keeps them in a **Code Engine secret**, never in a plain environment variable or in the repo:

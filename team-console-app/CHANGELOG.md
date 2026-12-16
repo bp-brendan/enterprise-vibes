@@ -2,7 +2,7 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased, after tc-v2.8.5
+## Unreleased
 
 - **Undeploying Workplane through IBM Cloud Projects works.** It could fail on the watsonx.ai project behind Ask, as it did for Enterprise Vibes Clubhouse. Workplane now looks after that project itself, and neither an update nor an undeploy depends on it.
   - **It stays when you undeploy, unless you delete it first** in **Customize → AI → Team AI assistant**. It costs nothing by itself. If watsonx refuses, Workplane says so and who can delete it, and you can undeploy all the same. [What stays behind](../docs/undeploy.md#what-stays-behind).
@@ -10,7 +10,23 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
   - **Updating:** the same project stays in use. The update also makes Workplane an Admin of it when it's deployed with the same trusted profile, or by the same person, as the first deploy. Otherwise Workplane may use the project but not delete it; [an Admin of it can](../docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete).
   - **Earlier Terraform state holds storage keys.** Terraform used to save watsonx's full description of the project, with keys to its own storage bucket. The update takes it out of the current state, but earlier versions of the state in IBM Cloud Schematics may still have it. To replace the keys, delete the AI project and deploy Workplane again. Workplane's own data is in another bucket.
 
-## Unreleased
+## v2.8.5
+
+- **New access when you update: Workplane can create projects in your account.** IBM Cloud checks that permission against the whole account, so **Deploy** was refused before.
+  - **What it gets:** a custom IAM role, **Workplane Project Creator**, for IBM Cloud Projects in the whole account. All Workplanes in the account share it.
+  - **What it can't do:** read, change, deploy, undeploy or delete any existing project. It also lets Workplane read compliance zones, because IAM wants one such action in the role. Everything after the create uses Workplane's access to its own resource group.
+  - **How to turn it off:** set `create_projects = false` and deploy. An Admin then creates each empty project with the name Workplane shows, and Workplane takes it from there.
+  - If whoever deploys Workplane may not set this up, the update still succeeds, and the `project_creation_note` output has the commands an administrator runs once. [More](../docs/team-console.md#creating-projects).
+- **Only your projects:** Workplane lists projects in its own resource group and the ones an Admin added, whatever else its access can see, and reads no others. Members can no longer add a project from another group. If a project from another group is missing after the update, an Admin adds it again under **Start a project → Import an existing project**.
+- **Signed out while a page was open?** The message now has a **Sign in** button. It opens in a second tab, so what you had open or typed is still there when you come back.
+- **Refused by IBM Cloud?** The message names the access that's missing, and no longer tells you to update a Workplane that's up to date.
+- **Self-destruct timer:** a successful teardown was tagged **Teardown failed**, because IBM Cloud removes the record of the deploy once it's undeployed. It's now recognised, and a new deploy still is too. When IBM Cloud is busy with a project, the job waits instead of taking that for "already undeployed".
+- **An undeploy that fails says so:** what went wrong, what's left as far as IBM Cloud says, and what to do. It used to read **Deploy failed**. An undeployed project says **Undeployed**, without the outputs IBM Cloud still lists for it.
+- **Deploys finish with every page closed.** The app could scale to zero between two steps, and the deploy then waited for the next visit. It now stays awake while a deploy runs, for at most two hours. If it can't read how the deploy is going, it stops and says **Can't read its state** instead of showing **Validating** for ever.
+- **Deleted projects** come off the deploy profile's trust, checked hourly where self-destruct timers are on.
+- **Status pulse with no projects** says **No projects yet**, with a **Start a project** button. Projects still being created or deployed no longer count in "healthy".
+- **Project tiles** show the most useful outputs: pinned ones, then the app's own address. A hidden value never takes a row.
+- **Diagrams:** a watsonx.ai project shows as one, with the other AI resources. A resource that Terraform calls "this" shows its module's name.
 
 - **See what a template sets up, and roughly what it costs, before you start** ([docs](../docs/team-console.md#preview-a-template)). **⋯ → Preview diagram and cost** on any template, and **Diagram and cost** on the start form, show two views for the chosen variation, at exactly the version that would deploy. Members see both for team catalog templates.
   - **Publisher's diagram** opens in the same viewer as project diagrams, with zoom, pan, minimap, full screen and download, and closing it brings the panel back where you were. Templates with several diagrams let you switch. The picture always sits on white, and stays a picture: nothing in a publisher's file can run.
@@ -23,6 +39,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Members' agents and Catch me up now match the member's Activity.** Over MCP, `get_recent_activity` gives a member's agent what that person sees in the panel, and nothing when Activity is for Admins only. Members' Catch me up, Ask and agents no longer mention fleet policy or deployment settings, which the panel already kept to Admins. Keys owned by an Admin are unchanged, and keys nobody owns, such as the deploy-time Orchestrate key, read what they did minus any hidden types.
 - **Agent actions line up.** In **Customize → AI**, each action has its name on the left and the same-width choice on the right, in three short groups, on phones too. A lock sits under the name instead of pushing the choice aside.
 - **Tidier agent cards** in **Work with AI → Access**: every card has the same lines in the same order, the expiry shows once, and Regenerate and Revoke are the same width.
+- **How access works:** a new [guide](../docs/access-lifecycle.md) to who can do what when a project is deployed and removed, with the exact roles and the switches that narrow them. **Work with AI → Access** and the Team panel link to the page of the version you run.
 - **Customize → AI** points to **Style** once, at the end, for the assistant's name, icon and subtitle.
 
 ## v2.8.4

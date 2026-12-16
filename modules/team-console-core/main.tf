@@ -561,6 +561,154 @@ resource "ibm_iam_trusted_profile_policy" "console_project_discovery" {
   }
 }
 
+# Creating projects. IBM Cloud Projects checks that permission at account scope: with every role IBM documents scoped to the
+# resource group, POST /v1/projects still answers 401 "User not authorized". The narrowest role that works (proven live,
+# December 2026) is an IAM custom role with resource-controller.instance.create on the Projects service; IAM also wants one
+# action the service defines, so it has a harmless read. Everything after the create runs on the group-scoped policy
+# (console_projects).
+#
+# The role belongs to the account, not to this deployment: IAM refuses a second role with the same actions, whatever its
+# name, and deleting one takes it out of every policy that uses it. So it isn't a Terraform resource. The script below
+# uses the one that's there or creates it, and destroying a Workplane leaves it for the others.
+#
+# The access is this deployment's own: an access group with Workplane's trusted profile in it, which goes with the
+# deployment. (A policy on the profile itself could collide with console_project_discovery: IAM allows one policy per
+# subject and resource.)
+resource "ibm_iam_access_group" "project_creators" {
+  count       = var.create_projects ? 1 : 0
+  name        = "${local.clean_team_name} - Project creators (${random_string.suffix.result})"
+  description = "Lets ${local.clean_team_name} create IBM Cloud projects, which IBM Cloud checks against the whole account. Only Workplane's trusted profile belongs here, with the custom role ${local.project_creator_name}."
+  tags        = local.effective_tags
+}
+
+resource "ibm_iam_access_group_members" "project_creators" {
+  count           = var.create_projects ? 1 : 0
+  access_group_id = ibm_iam_access_group.project_creators[0].id
+  iam_profile_ids = [ibm_iam_trusted_profile.console.id]
+}
+
+# The account's custom roles for the Projects service, and what the group has already.
+data "http" "project_roles" {
+  count = var.create_projects && local.deployer_account_id != "" ? 1 : 0
+  url   = "${local.iam_api}/v2/roles?account_id=${local.deployer_account_id}&service_name=project"
+
+  request_headers = {
+    Accept        = "application/json"
+    Authorization = local.deployer_iam_token
+  }
+
+  retry {
+    attempts     = 3
+    min_delay_ms = 1000
+  }
+}
+
+data "http" "project_creators_before" {
+  count = var.create_projects && local.deployer_account_id != "" ? 1 : 0
+  url   = "${local.iam_api}/v1/policies?account_id=${local.deployer_account_id}&access_group_id=${ibm_iam_access_group.project_creators[0].id}"
+
+  request_headers = {
+    Accept        = "application/json"
+    Authorization = local.deployer_iam_token
+  }
+
+  retry {
+    attempts     = 3
+    min_delay_ms = 1000
+  }
+}
+
+# Find or create the role, then give it to the group. Never fails the deployment: without the rights it says what an
+# administrator runs. It runs again on every deploy until the group has the role, and once more after that.
+resource "terraform_data" "project_creation" {
+  count = var.create_projects && local.deployer_account_id != "" ? 1 : 0
+
+  triggers_replace = {
+    group_id = ibm_iam_access_group.project_creators[0].id
+    attempt  = local.project_creation_before ? "done" : plantimestamp()
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -u
+      body=$(mktemp)
+      trap 'rm -f "$body"' EXIT
+      off() {
+        echo "WARNING: $1 Workplane is deployed, but can't create projects yet. What an account administrator does: $TURN_ON"
+        exit 0
+      }
+      post() {
+        curl -sS -o "$body" -w '%%{http_code}' -X POST "$1" -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$2" || echo 000
+      }
+      role="$ROLE_CRN"
+      [ -z "$CHANGED" ] || off "The account's shared role ${local.project_creator_name} was changed: it holds other actions now ($CHANGED), so this deployment doesn't use it."
+      if [ -z "$role" ]; then
+        code=$(post "$IAM_API/v2/roles" "$ROLE_JSON")
+        case "$code" in
+          2*) role=$(tr -d '\n' < "$body" | sed -n 's/.*"crn" *: *"\([^"]*\)".*/\1/p') ;;
+          401|403) off "The deploying identity can't create IAM custom roles (Administrator on the Role management account service, HTTP $code)." ;;
+          *) off "IAM didn't create the custom role (HTTP $code): the account has one with this name or these actions that this deployment couldn't use." ;;
+        esac
+        [ -n "$role" ] || off "IAM created the custom role without saying which."
+        echo "Created the custom role ${local.project_creator_name}."
+        sleep 5
+      fi
+      policy=$(printf '%s' "$POLICY_JSON" | sed "s|@ROLE@|$role|")
+      for attempt in 1 2 3; do
+        code=$(post "$IAM_API/v1/policies" "$policy")
+        case "$code" in
+          2*|409) echo "Workplane can create projects (HTTP $code)."; sleep 5; exit 0 ;;
+          401|403) off "The deploying identity can't give that role for the whole account (Administrator on IBM Cloud Projects for all resource groups, HTTP $code)." ;;
+        esac
+        sleep 10 # a role created just now can take a moment to be known everywhere
+      done
+      off "IAM didn't take the policy (HTTP $code)."
+    EOT
+    environment = {
+      IAM_API   = local.iam_api
+      IAM_TOKEN = nonsensitive(local.deployer_iam_token)
+      ROLE_CRN  = try(local.project_creator_role.crn, "")
+      TURN_ON   = local.project_creation_commands
+      CHANGED   = local.project_creator_changed
+      ROLE_JSON = jsonencode({
+        name         = local.project_creator_id
+        display_name = local.project_creator_name
+        description  = "Create IBM Cloud projects, nothing on existing ones. Shared by every Workplane in this account."
+        account_id   = local.deployer_account_id
+        service_name = "project"
+        actions      = local.project_creator_actions
+      })
+      POLICY_JSON = jsonencode({
+        type        = "access"
+        description = "Create IBM Cloud projects (checked against the whole account)."
+        subjects    = [{ attributes = [{ name = "access_group_id", value = ibm_iam_access_group.project_creators[0].id }] }]
+        roles       = [{ role_id = "@ROLE@" }]
+        resources   = [{ attributes = [{ name = "accountId", value = local.deployer_account_id }, { name = "serviceName", value = "project" }] }]
+      })
+    }
+  }
+
+  depends_on = [ibm_iam_access_group_members.project_creators]
+}
+
+# Whether it worked: for the output and for what Workplane says when a create is refused.
+data "http" "project_creators_after" {
+  count = var.create_projects && local.deployer_account_id != "" ? 1 : 0
+  url   = "${local.iam_api}/v1/policies?account_id=${local.deployer_account_id}&access_group_id=${ibm_iam_access_group.project_creators[0].id}"
+
+  request_headers = {
+    Accept        = "application/json"
+    Authorization = local.deployer_iam_token
+  }
+
+  retry {
+    attempts     = 3
+    min_delay_ms = 1000
+  }
+
+  depends_on = [terraform_data.project_creation]
+}
+
 resource "ibm_iam_trusted_profile_policy" "console_appid" {
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "Manage App ID login view customization and read SAML configuration for Company SSO sign-ins."
@@ -594,12 +742,12 @@ resource "ibm_iam_trusted_profile_policy" "console_projects" {
   }
 }
 
-# Creating a project needs more than Projects Editor: Viewer on the resource group itself, or IBM Cloud Projects answers
-# 401 "User not authorized" (docs: secure-enterprise "Assigning user and service access to projects"), and Editor and
-# Manager on Schematics for the project's tooling (teardown_schematics below).
+# IBM documents Viewer on the resource group itself for creating a project (docs: secure-enterprise "Assigning user and
+# service access to projects"), and Editor and Manager on Schematics for the project's tooling (teardown_schematics
+# below). The create itself also needs an account-wide permission: see project_creators above.
 resource "ibm_iam_trusted_profile_policy" "console_resource_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "See the Workplane resource group itself, which IBM Cloud requires to create projects in it."
+  description = "See the Workplane resource group itself, which IBM Cloud requires for projects in it."
   roles       = ["Viewer"]
 
   resources {
@@ -980,6 +1128,11 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "PROJECT_DISCOVERY"
     value = var.enable_project_discovery ? "true" : "false"
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "PROJECT_CREATE_ROLE"
+    value = local.project_creation_ready ? local.project_creator_name : ""
   }
   dynamic "run_env_variables" {
     for_each = var.one_click_deploy_profile ? [ibm_iam_trusted_profile.deploy[0].id] : []

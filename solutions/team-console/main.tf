@@ -40,6 +40,7 @@ module "team_console_core" {
   team_skills                     = var.team_skills
   show_sample_data                = var.show_sample_data
   enable_project_discovery        = var.enable_project_discovery
+  create_projects                 = var.create_projects
   one_click_deploy_profile        = var.one_click_deploy_profile
   deploy_allowed_resource_groups  = var.deploy_allowed_resource_groups
   mcp_user_tokens_enabled         = var.mcp_user_tokens_enabled

@@ -337,6 +337,13 @@ variable "enable_project_discovery" {
   nullable    = false
 }
 
+variable "create_projects" {
+  type        = bool
+  description = "Let Workplane create IBM Cloud projects, so one click deploy works from start to finish. IBM Cloud checks the permission to create a project against the whole account, so this gives Workplane's trusted profile an IAM custom role, Workplane Project Creator, for the Projects service in the account. The role can create projects and read compliance zones, nothing else, and every Workplane in the account shares it. The deploying identity needs Administrator on Role management (only if the role doesn't exist yet) and on IBM Cloud Projects for the whole account. Without them the deployment still succeeds, and the project_creation_note output says how an administrator turns it on. Set false and Workplane gets no account-wide Projects role: an Admin creates each empty project and Workplane takes it from there. Free."
+  default     = true
+  nullable    = false
+}
+
 variable "one_click_deploy_profile" {
   type        = bool
   description = "Create the trusted profile IBM Cloud Projects deploys one click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and creates resources only in the Workplane resource group (add policies to its Deploys access group for templates that need more), but the IAM Identity Administrator role IBM requires is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted profiles, but only Workplane (under the team's rules) and Admins can deploy with it: members are view-only in IBM Cloud Projects. Free. Set false to leave deploy authentication to each configuration in IBM Cloud Projects."

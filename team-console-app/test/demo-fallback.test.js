@@ -36,13 +36,13 @@ test('a failing Projects API is reported, not swallowed into an empty list', asy
 });
 
 test('a working Projects API returns only the real projects', async () => {
-  const svc = createProjectsService(loadConfig({ DEMO_MODE: 'false' }), {
+  const svc = createProjectsService(loadConfig({ DEMO_MODE: 'false', RESOURCE_GROUP_ID: 'rg-team' }), {
     iamClient: liveIam,
     fetchImpl: async (url) => {
       if (url.includes('/configs')) {
         return jsonResponse({ configs: [{ name: 'cfg', state: 'deployed', outputs: [{ name: 'app_url', value: 'https://a.example' }] }] });
       }
-      return jsonResponse({ projects: [{ id: 'p-1', location: 'eu-de', definition: { name: 'real-project' } }] });
+      return jsonResponse({ projects: [{ id: 'p-1', location: 'eu-de', resource_group_id: 'rg-team', definition: { name: 'real-project' } }] });
     }
   });
   const projects = await svc.listProjects();
@@ -140,12 +140,10 @@ test('sign-in page sync without App ID access says so, and does not claim demo m
   assert.doesNotMatch(result.message, /demo/i);
 });
 
-test('Status pulse on a fresh deploy with no projects and no notices is "All clear"', async () => {
+test('Status pulse on a fresh deploy with no projects and no notices says "No projects yet", neither good nor bad', async () => {
   const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'true' });
   const pulse = await createStatusService(cfg, { projectsService: { listProjects: async () => [] } }).getStatusPulse({ apps: [], appsCount: 12 });
-  assert.equal(pulse.blocks.length, 1);
-  assert.equal(pulse.blocks[0].tone, 'green');
-  assert.equal(pulse.blocks[0].badge, 'All clear');
+  assert.deepEqual(pulse.blocks, [{ id: 'no-projects', tone: 'neutral', badge: 'No projects yet', text: '', actionType: 'start-project' }]);
   assert.deepEqual(pulse.counts, { urgent: 0, attention: 0, healthy: 0 });
 });
 

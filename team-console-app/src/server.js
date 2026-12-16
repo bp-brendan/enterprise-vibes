@@ -7,7 +7,7 @@ import { activeBroadcast, broadcastsEnabled, buildBroadcast, isExpired, SEVERITY
 import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
-import { createAuthManager, createSamlStatus } from './auth.js';
+import { createAuthManager, createSamlStatus, timingSafeEqualStr } from './auth.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { readFileSync } from 'node:fs';
@@ -31,6 +31,7 @@ import { createIamService } from './services/ibmIam.js';
 import { createProjectOwners } from './projectOwners.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
+import { AWAKE_HEADER, AWAKE_PATH, createStayAwake, ownAddress } from './stayAwake.js';
 import { ACTIVE_STAGES as ACTIVE_DEPLOY_STAGES, createDeployPipeline, deployStageActivity, pollDelayMs, teamEstimate, withDeployment } from './services/deployPipeline.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createArchitectureService } from './architecture.js';
@@ -63,6 +64,7 @@ import { allowedResourceGroups, availableResourceGroups, checkConfigResourceGrou
 import {
   EXPIRES_TAG,
   OWNER_TAG,
+  TIMER_ELSEWHERE,
   TORN_DOWN_TAG,
   WARN_BEFORE_MS,
   ephemeralPolicy,
@@ -155,6 +157,13 @@ function signInExpiredPage(loginHref) {
   return noticePage('Sign in again', 'Your sign-in timed out', `<p>The sign-in page was open too long, or it was reloaded after you'd signed in. Nothing is wrong with your account.</p>
 <p><a class="btn" href="${escapeHtml(loginHref)}">Sign in again</a></p>
 <p>If this keeps happening, allow cookies for this site and try again.</p>`);
+}
+
+/** After signing in again from an open page: this tab closes itself where the browser lets it. */
+function signedInPage() {
+  return noticePage('Signed in', 'You’re signed in', `<p>Go back to the tab you came from. It’s as you left it, and this one can be closed.</p>
+<p><a class="btn" href="/">Open Workplane here instead</a></p>
+<script src="/signedIn.js"></script>`);
 }
 
 /** A launch link that can't sign anyone in: why, and both ways forward (sign in normally, or get a fresh link). */
@@ -325,9 +334,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       ...(overrides.deployDelayMs ? { delayMs: overrides.deployDelayMs } : config.demoMode ? { delayMs: () => 2000 } : { delayMs: pollDelayMs }),
       onStage: (record) => recordEdit(record.actor, deployStageActivity(record), { action: 'project-deploy' })
     });
+  // Without this, a deploy would stop between its steps once everyone closed Workplane and the app scaled to zero.
+  const stayAwake = createStayAwake({
+    address: overrides.ownAddress ?? (config.demoMode ? '' : ownAddress(config)),
+    secret: config.sessionSecret,
+    records: () => deployPipeline.records(),
+    resume: () => deployPipeline.resumeDue(),
+    ...(overrides.stayAwake || {})
+  });
+  async function startDeployment(options) {
+    const record = await deployPipeline.start(options);
+    stayAwake.whileActive();
+    return record;
+  }
   /** The project list with one click deploys overlaid (and any due deploy carried on after a restart). */
   async function projectsWithDeployments(projects, viewer = '') {
-    deployPipeline.resumeDue().catch((err) => logError('One click deploy resume', err));
+    deployPipeline.resumeDue().then(() => stayAwake.whileActive()).catch((err) => logError('One click deploy resume', err));
     const records = await deployPipeline.records().catch(() => ({}));
     return projects.map((p) => withDeployment(p, records[p.id], { viewer }));
   }
@@ -824,7 +846,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
       // What the new configuration really authorizes deploys with: Workplane's deploy profile, when it set one.
       const authorized = config.demoMode || Boolean(auth.trustedProfileId);
-      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, isNew: true, locator: privateVersion?.locator || '', estimate: config.demoMode && /slow/i.test(created.name) ? { ms: 8000, source: 'team', runs: 3 } : publisherEstimate(privateVersion), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
+      const record = await startDeployment({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, isNew: true, locator: privateVersion?.locator || '', estimate: config.demoMode && /slow/i.test(created.name) ? { ms: 8000, source: 'team', runs: 3 } : publisherEstimate(privateVersion), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
       return { ...withDeployment(project, record, { viewer: session?.email }), canDeploy: true };
     };
     if (!timer) {
@@ -853,6 +875,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Workplane.');
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
+    if (proj?.timerElsewhere) throw httpError(409, TIMER_ELSEWHERE);
     if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
     if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can extend its timer.");
     const policy = ephemeralPolicy(await store.getConfig());
@@ -942,7 +965,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * would let the next teardown pass undeploy what's being deployed, so tags that can't be read stop the deploy.
    */
   async function restartedTimer(proj) {
-    if (!timersOn() || typeof projectsService.readTimerTags !== 'function') return null;
+    if (!timersOn() || proj.outsideGroup || typeof projectsService.readTimerTags !== 'function') return null;
     let tags;
     try {
       tags = await projectsService.readTimerTags(proj.id, { crn: proj.crn });
@@ -986,6 +1009,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const existing = await deployPipeline.get(proj.id);
     if (existing && ACTIVE_DEPLOY_STAGES.has(existing.stage)) throw httpError(409, `${proj.name} is already being deployed.`);
     const state = String(configs[0].state || '').toLowerCase();
+    if (/^undeploy(ing)?_failed$/.test(state)) throw httpError(409, `${proj.name} can't be deployed yet: undeploying it didn't finish. An Admin undeploys it again in IBM Cloud Projects first (${proj.consoleUrl || 'https://cloud.ibm.com/projects'}).`);
     if (['deployed', 'deploying', 'validating', 'deleting', 'deleted', 'undeploying'].includes(state)) throw httpError(409, `${proj.name} can't be deployed now (IBM Cloud Projects says ${state}).`);
     // The configuration as IBM Cloud Projects has it now: its authorization and inputs decide, not what Workplane sent.
     const detail = config.demoMode ? null : await projectsService.getConfigDetail(proj.id, configs[0].id);
@@ -1032,7 +1056,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       await noteDeployTrust(proj.id, trustIssue);
     }
     const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
-    const record = await deployPipeline.start({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || usesProfile, locator: def.locator_id || '', estimate: publisherEstimate((item?.privateVersions || []).find((v) => v.locator === def.locator_id)), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
+    const record = await startDeployment({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || usesProfile, locator: def.locator_id || '', estimate: publisherEstimate((item?.privateVersions || []).find((v) => v.locator === def.locator_id)), ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
     await recordEdit(session, `started deploying project ${proj.name} from Workplane${nextTimer?.expiry ? `, with a new ${nextTimer.hours}-hour self-destruct timer` : ''}`, { action: 'project-deploy' });
     return { project: withDeployment(timed, record, { viewer: session?.email }), ...(ownerWarning ? { warning: ownerWarning } : {}) };
   }
@@ -1783,6 +1807,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const isHttps = isHttpsRequest(req);
 
     try {
+      // The app's own request while a deploy runs (src/stayAwake.js). Nobody else can hold a connection open here.
+      if (pathname === AWAKE_PATH && method === 'POST') {
+        if (!timingSafeEqualStr(String(req.headers[AWAKE_HEADER] || ''), stayAwake.proof)) return sendText(res, 404, 'Not found');
+        await stayAwake.hold();
+        res.setHeader('Connection', 'close'); // else a closing app waits for this idle connection
+        return sendText(res, 200, 'ok');
+      }
       if (pathname === '/healthz' && method === 'GET') {
         return sendJson(res, 200, {
           ok: true,
@@ -1990,6 +2021,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const login = await auth.createOidcLogin(req, isHttps, url.searchParams.get('return') || '', { retry: url.searchParams.get('retry') === '1' });
         if (!login) return sendText(res, 503, 'App ID OIDC is not configured yet.');
         return sendRedirect(res, login.url, [login.cookie]);
+      }
+
+      // Where a sign-in started from an open page ends (in its own tab): back to that page, where nothing was lost.
+      if (pathname === '/auth/signed-in' && method === 'GET') {
+        if (!config.demoMode && !(await auth.authenticateRequest(req).catch(() => null))) return sendRedirect(res, '/auth/login');
+        return sendText(res, 200, signedInPage(), 'text/html; charset=utf-8');
       }
 
       if (pathname === '/auth/callback' && method === 'GET') {
@@ -2706,15 +2743,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/projects/import' && method === 'POST') {
           // Bring in a project someone can already reach in IBM Cloud: Workplane says exactly what access to grant (the
-          // person grants it with their own IBM Cloud rights; Workplane holds none outside its resource group), then
-          // checks. Once Workplane can see it, it is in everyone's project list.
+          // person grants it with their own IBM Cloud rights), then checks. Once an Admin adds it, it is in everyone's
+          // project list.
           const body = await readJsonBody(req);
           const projectId = parseProjectRef(body.project);
           if (!projectId) return sendJson(res, 400, { error: 'Paste a project link from cloud.ibm.com/projects, its ID or its CRN.' });
           const steps = projectImportSteps(config, projectId);
           const access = await projectsService.checkProjectAccess(projectId);
+          // Workplane may see more of the account than the team should: outside its own group, only an Admin adds one.
+          if (access.visible && !access.own && !isAdmin && !((await store.getConfig()).importedProjects || []).includes(projectId)) {
+            return sendJson(res, 200, { projectId, visible: false, needsAdmin: true, ...steps });
+          }
           if (access.visible) {
-            // Remember it, so it stays on the team's list even with project discovery on.
+            // Remember it: that's what keeps a project from another resource group on the team's list.
             const cfgNow = await store.getConfig();
             const ids = cfgNow.importedProjects || [];
             if (!ids.includes(projectId)) {
@@ -2722,7 +2763,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               await store.appendAudit({ action: 'edit', actor: String(session?.name || session?.email || 'Someone'), actorEmail: session?.email || '', detail: `Added project ${access.name || projectId}` });
             }
           }
-          return sendJson(res, 200, { projectId, ...access, ...steps });
+          const { own: _own, ...seen } = access;
+          return sendJson(res, 200, { projectId, ...seen, ...steps });
         }
 
         if (pathname === '/api/projects/suggestions' && method === 'GET') {
@@ -3403,6 +3445,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // proxy reports as a 502/503.
   server.keepAliveTimeout = 620_000;
   server.headersTimeout = 625_000;
+  // Closing waits for open requests: the app's own must not be one of them.
+  const closeServer = server.close.bind(server);
+  server.close = (done) => {
+    stayAwake.stop();
+    return closeServer(done);
+  };
+  // A deploy that was running when the last instance stopped: carry on, without waiting for someone to visit.
+  server.on('listening', () => {
+    deployPipeline.resumeDue?.().then(() => stayAwake.whileActive()).catch((err) => logError('One click deploy resume', err));
+  });
   server.on('close', () => {
     repoSync.cancelBackgroundSync?.();
     catalogImporter.stop();
