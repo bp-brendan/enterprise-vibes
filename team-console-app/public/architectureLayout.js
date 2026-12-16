@@ -797,9 +797,12 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
   const drawn = [...main, ...rail];
   if (plumbing && !drawn.includes('Security')) drawn.push('Security');
   const colors = drawn.map((lane) => ({ kind: 'color', lane, text: fitText(name(lane), '', { px: LEGEND_NAME_PX, size: 12 }) }));
-  if (outEdges.some((e) => kindOf(e) === 'depends')) items.push({ kind: 'edge', text: 'Depends on (arrow points to the dependency)' });
-  if (outEdges.some((e) => kindOf(e) === 'data')) items.push({ kind: 'data', text: 'Reads or writes data (heavier line)' });
-  if (outEdges.some((e) => kindOf(e) === 'access')) items.push({ kind: 'access', text: 'Access granted by an IAM policy (dashed)' });
+  // A view of something other than dependencies (Connections) brings its own words for the lines.
+  const words = { depends: 'Depends on (arrow points to the dependency)', data: 'Reads or writes data (heavier line)', access: 'Access granted by an IAM policy (dashed)', ...(graph?.lineWords || {}) };
+  if (outEdges.some((e) => kindOf(e) === 'depends' && !e.plain)) items.push({ kind: 'edge', text: words.depends });
+  if (outEdges.some((e) => e.plain)) items.push({ kind: 'plain', text: words.plain });
+  if (outEdges.some((e) => kindOf(e) === 'data')) items.push({ kind: 'data', text: words.data });
+  if (outEdges.some((e) => kindOf(e) === 'access')) items.push({ kind: 'access', text: words.access });
   if (junctions.length) items.push({ kind: 'junction', text: 'Lines merge: shared route to one resource' });
   if (outNodes.some((n) => nodeBadges(n).some((b) => b.kind === 'failed'))) items.push({ kind: 'failed', text: 'Failed or to be replaced (red dashed outline)' });
   if (outNodes.some((n) => n.drift)) items.push({ kind: 'drift', text: 'Drift: differs from the configuration' });
@@ -1055,7 +1058,7 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
   const edgeRank = (e) => (focused && ownEdge(e) ? 3 : 0) + (e.kind === 'data' ? 0 : e.kind === 'access' ? 2 : 1);
   for (const e of [...layout.edges].sort((a, b) => edgeRank(a) - edgeRank(b))) {
     const kind = EDGE_KINDS.includes(e.kind) ? e.kind : 'depends';
-    out.push(`<path class="arch-edge" data-kind="${kind}" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${kind === 'data' ? EDGE_DATA_WIDTH : L.edge}"${kind === 'access' ? ` stroke-dasharray="${EDGE_DASH}"` : ''} stroke-linejoin="miter" marker-end="url(#arch-arrow)"${faded(!ownEdge(e))}/>`);
+    out.push(`<path class="arch-edge" data-kind="${kind}" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${kind === 'data' ? EDGE_DATA_WIDTH : L.edge}"${kind === 'access' ? ` stroke-dasharray="${EDGE_DASH}"` : ''} stroke-linejoin="miter"${e.plain ? '' : ' marker-end="url(#arch-arrow)"'}${faded(!ownEdge(e))}/>`);
   }
   for (const [jx, jy] of layout.junctions || []) out.push(`<circle class="arch-junction" cx="${jx}" cy="${jy}" r="4" fill="${T.edge}"${faded(!ownRuns.some((s) => onSeg(s, [jx, jy])))}/>`);
   for (const n of layout.nodes) {
@@ -1300,6 +1303,7 @@ function renderLegend(lg, T, colorsOf) {
     const sw = {
       color: c && `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${c.fill}" stroke="${c.primary}"/><rect x="${x}" y="${y - 8}" width="12" height="16" fill="${c.primary}"/>`,
       edge: `<path d="M${x},${y} L${x + 28},${y}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}" marker-end="url(#arch-arrow)"/>`,
+      plain: `<path d="M${x},${y} L${x + 28},${y}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}"/>`,
       junction: `<path d="M${x},${y} L${x + 28},${y} M${x + 14},${y} L${x + 14},${y + 10}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}" fill="none"/><circle cx="${x + 14}" cy="${y}" r="3" fill="${T.edge}"/>`,
       failed: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.node}" stroke="${T.danger}" stroke-width="2" stroke-dasharray="6 3"/>`,
       drift: `<rect x="${x}" y="${y - 8}" width="28" height="16" rx="8" fill="${T.warning}" stroke="${T.warningInk}"/>`,
