@@ -5,6 +5,8 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 ## Unreleased
 
 - **The AI builder just says what it changed.** No more "Here is a brief 1-sentence summary of the change:" in front.
+- **A narrower AI builder.** The panel is 360 px wide instead of as wide as the buttons above it, so you see more of your page.
+- **The preview changes size smoothly.** Switching between full size, tablet and phone now animates in both directions and stays centred; full size used to jump.
 
 ## v2.5.2
 

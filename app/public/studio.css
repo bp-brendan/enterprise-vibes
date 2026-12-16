@@ -2341,8 +2341,11 @@ body.is-capturing .preview-pane > .status-msg, body.is-capturing .upload-progres
 .preview-stage { background: var(--cds-bg, #161616); }
 .preview-stage .preview-frame { background: var(--cds-bg, #161616); color-scheme: dark; }
 .preview-stage:not(.tablet-mode):not(.mobile-mode) .preview-frame {
-  inset: 0; left: 0; top: 0; width: 100%; height: 100%; transform: none; transition: none;
+  top: 0; width: 100%; height: 100%; transform: translateX(-50%) scale(1);
 }
+/* Full size is centred the same way as a device, so a switch in either direction grows or shrinks about the middle.
+   It animates only during the switch: at any other time it tracks the stage with no lag. */
+.preview-stage:not(.tablet-mode):not(.mobile-mode):not(.is-switching) .preview-frame { transition: none; }
 
 /* Regenerate prompt: the note above a replacement key's prompt. */
 .token-regen-note { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid #f1c21b; background: var(--cds-layer-01, #262626); font-size: 13px; line-height: 1.4; }
@@ -2368,4 +2371,12 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-heig
   :focus-visible { outline: 3px solid Highlight !important; }
   .bx-btn, .chip-btn, .tab-btn, .flyout, .modal, .agent-client { border: 1px solid CanvasText; }
   [aria-selected="true"], [aria-pressed="true"], .is-active { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* The AI builder (and Agent Connect, its other tab) is a chat column: it stays narrow instead of growing to the width of the button row above it. */
+@media (min-width: 721px) {
+  .flyout.ai-group { width: 360px; }
+}
+@media (min-width: 721px) {
+  body:is([data-flyout="ai"], [data-flyout="agent"]):not([data-flyout=""]) .workspace-grid { margin-right: 360px; }
 }
