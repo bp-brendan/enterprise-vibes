@@ -4896,17 +4896,17 @@ html, body { overflow-x: clip; }
 .tc-deploy-steps li.is-failed { font-weight: 600; color: var(--tc-status-red-ink); }
 
 /* Template labels with a toggletip ("Why?"), Why links next to locked deploy controls, the read-only resource group. */
-.tc-tag-why { display: inline-flex; align-items: center; gap: 4px; position: relative; flex-wrap: wrap; }
+.tc-tag-why { display: inline-flex; align-items: center; gap: 4px; }
 .tc-tag-why { padding-right: 0.3rem; }
-/* Open: the tag becomes a small rounded box with the one line under the label. */
-.tc-tag-why:has(.tc-toggletip-btn[aria-expanded="true"]) { border-radius: 8px; padding-block: 0.3rem; row-gap: 0.3rem; line-height: 1.35; }
 /* A 16px info icon in a 44px target (2.5.5); negative margins keep the tag 24px tall. */
 .tc-toggletip-btn { display: inline-flex; align-items: center; justify-content: center; margin: -10px -10px -10px -8px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--tc-ink-secondary); line-height: 1; cursor: pointer; }
 .tc-toggletip-icon { display: inline-flex; }
 .tc-toggletip-btn svg { width: 16px; height: 16px; flex: none; }
 .tc-toggletip-btn:hover, .tc-toggletip-btn[aria-expanded="true"] { color: var(--tc-ink-primary); }
 .tc-toggletip-btn:focus-visible { outline: 2px solid var(--tc-focus, #0f62fe); outline-offset: -12px; } /* a ring around the icon, not the hit area */
-.tc-toggletip { flex-basis: 100%; font-weight: 400; white-space: normal; color: var(--tc-ink-secondary); }
+/* The note floats just above the tags: opening it moves nothing, and the buttons under the tags stay in reach. */
+.tc-tag-group:has(.tc-tag-why) { position: relative; }
+.tc-toggletip { position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 30; width: max-content; max-width: 100%; box-sizing: border-box; padding: 0.6rem 0.75rem; border: 1px solid var(--tc-border); border-radius: 10px; background: var(--tc-surface); box-shadow: var(--tc-shadow-lifted); font-weight: 400; line-height: 1.4; white-space: normal; color: var(--tc-ink-primary); }
 .tc-why-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tc-why-link { min-height: 24px; font-size: 0.8rem; }
 .tc-rg-readonly { margin: 4px 0; }

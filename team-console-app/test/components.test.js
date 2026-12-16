@@ -71,6 +71,40 @@ test('toggleButton with an icon: icon-only, named by its labels, the icon surviv
   assert.equal(b.classList.contains('tc-stable-width'), false);
 });
 
+test('template tags: the "Deploys to your group" note opens on click only, floats over the card and closes by itself', () => {
+  const src = appJs.slice(appJs.indexOf('let whySeq = 0;'), appJs.indexOf('/**\n * A small "Why?" link'));
+  let outside = null; // the page's click listener, there only while the note is open
+  const page = { addEventListener: (type, fn) => { outside = fn; }, removeEventListener: () => { outside = null; } };
+  const whyTag = new Function('el', 'ui', 'iconSpan', 'CARBON_UI_ICONS', 'document', `${src}\nreturn whyTag;`)(ui.el, ui, () => ui.el('span'), {}, page);
+  const tag = whyTag('Deploys to your group', 'Workplane fills its resource group input.');
+  const deploy = ui.el('button', { type: 'button', text: 'Deploy' });
+  mount(ui.el('div', {}, [tag, deploy]));
+  const btn = tag.querySelector('button');
+  const note = tag.querySelector('.tc-toggletip');
+  const state = () => [note.hidden, btn.getAttribute('aria-expanded')];
+  for (const type of ['mouseenter', 'mouseover', 'pointerenter', 'focus']) for (const n of [tag, btn]) n.dispatchEvent(new Event(type));
+  assert.deepEqual(state(), [true, 'false'], 'hover and focus leave it closed');
+  btn.click();
+  assert.deepEqual(state(), [false, 'true']);
+  btn.click();
+  assert.deepEqual(state(), [true, 'false']);
+  btn.click();
+  const esc = new Event('keydown', { bubbles: true });
+  esc.key = 'Escape';
+  btn.dispatchEvent(esc);
+  assert.deepEqual(state(), [true, 'false'], 'Escape closes it');
+  btn.click();
+  outside({ target: note });
+  assert.deepEqual(state(), [false, 'true'], 'a click on the note keeps it');
+  outside({ target: deploy });
+  assert.deepEqual([...state(), outside], [true, 'false', null], 'a click elsewhere closes it');
+  // Out of the flow, above the tags: opening it can't move the Deploy button under them, or cover it.
+  assert.match(stylesCss, /\.tc-toggletip \{ position: absolute; bottom: calc\(100% \+ 4px\);/);
+  assert.match(stylesCss, /\.tc-tag-group:has\(\.tc-tag-why\) \{ position: relative; \}/);
+  assert.doesNotMatch(stylesCss, /\.tc-tag-why[^{]*(?:expanded|:hover)/, 'the tag keeps its size while the note is open');
+  assert.doesNotMatch(src, /mouse(?:enter|over)|pointerenter/);
+});
+
 test('tabs: role=tab, aria-selected, roving tabindex, arrows/Home/End, tabpanel link, labels update', () => {
   const changes = [];
   const panel = ui.el('div');
