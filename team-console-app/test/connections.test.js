@@ -45,7 +45,7 @@ test('two resources with the same identifier: no line rather than a guess', () =
 });
 
 test('a sensitive setting is not read, and no value ever leaves', () => {
-  const secretValue = `postgres://admin:hunter2-marker@${G(1)}.db.example`;
+  const secretValue = `postgres://admin:hunter2-marker@${G(1)}.db.example`; // pragma: allowlist secret
   const whole = [[{ type: 'get_attr', value: 'run_env_variables' }]];
   const item = [[{ type: 'get_attr', value: 'run_env_variables' }, { type: 'index', value: 0 }, { type: 'get_attr', value: 'value' }]];
   for (const s of [whole, item]) assert.deepEqual(links([DB, res('ibm_code_engine_app', 'web', env(secretValue), [], s)]), []);
