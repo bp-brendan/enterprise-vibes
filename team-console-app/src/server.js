@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { buildAgentOauthPrompt, buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd, MCP_TOKEN_CLIENT_NOTES, MCP_TOKEN_ENV, MCP_TOKEN_REF } from './docs.js';
 import { createIamClient } from './iam.js';
 import { createIbmClient, ibmEndpoints } from './services/ibmClient.js';
+import { createCards } from './cards/routes.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from '../public/ownerEmail.js';
 import { errorPayload, keepUpstream, shownMessage } from './upstream.js';
@@ -256,6 +257,7 @@ const CONFIG_FIELD_LABELS = {
   mcpUserTokensEnabled: 'MCP member keys',
   activityAdminsOnly: 'Activity visibility',
   activityHiddenTypes: 'Activity visibility',
+  cards: 'cards',
   mcpOauthEnabled: 'MCP OAuth sign-in',
   mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
@@ -1220,6 +1222,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return payload;
   }
 
+  // Cards (src/cards/): small views of what's already here, for Home and Ask.
+  const cards = createCards({
+    store,
+    managedEdit,
+    withRepo,
+    requireAdmin: (session) => auth.requireAdmin(session),
+    requireFreshAdmin,
+    sources: {
+      listProjects: async () => projectsWithDeployments(await projectOwners.withOwners(await projectsService.listProjects())),
+      statusPulse: async (session, cfg) => statusWithRepo(cfg, { viewer: session, apps: cfg.apps, appsCount: cfg.apps.length, scenario: config.demoMode ? 'alerts' : 'live', pinnedAppIds: (await store.getUserPrefs(session.email)).optionalAppIds }),
+      auditLog: () => auditLog(200),
+      teamCatalog: (cfg) => readTeamCatalog(cfg),
+      allowance: (email, cfg) => watsonxService.getAllowance(email, cfg)
+    }
+  });
+
   async function addTeamDaLocally(body, actorEmail) {
     const consoleConfig = await store.getConfig();
     const result = await catalogService.addDaToTeamCatalog({ da: body, consoleConfig, actorEmail });
@@ -1741,7 +1759,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'cardTypes.js', 'cards.js', 'cardsPanel.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -3117,6 +3135,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const content = `---\nname: ${name}\ndescription: ${JSON.stringify(what)}\nvisibility: all\n---\n\n${what}\n`;
           return sendJson(res, 200, await agentWrites.suggest(session, { name, content }));
         }
+
+        const cardAnswer = await cards.handle({ pathname, method, url, session, readBody: () => readJsonBody(req) });
+        if (cardAnswer !== undefined) return sendJson(res, 200, cardAnswer);
 
         if (pathname === '/api/skills' && method === 'GET') {
           // Skills with `visibility: admin` are for Admins only.

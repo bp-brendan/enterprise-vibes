@@ -97,6 +97,10 @@ function changedSinceSync(synced, key, value, fallback = false) {
   return fallback;
 }
 
+/** A value as remembered after a sync. A setting the repo leaves out is kept as null: undefined would be lost on save, and
+    turning that setting on later would then look like nothing changed. */
+const syncedValue = (value) => structuredClone(value) ?? null;
+
 /** True when a pinnedOutputs map pins at least one output. */
 export function hasPins(pins) {
   return Boolean(pins) && typeof pins === 'object' && Object.values(pins).some((list) => Array.isArray(list) && list.length > 0);
@@ -359,7 +363,7 @@ export function createRepoSync({
     const after = await currentModel();
     const nextSynced = { console: { ...(synced.console || {}) }, notes: synced.notes, skills: {}, cards: {} };
     for (const field of Object.keys(CONSOLE_FIELD_CATEGORY)) {
-      if (!kept.console.has(field)) nextSynced.console[field] = structuredClone(after.console[field]);
+      if (!kept.console.has(field)) nextSynced.console[field] = syncedValue(after.console[field]);
     }
     if (!kept.notes) nextSynced.notes = notesText(after.notes);
     for (const [name, s] of Object.entries(after.skills)) {
@@ -375,7 +379,7 @@ export function createRepoSync({
     await store.updateRepoState((s) => {
       const synced = { console: { ...(s.synced?.console || {}) }, notes: s.synced?.notes, skills: { ...(s.synced?.skills || {}) }, cards: { ...(s.synced?.cards || {}) } };
       for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
-        if (categories.includes(cat)) synced.console[field] = structuredClone(model.console[field]);
+        if (categories.includes(cat)) synced.console[field] = syncedValue(model.console[field]);
       }
       if (categories.includes('notes')) synced.notes = notesText(model.notes);
       if (categories.includes('skills-toggle') || categories.includes('skills-content')) {

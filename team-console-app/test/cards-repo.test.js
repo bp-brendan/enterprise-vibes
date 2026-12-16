@@ -6,7 +6,7 @@ import { changedCategories, filesFromModel, modelFromFiles } from '../src/repo/e
 import { cardErrors, cardFileText, DEFAULT_PR_REQUIRED_FOR, EVERYDAY_CATEGORIES, validateCardFile } from '../src/repo/schemas.js';
 import { createStore } from '../src/store.js';
 import { loadConfig } from '../src/config.js';
-import { makeTempDir } from './helpers.js';
+import { fakeGithub, fakeIamService, loadRepoFixture, makeTempDir, repoEnv, startServer } from './helpers.js';
 
 const micro = STARTER_CARDS['failed-deploys'];
 const list = STARTER_CARDS['needs-attention'];
@@ -109,4 +109,81 @@ test('store: starters follow the code until a team file replaces one; delete goe
   assert.ok(after.theirs && after['needs-attention'].starter && !after['needs-attention'].enabled);
   assert.deepEqual((await store.updateUserPrefs('a@corp.example', { cardPins: [{ card: 'mine' }] })).cardPins, [{ card: 'mine' }]);
   assert.deepEqual((await store.updateUserPrefs('a@corp.example', { appOrder: ['x'] })).cardPins, [{ card: 'mine' }], 'another preference leaves pins alone');
+});
+
+async function repoServer(extra = {}) {
+  const github = fakeGithub({ files: { ...(await loadRepoFixture('valid')), ...extra } });
+  const srv = await startServer(repoEnv(), { iamService: fakeIamService(), githubFetch: github.fetch, repoSyncDelayMs: 0 });
+  const cookie = srv.cookieFor('admin@corp.example', 'admin');
+  const call = async (path, { method = 'GET', body } = {}) => {
+    const r = await fetch(`${srv.baseUrl}${path}`, { method, headers: { Cookie: cookie, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: r.status, data: await r.json() };
+  };
+  return { github, srv, call };
+}
+
+test('round trip with a repo: a new card waits for its pull request, a switch commits, and a push comes back in', async () => {
+  const { github, srv, call } = await repoServer();
+  const file = (name) => github.headFiles().get(`workplane/cards/${name}.json`);
+  try {
+    await srv.repoSync.importNow();
+    const start = github.head();
+    assert.equal(Object.keys(await srv.store.getAllCards()).length, Object.keys(STARTER_CARDS).length, 'a repo with no cards/ leaves the starters');
+
+    const added = await call('/api/cards/in-frankfurt', { method: 'PUT', body: { card: { ...list, where: { region: 'eu-de' } } } });
+    assert.equal(added.data.pendingReview.number, 1);
+    assert.equal(github.head(), start);
+    assert.equal((await srv.store.getAllCards())['in-frankfurt'], undefined, 'nothing until it merges');
+    assert.equal(github.pulls[0].title, 'Workplane: update the in-frankfurt card (by admin)');
+    const inPr = [...github.filesAt(github.branches.get(github.pulls[0].head))].filter(([p, c]) => github.headFiles().get(p) !== c).map(([p]) => p);
+    assert.deepEqual(inPr, ['workplane/cards/in-frankfurt.json'], 'only that file');
+
+    const off = await call('/api/cards/needs-attention/enabled', { method: 'PUT', body: { enabled: false } });
+    assert.equal(off.data.repoSyncing, true);
+    await srv.repoSync.whenIdle();
+    assert.equal(file('needs-attention'), cardFileText(list, false), 'a switched starter gets a file of its own');
+    assert.equal(github.commit(github.head()).message, 'Workplane: sync card switches (by admin)');
+    assert.equal(github.pulls.length, 1, 'no pull request for a switch');
+
+    await call('/api/config', { method: 'PUT', body: { cards: { teamPins: [{ card: 'failed-deploys' }] } } });
+    await srv.repoSync.whenIdle();
+    assert.deepEqual(JSON.parse(github.headFiles().get('workplane/console.json')).cards, { teamPins: [{ card: 'failed-deploys' }] });
+
+    github.merge(1);
+    await srv.repoSync.importNow();
+    const now = await srv.store.getAllCards();
+    assert.equal(now['in-frankfurt'].card.where.region, 'eu-de');
+    assert.equal(now['needs-attention'].enabled, false, 'the switch survives the import');
+    assert.deepEqual((await srv.store.getConfig()).cards.teamPins, [{ card: 'failed-deploys' }]);
+    assert.equal(now['projects-by-status'].enabled, true, 'starters with no file stay on');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('a setting the repo never mentioned still reaches it when someone turns it on', async () => {
+  const { github, srv, call } = await repoServer();
+  try {
+    await srv.repoSync.importNow();
+    assert.equal(JSON.parse(github.headFiles().get('workplane/console.json')).activity, undefined);
+    await call('/api/config', { method: 'PUT', body: { activityHiddenTypes: ['people'] } });
+    await srv.repoSync.whenIdle();
+    assert.deepEqual(JSON.parse(github.headFiles().get('workplane/console.json')).activity, { hiddenTypes: ['people'] });
+    await srv.repoSync.importNow({ force: true });
+    assert.deepEqual((await srv.store.getConfig()).activityHiddenTypes, ['people']);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('an invalid card in the repo is reported and nothing is applied', async () => {
+  const { srv, call } = await repoServer({ 'workplane/cards/bad.json': '{"title":"Bad","type":"html","source":"projects"}' });
+  try {
+    assert.equal((await srv.repoSync.importNow()).ok, false);
+    const err = (await call('/api/repo')).data.lastError;
+    assert.ok(err.errors.some((e) => e.file === 'cards/bad.json' && e.path === '/type'));
+    assert.notEqual((await call('/api/config')).data.title, 'Platform Team');
+  } finally {
+    await srv.close();
+  }
 });
