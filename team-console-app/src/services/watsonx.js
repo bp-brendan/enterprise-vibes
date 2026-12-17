@@ -363,7 +363,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
           ...skillLines,
           '',
           '**Workspace Guardrails & Agent Kit:**',
-          '- **Identity & Zero Static Keys:** Fail-closed App ID / SAML auth, IAM Access Groups (`Users` & `Admins`), and Code Engine Trusted Profile (`cr-token`).',
+          '- **Identity & Zero Static Keys:** Fail-closed ' + (config.passkeyMode ? 'passkey sign-in' : 'App ID / SAML auth') + ', IAM Access Groups (`Users` & `Admins`), and Code Engine Trusted Profile (`cr-token`).',
           '- **Auto-Generated Docs:** `/AGENTS.md`, `/DESIGN.md`, and `/WORKSPACE.md` mirror your live team notes, design tokens, and enabled skills.',
           noteHeedFooter ? `\n${noteHeedFooter}` : ''
         ].filter(Boolean).join('\n'),

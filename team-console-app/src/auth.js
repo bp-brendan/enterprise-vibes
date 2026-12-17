@@ -663,6 +663,10 @@ export function createAuthManager(
     };
   }
 
+  /** The same session after a change to it (guard.renew): it keeps the time it had left. */
+  function buildRenewedCookieHeader({ value, maxAgeMs }, isHttps) {
+    return cookieAttrs(sessionCookieName(isHttps), value, { maxAgeSec: Math.floor(maxAgeMs / 1000), isHttps });
+  }
   function buildSessionCookieHeader(sessionPayload, isHttps) {
     return cookieAttrs(sessionCookieName(isHttps), guard.issue(sessionPayload, sessionPayload), { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), isHttps });
   }
@@ -945,6 +949,7 @@ export function createAuthManager(
     requireAdmin,
     getBaseUrl,
     buildSessionCookieHeader,
+    buildRenewedCookieHeader,
     buildClearCookieHeader,
     buildClearOidcCookieHeader,
     buildDemoRoleCookieHeader,

@@ -1,4 +1,4 @@
-import { cleanActivityTypes, typeShown } from '../public/activityTypes.js';
+import { SIGN_IN_ACTIONS, cleanActivityTypes, typeShown } from '../public/activityTypes.js';
 import { eventsSince } from './skillFallback.js';
 
 /*
@@ -10,7 +10,7 @@ import { eventsSince } from './skillFallback.js';
  * narrows the safe view, and people always see their own actions. Every place a member reads Activity goes through
  * here: the panel, Catch me up and its count, Ask, the workspace docs, and a member's agents over MCP.
  */
-export const MEMBER_HIDDEN_ACTIONS = new Set(['sign-out-all', 'sign-in', 'sign-out', 'session-revoke', 'fleet-policy', 'deploy-config', 'allowance-request']);
+export const MEMBER_HIDDEN_ACTIONS = new Set(['sign-out-all', 'sign-in', 'sign-out', 'session-revoke', 'fleet-policy', 'deploy-config', 'allowance-request', ...SIGN_IN_ACTIONS]);
 const PREFIX_RE = /\s*\(?\btc_mcp_[A-Za-z0-9_-]*…?\)?/g;
 
 const same = (a, b) => Boolean(a) && String(a).toLowerCase() === String(b || '').toLowerCase();

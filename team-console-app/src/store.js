@@ -18,6 +18,7 @@ import { sniffImage } from './urlPreview.js';
 import { agentContext, agentMeta, sanitizeAgentsPolicy } from './agentActions.js';
 import { hasTeamSettings, normalizeCatalogConfigVars, sanitizeTeamSettings } from './services/ibmCatalog.js';
 import { APP_CATEGORIES, cardErrors, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
+import { SIGN_IN_ACTIONS } from '../public/activityTypes.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const IMPORT_STATES = new Set(['importing', 'ready', 'failed', 'local']);
@@ -1715,9 +1716,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeJson('_meta/ai-provider-state.json', { fingerprint: String(state.fingerprint || ''), keySetAt: String(state.keySetAt || '') });
   }
 
-  async function getAuditLog(limit = 50) {
+  /** Newest first. `signIns` (Activity for Admins only): also who got which passkey and sign-in link. */
+  async function getAuditLog(limit = 50, { signIns = false } = {}) {
     const rec = await readJson(AUDIT_LOG_KEY, null);
-    const entries = Array.isArray(rec?.entries) ? rec.entries : [];
+    const entries = (Array.isArray(rec?.entries) ? rec.entries : []).filter((e) => signIns || !SIGN_IN_ACTIONS.includes(e?.action));
     return entries.slice(0, limit);
   }
 
