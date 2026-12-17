@@ -14,7 +14,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **No more wrong deploy dates.** Ask gave the date a configuration last changed as its last deploy. It now says Workplane doesn't hold that date and links to the project's history.
 - **What couldn't be read is said.** A count says how many projects couldn't be read, and an owner that isn't known yet shows as Unknown, not Nobody.
 - **Tidier answers beside a card:** a code block keeps its end, JSON from your own file stays, a card never shows as raw JSON, and a claim the card can't back up, such as who owns a project, is left out.
-- **An undeploy tries to delete the AI project behind Ask too, and never fails because of it.** watsonx may refuse, for a reason we don't know; then it stays, costs nothing by itself, and the undeploy's log says how to delete it. It also stays if it holds work of your own or another app uses it. [When it stays](../docs/undeploy.md#the-ai-project). To be sure, delete it first in **Customize → AI → Team AI assistant**.
+- **An undeploy deletes the AI project behind Ask too, and never fails because of it.** It did in every trial undeploy of this release. If watsonx ever refuses, the project stays, costs nothing by itself, and the undeploy's log says how to delete it. It also stays if it holds work of your own or another app uses it. [When it stays](../docs/undeploy.md#the-ai-project). To be sure, delete it first in **Customize → AI → Team AI assistant**.
 
 ## v2.9.0
 
