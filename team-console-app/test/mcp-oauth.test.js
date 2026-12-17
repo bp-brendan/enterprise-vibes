@@ -401,7 +401,10 @@ test('consent is CSRF-safe: other origins, other people and tampered requests ar
     assert.equal((await post(member(srv))).status, 400, 'bound to the person who saw the consent screen');
     assert.equal((await post('')).status, 400);
     assert.equal((await post(admin(srv), {}, { request: `${request}x`, decision: 'allow' })).status, 400);
-    const deny = await post(admin(srv), {}, { request, decision: 'deny' });
+    assert.equal((await post(admin(srv), { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    assert.equal((await post(admin(srv), { Origin: 'null' })).status, 403);
+    // What Chrome really sends from the consent page, which has Referrer-Policy: no-referrer.
+    const deny = await post(admin(srv), { Origin: 'null', 'Sec-Fetch-Site': 'same-origin' }, { request, decision: 'deny' });
     assert.equal(deny.status, 302);
     assert.equal(new URL(deny.headers.get('location')).searchParams.get('error'), 'access_denied');
     assert.equal(page.includes('<script'), false);

@@ -1,5 +1,6 @@
 import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { fromOwnPage, originAllowed } from './requestOrigin.js';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
 import { activityReader, canViewActivity, hiddenActivityTypes, memberActivity, memberEntries, readerEntries } from './activityView.js';
@@ -188,8 +189,8 @@ function sendRedirect(res, location, cookies = []) {
 }
 
 async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
-  const contentType = String(req.headers['content-type'] || '').toLowerCase();
-  if (!contentType.includes('application/json')) {
+  // Exactly JSON: a browser sends "text/plain; application/json" to another site without asking first.
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || '').trim())) {
     throw httpError(415, 'Expected Content-Type: application/json.');
   }
   const chunks = [];
@@ -280,14 +281,6 @@ export function revokeAuditDetail(rec = {}) {
   const owner = rec.source === 'deploy' ? 'the deployment' : rec.ownerName || String(rec.ownerEmail || '').split('@')[0];
   const label = rec.label ? `"${rec.label}"` : rec.prefix || rec.id;
   return `Revoked ${kind} ${label}${owner ? ` owned by ${owner}` : ''} (id ${rec.id}${rec.prefix && rec.label ? `, ${rec.prefix}` : ''})`;
-}
-
-/** True for a same-origin browser request (Sec-Fetch-Site and Origin), or a non-browser one that sends neither. */
-export function isSameOriginRequest(req, baseUrl) {
-  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-  if (site && site !== 'same-origin' && site !== 'none') return false;
-  const origin = req.headers.origin;
-  return !origin || origin === baseUrl;
 }
 
 function isHttpsRequest(req) {
@@ -1843,7 +1836,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         });
       }
 
-      if (await oauthServer.handle(req, res, url)) return;
+      if (await oauthServer.handle(req, res, url)) return; // checks the origin of its consent form itself
+
+      if (!originAllowed(req, pathname, auth.getBaseUrl(req))) {
+        req.resume();
+        return sendJson(res, 403, { error: "This request didn't come from Workplane's own page, so it was refused." });
+      }
 
       if (pathname === '/.well-known/llms.txt' && method === 'GET') {
         const base = auth.getBaseUrl(req);
@@ -1937,6 +1935,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // MCP authorization: point the client at the Protected Resource Metadata so it can sign in with OAuth.
           const challenge = await oauthServer.challenge(auth.getBaseUrl(req), { invalidToken: /^bearer\s+\S/i.test(String(req.headers.authorization || '')) });
           return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' }, { 'WWW-Authenticate': challenge });
+        }
+        // Signed in by cookie, not by key: only our own page may use that session.
+        if (session.isBrowser && !config.demoMode && !fromOwnPage(req, auth.getBaseUrl(req))) {
+          return sendJson(res, 403, { error: 'Cross-origin browser requests to /mcp are forbidden.' });
         }
         if (method === 'DELETE') {
           const sid = String(req.headers['mcp-session-id'] || '').trim().slice(0, 64);
@@ -2071,8 +2073,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
 
       if (pathname === '/auth/logout' && method === 'POST') {
-        // Signs out the caller's own session only. Same-origin only, so another site can't sign anyone out.
-        if (!isSameOriginRequest(req, auth.getBaseUrl(req))) return sendJson(res, 403, { error: 'Cross-origin sign-out requests are refused.' });
+        // Signs out the caller's own session only.
         const clear = { 'Set-Cookie': auth.buildClearCookieHeader(isHttps) };
         if (config.demoMode) return sendJson(res, 200, { ok: true }, clear);
         if (!(await auth.logout(req))) return sendJson(res, 401, { error: 'Not signed in.' }, clear);
@@ -2082,9 +2083,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // One-time launch link. Opening it only shows a button: link scanners and chat previews open links, and would
       // otherwise use it up. The button posts the token back, which signs in.
       if (pathname === '/launch' && (method === 'GET' || method === 'POST')) {
-        // Browsers send `Origin: null` from a no-referrer page; trust it only when they also say it's same-origin.
-        const opaqueSameOrigin = req.headers.origin === 'null' && String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'same-origin';
-        if (method === 'POST' && !opaqueSameOrigin && !isSameOriginRequest(req, auth.getBaseUrl(req))) {
+        if (method === 'POST' && !fromOwnPage(req, auth.getBaseUrl(req))) {
           return sendText(res, 403, noticePage('Request blocked', 'Request blocked', "<p>This sign-in didn't come from Workplane's own page. Open the launch link again.</p>"), 'text/html; charset=utf-8');
         }
         const token = (method === 'GET' ? url.searchParams : new URLSearchParams((await readRawBody(req, 4096)).toString('utf8'))).get('token') || '';
@@ -2282,7 +2281,6 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/sessions/sign-out-all' && method === 'POST') {
           requireFreshAdmin(session);
-          if (!isSameOriginRequest(req, auth.getBaseUrl(req))) throw httpError(403, 'Cross-origin requests are refused.');
           await auth.signOutEveryone();
           await store.appendAudit({ action: 'sign-out-all', actor: displayName(session), actorEmail: session.email || '', detail: 'Signed everyone out of Workplane (every session, including their own).' });
           return sendJson(res, 200, { ok: true }, { 'Set-Cookie': auth.buildClearCookieHeader(isHttps) });
