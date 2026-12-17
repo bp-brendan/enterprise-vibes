@@ -104,6 +104,8 @@ export function fits(card, q, last = null) {
   const unheld = card.source === 'projects' && UNHELD.test(q.text);
   const otherState = card.source === 'projects' && leftOut(q.text, card).some((m) => !TIME.test(m) && !regionsIn(m).length);
   if (unheld || otherState) return false;
+  // "Which projects have not failed?" isn't answered by the failed ones.
+  if (card.source === 'projects' && card.where?.status && card.where.status === statusAsked(q.text.match(/(?:\bnot|n't) (?:\w+ )?(fail\w*|broken|healthy|green)\b/)?.[1])) return false;
   const narrowed = Object.keys(card.where || {}).some((k) => k !== 'whose') || Boolean(card.within?.days);
   // Everything there is answers only a question about everything.
   // Where things are doesn't narrow what was asked about them.

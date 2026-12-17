@@ -1,6 +1,6 @@
 {
   "name": "team-console",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "description": "Workplane — self-contained, AI-ready IBM Cloud team launchpad, project orchestrator, shared MCP server, and team skills registry.",
   "type": "module",
   "main": "src/index.js",
