@@ -92,6 +92,17 @@ Type **@** in the Ask box for a list of what Workplane already has loaded: **Pro
 - **Each row's button** acts without adding a mention: **Details** (project), **Copy** (output, with "Copied <name>" next to the box), **Open** (app, shortcut, catalog item) or **View** (person). Tab or Right arrow reaches it; Shift+Tab or Left arrow goes back.
 - **Chips:** in the box, a chip opens a small menu with its action and **Remove** (long-press on touch); in a sent question, clicking a chip runs its action. A mention is one unit in the text: Backspace after it selects it, a second Backspace removes it, arrows jump over it, and editing over it removes it whole.
 
+### Cards in Ask and on Home
+
+Ask a question about your projects, deploys, changes, notices, timers, templates or AI allowance, and the answer can come with a live card: a list, a table, a chart or one number. Workplane fills in every figure from what you're allowed to see. The AI model only proposes which card to show, and Workplane checks it. Anything else, such as who owns a project or what it costs, is answered in words.
+
+- **Change it:** "only us-south" or "as a chart" changes the card on screen.
+- **Keep it:** **Add to my Home** puts it under Ask on your Home as a chip, such as "3 failed deploys". Select the chip to see the whole card. Admins can also choose **Add to everyone's Home**.
+- **Choose cards** (`/choose-cards`) pins cards and adds your own, with or without AI. Admins also switch cards on or off there.
+- **`/make-a-card`** drafts a card from plain words and shows a preview. Nothing is saved until you choose to.
+
+When part of the data can't be read, a card says **Unknown**, never that all is well. An Admin can mark a card for Admins only; members don't see it or its name. With a [team repo](#configuration-as-code-github), each card is a file, `cards/<name>.json`.
+
 ### Keyboard and skills in Ask
 
 - Press **/** anywhere outside a text field (with no panel open) to jump to the Ask box and pick a team skill; the page scrolls only when the box is off screen (instantly under reduced motion).
@@ -342,6 +353,7 @@ The folder is `workplane/` by default. [`examples/workplane-repo/workplane/`](..
 | `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, status pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
 | `notes.md` | Team notes; the first `#` heading is the title |
 | `skills/<name>/SKILL.md` | One folder per team skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template), plus the optional UI keys in [team skills](#team-skills) |
+| `cards/<name>.json` | One file per [card](#cards-in-ask-and-on-home); `"enabled": false` switches it off. A folder that never had any leaves Workplane's cards alone |
 | `catalog.json` | `offerings`: team catalog offerings, each `{ name, label, source, version, flavors?, repo?, ephemeral? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console, each `{ id, name, label?, catalogId?, offeringId?, version?, team? }` (`team`: `defaults`, `hidden`, `locked`, `note`, `oneClick`). `prune`: see below |
 | `README.md` | Written on export; explains the folder |
 
@@ -430,6 +442,7 @@ Your team decides which changes need review. Everything else saves at once.
 | `notes` | Team notes |
 | `pins` | Pinned outputs and `projectRepos` links |
 | `skills-toggle` | Turning a team skill on or off |
+| `cards-toggle` | Turning a card on or off, and the chips on everyone's Home |
 
 The background commit writes only the fields that changed in Workplane, onto the repo's current `console.json`, `notes.md` and `SKILL.md` files, so edits made on GitHub at the same time are kept.
 
@@ -439,13 +452,14 @@ The background commit writes only the fields that changed in Workplane, onto the
 | --- | --- |
 | `catalog` | Adding or removing team catalog offerings or IBM Cloud architectures, and `prune` |
 | `skills-content` | Creating, editing or deleting a team skill |
+| `cards-content` | Creating, editing or deleting a card |
 | `rollback` | Restoring the whole folder to an earlier commit |
 | `project-config` | Project deploys and configuration-input changes that Workplane makes (reserved for an upcoming feature) |
 
 **Choose your own list** with an optional `governance` section in `console.json`. To require pull requests for app changes too:
 
 ```json
-"governance": { "prRequiredFor": ["catalog", "skills-content", "rollback", "project-config", "apps"] }
+"governance": { "prRequiredFor": ["catalog", "skills-content", "cards-content", "rollback", "project-config", "apps"] }
 ```
 
 Any category above can go in the list. **Customize → Repo** shows the list in force, read-only; change it in `console.json`. When `notes` or `pins` is governed, only Admins can change them (their change opens the pull request); members see a short reason.
@@ -848,6 +862,8 @@ Change settings through the project configuration in IBM Cloud Projects (open th
 A catalog **Update** runs the image of the new version: `app_image_reference` is empty by default and the image follows the release (`team-console:v<version>`, from `modules/team-console-core/release.tf`). A workspace that still stores an older official tag (from versions before 2.6.1) is upgraded too; you can also clear that value in the workspace variables. Set `app_image_reference` only to override deliberately, such as a digest (`…/team-console@sha256:…`) or your own registry. The sign-in page look you set in **Customize** is kept: Terraform sets it only when it creates it. Check the running release at `<console>/healthz` (`version`).
 
 Deployed with Terraform 1.12? [Upgrade the workspace's Terraform version](support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027) before 29 January 2027, for Workplane and for projects on a self-destruct timer.
+
+**Going back to 2.8.5 or earlier with a team repo:** first remove `cards`, any `"cards"` under `homeLayout`, and any `cards-…` under `governance.prRequiredFor` from `console.json`, and any skill with `fallback_mode: card_form` (such as `skills/make-a-card/`). Those versions refuse the whole folder otherwise. `cards/` can stay: they ignore it.
 
 ### Fleet policy: settings the Platform Team sets or locks
 

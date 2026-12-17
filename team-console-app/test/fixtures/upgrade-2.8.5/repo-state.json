@@ -1,0 +1,169 @@
+{
+  "governance": null,
+  "synced": {
+    "console": {
+      "title": "Platform Team",
+      "brand": {
+        "icon": "shield",
+        "customIconUrl": "",
+        "tokens": {
+          "light": {
+            "--tc-canvas": "#F4F5F7",
+            "--tc-surface": "#FFFFFF",
+            "--tc-surface-subtle": "#F7F8FA",
+            "--tc-border": "#E6E8EC",
+            "--tc-ink-primary": "#161616",
+            "--tc-ink-secondary": "#525252",
+            "--tc-cta-bg": "#262626",
+            "--tc-cta-ink": "#FFFFFF",
+            "--tc-accent-blue": "#0F62FE",
+            "--tc-header-bg": "#FFFFFF",
+            "--tc-header-ink": "#161616",
+            "--tc-focus": "#0F62FE",
+            "--tc-chip-new-bg": "#A7F0BA",
+            "--tc-chip-new-ink": "#044317",
+            "--tc-status-red-bg": "#FFD7D9",
+            "--tc-status-red-border": "#DA1E28",
+            "--tc-status-red-ink": "#750E13",
+            "--tc-status-yellow-bg": "#FCF4D6",
+            "--tc-status-yellow-border": "#F1C21B",
+            "--tc-status-yellow-ink": "#684E00",
+            "--tc-status-green-bg": "#DEFBE6",
+            "--tc-status-green-border": "#24A148",
+            "--tc-status-green-ink": "#044317"
+          },
+          "dark": {
+            "--tc-canvas": "#161616",
+            "--tc-surface": "#262626",
+            "--tc-surface-subtle": "#1F1F1F",
+            "--tc-border": "#393939",
+            "--tc-ink-primary": "#F4F4F4",
+            "--tc-ink-secondary": "#C6C6C6",
+            "--tc-cta-bg": "#F4F4F4",
+            "--tc-cta-ink": "#161616",
+            "--tc-accent-blue": "#78A9FF",
+            "--tc-header-bg": "#262626",
+            "--tc-header-ink": "#F4F4F4",
+            "--tc-focus": "#78A9FF",
+            "--tc-chip-new-bg": "#044317",
+            "--tc-chip-new-ink": "#DEFBE6",
+            "--tc-status-red-bg": "#520408",
+            "--tc-status-red-border": "#FA4D56",
+            "--tc-status-red-ink": "#FFD7D9",
+            "--tc-status-yellow-bg": "#483700",
+            "--tc-status-yellow-border": "#F1C21B",
+            "--tc-status-yellow-ink": "#FCF4D6",
+            "--tc-status-green-bg": "#044317",
+            "--tc-status-green-border": "#42BE65",
+            "--tc-status-green-ink": "#DEFBE6"
+          },
+          "shared": {
+            "--tc-radius-card": "20px",
+            "--tc-radius-tile": "16px",
+            "--tc-radius-pill": "999px",
+            "--tc-font-sans": "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+            "--tc-font-mono": "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+            "--tc-focus-width": "3px"
+          }
+        }
+      },
+      "statusPulse": {
+        "ciAlerts": true,
+        "repoAlerts": true
+      },
+      "homeLayout": {
+        "order": [
+          "ask",
+          "projects",
+          "apps",
+          "glance",
+          "shortcuts"
+        ],
+        "hidden": []
+      },
+      "sampleData": false,
+      "aiAllowanceRequests": true,
+      "skillLabels": {
+        "what-needs-attention": "What needs attention?",
+        "summarize-projects": "Summarize our projects",
+        "deploy-first-project": "Deploy our first project",
+        "set-up-workspace": "Set up this workspace",
+        "connect-coding-agent": "Connect IBM Bob / Claude",
+        "project-export-lookup": "Look up project outputs",
+        "team-da-architect": "Plan new infrastructure",
+        "pr-and-release-check": "Check a PR or release",
+        "onboard-teammate": "Onboard a teammate"
+      },
+      "assistant": {
+        "enabled": true,
+        "name": "Platform Helper",
+        "subtitle": "How can I help your team today?",
+        "icon": "bot",
+        "customIconUrl": "",
+        "attachments": true
+      },
+      "aiMonthlyTokensPerPerson": 20000,
+      "apps": [
+        {
+          "id": "ibm-cloud",
+          "name": "IBM Cloud",
+          "description": "",
+          "url": "https://cloud.ibm.com/",
+          "icon": "cloud",
+          "badge": "",
+          "visibility": "included"
+        },
+        {
+          "id": "github",
+          "name": "GitHub",
+          "description": "",
+          "url": "https://github.com/",
+          "icon": "code",
+          "badge": "",
+          "visibility": "available"
+        }
+      ],
+      "shortcuts": [
+        {
+          "id": "runbook",
+          "label": "Runbook",
+          "url": "https://example.com/runbook",
+          "adminOnly": false
+        }
+      ],
+      "pinnedOutputs": {
+        "proj-radio": [
+          "app_url"
+        ]
+      },
+      "projectRepos": {
+        "prod-internal-radio": "acme/radio-app"
+      }
+    },
+    "notes": "# Sprint 42 notes\n\n- Release train leaves Thursday.\n- Sandbox: `dev-sandbox-vpc`.\n",
+    "skills": {
+      "release-checklist": true
+    }
+  },
+  "emptyFolder": false,
+  "headSha": "f1172d09bed6c921b934cd6899a9699db7a431c4",
+  "lastSyncAt": "2026-12-17T00:02:13.113Z",
+  "lastError": null,
+  "warnings": [],
+  "lastApplied": {
+    "commitSha": "f1172d09bed6c921b934cd6899a9699db7a431c4",
+    "shortSha": "f1172d0",
+    "author": "admin",
+    "message": "Workplane: sync look (by admin)",
+    "url": "https://github.com/acme/workplane-config/commit/f1172d09bed6c921b934cd6899a9699db7a431c4",
+    "appliedAt": "2026-12-17T00:02:14.319Z"
+  },
+  "lastBackgroundSync": {
+    "at": "2026-12-17T00:02:14.319Z",
+    "by": "admin",
+    "commitSha": "f1172d09bed6c921b934cd6899a9699db7a431c4",
+    "error": null,
+    "skipped": null,
+    "ok": true
+  }
+}

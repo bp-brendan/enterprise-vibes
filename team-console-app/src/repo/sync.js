@@ -98,6 +98,21 @@ function changedSinceSync(synced, key, value, fallback = false) {
   return fallback;
 }
 
+/** Settings newer than the record of the last sync: one that's set but has no record was turned on since, so it's a change.
+    The first sync with a repo that has its own takes the repo's, like any setting. */
+const setSince = (field, value, synced, theirs) => field === 'cards' && value !== undefined && (Boolean(synced.console) || theirs === undefined);
+
+/** The card files known to be in the repo after `changes`. Without this, a repo whose last card file was deleted would look
+    like one that never had any. */
+function cardFilesAfter(known, changes, folder) {
+  const out = new Set(known || []);
+  for (const c of changes) {
+    const name = c.path.startsWith(`${folder}/`) ? c.path.slice(folder.length + 1).match(/^cards\/([^/]+)\.json$/)?.[1] : '';
+    if (name) out[c.content === null ? 'delete' : 'add'](name);
+  }
+  return [...out];
+}
+
 /** A value as remembered after a sync. A setting the repo leaves out is kept as null: undefined would be lost on save, and
     turning that setting on later would then look like nothing changed. */
 const syncedValue = (value) => structuredClone(value) ?? null;
@@ -292,6 +307,8 @@ export function createRepoSync({
     const local = await currentModel();
     const model = { ...parsed, skills: structuredClone(parsed.skills || {}), cards: parsed.cards ? structuredClone(parsed.cards) : null };
     const kept = { console: new Set(), notes: false, skills: new Set(), cards: new Set() };
+    // The last card file went from the repo: its cards go here too. The ones that never had a file there stay.
+    if (!model.cards && st.repoCards?.length) model.cards = Object.fromEntries(Object.entries(structuredClone(local.cards)).filter(([name]) => !st.repoCards.includes(name)));
 
     const effective = { ...model.console };
     for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
@@ -299,7 +316,7 @@ export function createRepoSync({
       const value = local.console[field];
       const isPins = field === 'pinnedOutputs';
       if (isPins && !hasPins(value)) continue;
-      if (changedSinceSync(synced.console, field, value, isPins)) {
+      if (changedSinceSync(synced.console, field, value, isPins || setSince(field, value, synced, parsed.console[field]))) {
         effective[field] = structuredClone(value);
         kept.console.add(field);
       }
@@ -469,6 +486,7 @@ export function createRepoSync({
       ...s,
       governance,
       synced,
+      repoCards: Object.keys(model.cards || {}),
       emptyFolder: false,
       headSha: commit.sha,
       lastSyncAt: stamp,
@@ -534,7 +552,7 @@ export function createRepoSync({
       const result = applyLocally ? await applyLocally() : undefined;
       const stamp = new Date(now()).toISOString();
       await store.updateRepoState((s) => {
-        const out = { ...s, emptyFolder: false, headSha: sha, lastError: null };
+        const out = { ...s, emptyFolder: false, headSha: sha, lastError: null, repoCards: cardFilesAfter(s.repoCards, changes, conn.path) };
         // When the console was in step with the branch, our own commit needs no re-import.
         if (!s.lastApplied || s.lastApplied.commitSha === head.sha) {
           out.lastApplied = { commitSha: sha, shortSha: sha.slice(0, 7), author: who, message, url: `https://github.com/${conn.repo}/commit/${sha}`, appliedAt: stamp };
@@ -679,7 +697,7 @@ export function createRepoSync({
             for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
               if (governed.includes(cat)) continue;
               const value = model.console[field];
-              if (!changedSinceSync(synced.console, field, value, field === 'pinnedOutputs' && hasPins(value))) continue;
+              if (!changedSinceSync(synced.console, field, value, (field === 'pinnedOutputs' && hasPins(value)) || setSince(field, value, synced, json[field]))) continue;
               touched.add(cat);
               if (canonical(json[field]) !== canonical(value)) {
                 json[field] = structuredClone(value);
@@ -726,7 +744,7 @@ export function createRepoSync({
         const sha = await gh.createCommit({ parent: head, changes, message });
         await gh.updateBranch(conn.branch, sha);
         await store.updateRepoState((s) => {
-          const out = { ...s, headSha: sha };
+          const out = { ...s, headSha: sha, repoCards: cardFilesAfter(s.repoCards, changes, conn.path) };
           // When the console was in step with the branch, our own commit needs no re-import.
           if (s.lastApplied?.commitSha === head.sha) {
             out.lastApplied = { commitSha: sha, shortSha: sha.slice(0, 7), author: who, message, url: `https://github.com/${conn.repo}/commit/${sha}`, appliedAt: stamp };
@@ -870,7 +888,7 @@ export function createRepoSync({
   async function setConnection(input, actor) {
     const who = displayName(actor);
     if (input?.disconnect === true) {
-      await store.updateRepoState((s) => ({ ...s, connection: { disconnected: true }, pendingPrs: [], lastError: null, lastApplied: null, emptyFolder: false, synced: null, governance: null }));
+      await store.updateRepoState((s) => ({ ...s, connection: { disconnected: true }, pendingPrs: [], lastError: null, lastApplied: null, emptyFolder: false, synced: null, repoCards: null, governance: null }));
       await store.appendAudit({ action: 'disconnect', actor: who, actorEmail: emailOf(actor), detail: 'unlinked the repo' });
       return { connected: false };
     }
@@ -887,7 +905,7 @@ export function createRepoSync({
     await store.updateRepoState((s) => ({
       ...s,
       connection: { repo, branch, path, mode },
-      ...(sameRepo ? {} : { pendingPrs: [], lastApplied: null, lastError: null, emptyFolder: false, synced: null, governance: null })
+      ...(sameRepo ? {} : { pendingPrs: [], lastApplied: null, lastError: null, emptyFolder: false, synced: null, repoCards: null, governance: null })
     }));
     capabilityCache = null;
     await store.appendAudit({ action: 'connect', actor: who, actorEmail: emailOf(actor), detail: `${repo}@${branch}:${path} (${mode})` });

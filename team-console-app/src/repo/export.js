@@ -133,7 +133,8 @@ export function consoleJsonFromConfig(cfg) {
     skillLabels: { ...(cfg.skillLabels || {}) },
     ...(Array.isArray(cfg.skillOrder) && cfg.skillOrder.length ? { skillOrder: [...cfg.skillOrder] } : {}),
     homeLayout: {
-      order: [...(cfg.homeLayout?.order || [])],
+      // Cards right under Ask is where every layout has them, so it isn't written: a layout nobody changed stays as it is in the repo.
+      order: (cfg.homeLayout?.order || []).filter((id, i, all) => id !== 'cards' || all[i - 1] !== 'ask'),
       hidden: [...(cfg.homeLayout?.hidden || [])]
     },
     pinnedOutputs: structuredClone(cfg.pinnedOutputs || {}),

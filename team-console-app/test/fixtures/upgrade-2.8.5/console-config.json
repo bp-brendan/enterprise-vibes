@@ -1,0 +1,242 @@
+{
+  "version": 1,
+  "title": "Platform Team",
+  "brandIcon": "shield",
+  "customBrandIconUrl": "",
+  "aiEnabled": true,
+  "mcpUserTokensEnabled": true,
+  "aiMonthlyTokensPerPerson": 20000,
+  "sampleData": false,
+  "aiAllowanceRequests": true,
+  "aiAttachments": true,
+  "notesMode": "everyone",
+  "activityAdminsOnly": false,
+  "activityHiddenTypes": [],
+  "agents": {
+    "writeEnabled": false,
+    "readOnly": false,
+    "actions": {
+      "extend_self_destruct": "approval",
+      "start_project_from_team_catalog": "approval",
+      "add_team_note": "approval",
+      "propose_skill": "approval",
+      "pin_project_output": "allowed",
+      "reorder_apps": "allowed",
+      "post_broadcast": "off",
+      "clear_broadcast": "off"
+    }
+  },
+  "notifications": {
+    "enabled": true,
+    "routes": {
+      "approval.pending": [
+        "slack",
+        "teams",
+        "webhook",
+        "en"
+      ],
+      "approval.approved": [],
+      "approval.denied": [],
+      "selfDestruct.warning": [
+        "slack",
+        "teams",
+        "webhook",
+        "en"
+      ],
+      "selfDestruct.extended": [],
+      "selfDestruct.tornDown": [],
+      "selfDestruct.failed": [
+        "slack",
+        "teams",
+        "webhook",
+        "en"
+      ],
+      "project.deployFailed": [
+        "slack",
+        "teams",
+        "webhook",
+        "en"
+      ],
+      "project.drift": [],
+      "project.incident": [
+        "slack",
+        "teams",
+        "webhook",
+        "en"
+      ],
+      "team.redAlert": [
+        "slack",
+        "teams",
+        "webhook",
+        "en"
+      ],
+      "team.memberInvited": [],
+      "team.memberRemoved": []
+    }
+  },
+  "importedProjects": [],
+  "assistantName": "Platform Helper",
+  "assistantSubtitle": "How can I help your team today?",
+  "assistantIcon": "bot",
+  "customAssistantIconUrl": "",
+  "enabledSkills": [
+    "release-checklist"
+  ],
+  "loginUi": {
+    "headerColor": "#0f62fe",
+    "tabTitle": "Workplane",
+    "footnote": "Sign in with your team credentials to access your IBM Cloud workspace.",
+    "logoDataUrl": ""
+  },
+  "teamCatalogDAs": [],
+  "statusPulse": {
+    "ciAlerts": true,
+    "repoAlerts": true
+  },
+  "ephemeral": {
+    "defaultTtlHours": 72,
+    "maxTtlHours": 168,
+    "allowNever": true,
+    "maxActivePerUser": 3
+  },
+  "deploy": {
+    "allowedResourceGroups": []
+  },
+  "skillLabels": {
+    "what-needs-attention": "What needs attention?",
+    "summarize-projects": "Summarize our projects",
+    "deploy-first-project": "Deploy our first project",
+    "set-up-workspace": "Set up this workspace",
+    "connect-coding-agent": "Connect IBM Bob / Claude",
+    "project-export-lookup": "Look up project outputs",
+    "team-da-architect": "Plan new infrastructure",
+    "pr-and-release-check": "Check a PR or release",
+    "onboard-teammate": "Onboard a teammate"
+  },
+  "skillOrder": [],
+  "homeLayout": {
+    "order": [
+      "ask",
+      "projects",
+      "apps",
+      "glance",
+      "shortcuts"
+    ],
+    "hidden": []
+  },
+  "projectRepos": {
+    "prod-internal-radio": "acme/radio-app"
+  },
+  "theme": "carbon-white",
+  "iconPack": "carbon",
+  "fonts": {
+    "text": "plex-sans",
+    "headings": "plex-sans",
+    "code": "plex-mono"
+  },
+  "tokens": {
+    "light": {
+      "--tc-canvas": "#F4F5F7",
+      "--tc-surface": "#FFFFFF",
+      "--tc-surface-subtle": "#F7F8FA",
+      "--tc-border": "#E6E8EC",
+      "--tc-ink-primary": "#161616",
+      "--tc-ink-secondary": "#525252",
+      "--tc-cta-bg": "#262626",
+      "--tc-cta-ink": "#FFFFFF",
+      "--tc-accent-blue": "#0F62FE",
+      "--tc-header-bg": "#FFFFFF",
+      "--tc-header-ink": "#161616",
+      "--tc-focus": "#0F62FE",
+      "--tc-chip-new-bg": "#A7F0BA",
+      "--tc-chip-new-ink": "#044317",
+      "--tc-status-red-bg": "#FFD7D9",
+      "--tc-status-red-border": "#DA1E28",
+      "--tc-status-red-ink": "#750E13",
+      "--tc-status-yellow-bg": "#FCF4D6",
+      "--tc-status-yellow-border": "#F1C21B",
+      "--tc-status-yellow-ink": "#684E00",
+      "--tc-status-green-bg": "#DEFBE6",
+      "--tc-status-green-border": "#24A148",
+      "--tc-status-green-ink": "#044317"
+    },
+    "dark": {
+      "--tc-canvas": "#161616",
+      "--tc-surface": "#262626",
+      "--tc-surface-subtle": "#1F1F1F",
+      "--tc-border": "#393939",
+      "--tc-ink-primary": "#F4F4F4",
+      "--tc-ink-secondary": "#C6C6C6",
+      "--tc-cta-bg": "#F4F4F4",
+      "--tc-cta-ink": "#161616",
+      "--tc-accent-blue": "#78A9FF",
+      "--tc-header-bg": "#262626",
+      "--tc-header-ink": "#F4F4F4",
+      "--tc-focus": "#78A9FF",
+      "--tc-chip-new-bg": "#044317",
+      "--tc-chip-new-ink": "#DEFBE6",
+      "--tc-status-red-bg": "#520408",
+      "--tc-status-red-border": "#FA4D56",
+      "--tc-status-red-ink": "#FFD7D9",
+      "--tc-status-yellow-bg": "#483700",
+      "--tc-status-yellow-border": "#F1C21B",
+      "--tc-status-yellow-ink": "#FCF4D6",
+      "--tc-status-green-bg": "#044317",
+      "--tc-status-green-border": "#42BE65",
+      "--tc-status-green-ink": "#DEFBE6"
+    },
+    "shared": {
+      "--tc-radius-card": "20px",
+      "--tc-radius-tile": "16px",
+      "--tc-radius-pill": "999px",
+      "--tc-font-sans": "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+      "--tc-font-mono": "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+      "--tc-focus-width": "3px"
+    }
+  },
+  "apps": [
+    {
+      "id": "ibm-cloud",
+      "name": "IBM Cloud",
+      "description": "",
+      "url": "https://cloud.ibm.com/",
+      "icon": "cloud",
+      "badge": "",
+      "visibility": "included"
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "description": "",
+      "url": "https://github.com/",
+      "icon": "code",
+      "badge": "",
+      "visibility": "available"
+    }
+  ],
+  "shortcuts": [
+    {
+      "id": "runbook",
+      "label": "Runbook",
+      "url": "https://example.com/runbook",
+      "adminOnly": false
+    }
+  ],
+  "pinnedOutputs": {
+    "proj-radio": [
+      "app_url"
+    ]
+  },
+  "brandIconChosen": true,
+  "broadcastsEnabled": true,
+  "mcpEnabled": true,
+  "mcpOauthEnabled": true,
+  "mcpOauthMaxSessionDays": 30,
+  "mcpScope": {
+    "projects": true,
+    "notes": true,
+    "skills": true,
+    "diagrams": true
+  },
+  "aiModelId": ""
+}

@@ -1,14 +1,14 @@
 import { cardKey, alarmsOnAny, builtPhrase, conditions, fairStates, leftOut, PHRASE_FORMS, phraseProblems, TIME, unbacked, wholePhrase } from '../../public/cardPhrases.js';
 import { CARD_LIMITS, CARD_SOURCES, CARD_TYPE_IDS, chipOf, withFilters } from '../../public/cardTypes.js';
 import { cardErrors } from '../repo/schemas.js';
+import { isStub, TEXT_ONLY } from './question.js';
 
 /**
  * Cards and the assistant. The model may answer with a card: one this person has, with filters, or a new one in the same
  * small format the make-a-card skill drafts. Neither is trusted. Both go through `tidyCard` or the card's own checks, and
  * the model never supplies a card's data: every figure on a card, and in the sentence above it, comes from Workplane.
  */
-const MAX_LINE = 900;
-const CARD_LINE = /^[ \t>*`-]*CARD[ \t:]*(\{.*\})[ \t`*]*$/;
+const MAX_CARD = 900;
 const MAX_CARDS = 2;
 
 const fieldList = (source) => Object.entries(CARD_SOURCES[source].fields).map(([k, f]) => (f.values ? `${k}(${f.values.join('|')})` : f.kind === 'time' ? `${k}(date)` : f.kind === 'number' ? `${k}(number)` : f.kind === 'boolean' ? `${k}(true|false)` : k)).join(' ');
@@ -83,30 +83,105 @@ function missingNote(missing, card) {
   return CARD_SOURCES[card.source].time ? `It doesn’t narrow by ${said}.` : `${CARD_SOURCES[card.source].label} can’t be narrowed by ${said} here, so this is how things are now.`;
 }
 
+/* ---------- Finding a card in a reply ---------- */
+/** The end of the JSON value that starts at `from`, or -1 when it's never closed. */
+function jsonEnd(s, from) {
+  let depth = 0;
+  for (let i = from; i < Math.min(s.length, from + 4000); i += 1) {
+    const c = s[i];
+    if (c === '"') {
+      for (i += 1; i < s.length && s[i] !== '"'; i += 1) if (s[i] === '\\') i += 1;
+    } else if (c === '{' || c === '[') depth += 1;
+    else if ((c === '}' || c === ']') && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+/** JSON as a model writes it: a comma before a closing bracket is dropped. Undefined when it still doesn't parse. */
+function looseJson(text) {
+  try {
+    return JSON.parse(text.replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, (_, quoted) => quoted || ''));
+  } catch {
+    return undefined;
+  }
+}
+const listOf = (raw) => (Array.isArray(raw) ? raw : Array.isArray(raw?.cards) ? raw.cards : [raw]);
+/** Whether JSON with no CARD in front of it is still one of ours, and not something the person asked for. */
+const isCardShaped = (raw) => Boolean(raw) && typeof raw === 'object' && !Array.isArray(raw)
+  && (typeof raw.card === 'string' ? Object.keys(raw).every((k) => ['card', 'where', 'days', 'within'].includes(k))
+    : [CARD_TYPE_IDS.includes(raw.type), typeof raw.source === 'string', Array.isArray(raw.fields), raw.where && typeof raw.where === 'object'].filter(Boolean).length > 1);
+const CUT = new RegExp(`^[\\[\\s]*\\{\\s*"card"\\s*:|"type"\\s*:\\s*"(?:${CARD_TYPE_IDS.join('|')})"|"source"\\s*:\\s*"(?:${Object.keys(CARD_SOURCES).join('|')})"`);
+const looksCut = (text) => CUT.test(text);
+const MARK = /(\n)?[ \t>*_`-]*(?<![A-Za-z0-9])CARD[*_`]*[ \t:]*[*_`]*\s*(?:```\w*\s*)?$/;
+const ASKS_JSON = /\b(?:json|ya?ml|config\w*|examples?|samples?|snippets?|schemas?|payloads?|code|files?|syntax|format)\b/i;
+const MAX_REPLY = 20_000;
+
 /**
- * What a reply in Ask holds: { text, picks, bad }. `picks` are up to two { name, filters, notes } or { card, notes }; `bad`
- * means it asked for a card that doesn't exist or doesn't fit. `text` never has a CARD line left in it.
+ * Cards in a reply, wherever the model put them: after CARD on one line or several, in a code block, or in the middle of a
+ * sentence. Returns { text, found, cut }: the reply without them, what they hold, and whether anything was taken out.
+ * JSON that isn't a card stays, and so does any the person asked for.
  */
-export function readCards(reply, { cards, filtersFor, prompt = '' }) {
-  const lines = String(reply || '').split('\n');
-  const text = lines.filter((l) => !/^[ \t>*`-]*CARD[ \t:]*\{/.test(l)).join('\n').replace(/```\w*\s*```/g, '').trim();
-  const asked = lines.filter((l) => l.length <= MAX_LINE && CARD_LINE.test(l)).slice(0, MAX_CARDS);
-  const picks = [];
-  const seen = new Set();
-  for (const line of asked) {
-    let raw;
-    try {
-      raw = JSON.parse(line.match(CARD_LINE)[1]);
-    } catch {
+function takeCards(reply, prompt) {
+  let s = reply.slice(0, MAX_REPLY);
+  const found = [];
+  const asksJson = TEXT_ONLY.test(prompt.trim()) || ASKS_JSON.test(prompt);
+  let cut = false;
+  let at = 0;
+  while (at < s.length) {
+    const next = s.slice(at).search(/[{[]/);
+    if (next < 0) break;
+    const from = at + next;
+    const mark = s.slice(Math.max(0, from - 60), from).match(MARK);
+    if (s[from] === '[' && !/^\[\s*\{/.test(s.slice(from, from + 40))) {
+      at = from + 1;
       continue;
     }
+    const closed = jsonEnd(s, from);
+    // One that's never closed was cut off: it runs to the next empty line, or to the end.
+    const gap = s.indexOf('\n\n', from);
+    let end = closed > 0 ? closed : gap > 0 ? gap : s.length;
+    const body = s.slice(from, end);
+    const raw = closed > 0 ? looseJson(body) : undefined;
+    const ours = raw === undefined ? looksCut(body) : listOf(raw).length > 0 && listOf(raw).every(isCardShaped);
+    const ownLine = mark && (mark[1] || mark[0].length === from);
+    if (!(mark ? ours || ownLine : ours && !asksJson)) {
+      at = closed > 0 ? closed : from + 1;
+      continue;
+    }
+    if (raw !== undefined) found.push(...listOf(raw));
+    let start = mark ? from - mark[0].length + (mark[1] || '').length : from;
+    // Its code block goes with it.
+    const before = s.slice(0, start);
+    const open = before.match(/(?:^|\n)[ \t]*```\w*\s*$/) || (mark && /```/.test(mark[0]) ? [''] : null);
+    const after = s.slice(end).match(/^\s*```/) || s.slice(end).match(/^[ \t*_`]+(?=\n|$)/);
+    if (open) start -= open[0].length;
+    if (after && (open || !after[0].includes('```'))) end += after[0].length;
+    s = `${s.slice(0, start)}${open ? '\n' : ''}${s.slice(end)}`;
+    at = start;
+    cut = true;
+  }
+  // "CARD" with nothing after it: the reply ended there.
+  const bare = s.replace(/(?:^|\n)[ \t>*_`-]*CARD[ \t:*_`]*(?=\n|$)/g, '');
+  cut ||= bare !== s;
+  return { text: cut ? bare.replace(/[ \t]{2,}(?=\S)/g, (m, i) => (i && bare[i - 1] !== '\n' ? ' ' : m)).replace(/\n{3,}/g, '\n\n').trim() : reply.trim(), found, cut };
+}
+
+/**
+ * What a reply in Ask holds: { text, picks, bad }. `picks` are up to two { name, filters, notes } or { card, notes }; `bad`
+ * means it asked for a card that doesn't exist or doesn't fit. `text` never has a card's JSON left in it.
+ */
+export function readCards(reply, { cards, filtersFor, prompt = '' }) {
+  const { text, found, cut } = takeCards(String(reply || ''), prompt);
+  const picks = [];
+  const seen = new Set();
+  for (const raw of found.slice(0, MAX_CARDS)) {
+    if (!raw || JSON.stringify(raw).length > MAX_CARD) continue;
     const pick = typeof raw.card === 'string' ? savedPick(raw, cards, filtersFor, prompt) : tidyCard(raw, prompt);
     if (!pick || pick.errors) continue;
     const key = cardKey(pick.card || withFilters(cards[pick.name].card, pick.filters));
     if (!seen.has(key)) picks.push(pick);
     seen.add(key);
   }
-  return { text, picks, bad: !picks.length && text !== String(reply || '').trim() };
+  return { text, picks, bad: cut && !picks.length };
 }
 
 function savedPick(raw, cards, filtersFor, prompt) {
@@ -143,17 +218,84 @@ function holdsUp(sentence, card, result) {
   return !unbacked(said, card, { none });
 }
 
-/** The one sentence above a card: the model's when the card backs it up, otherwise Workplane's own. */
-export function sentenceFor(text, card, result, chip) {
-  // The first one that holds up: a wrong figure takes its own sentence away, not the rest of the answer.
-  const said = String(text || '').replace(/[*_`#>]/g, '').split('\n').flatMap((l) => l.trim().match(/.+?[.!?](?=\s|$)|.+$/g) || []).map((l) => l.trim()).slice(0, 4);
-  const first = said.find((l) => l.length <= 200 && holdsUp(l, card, result));
-  if (first) return /[.!?:]$/.test(first) ? first : `${first}.`;
+/** What Workplane says above a card when the model's own words don't hold up. */
+function ownSentence(result, chip) {
   if (result.unavailable) return result.unavailable;
   if (result.partial) return 'Some of this couldn’t be read, so it may not be everything.';
   if (chip?.phrase && result.type !== 'chart') return `${chip.phrase.join('')}.`;
   const name = result.title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
   return result.type === 'chart' ? `Here’s a chart of ${name}.` : `Here’s ${name}.`;
+}
+
+const THINGS = /\b(?:projects?|deploys?|deployments?|changes?|notices?|timers?|templates?|outputs?|tokens?|they|them|these|those|everything|everyone)\b/i;
+const STATES = /\b(?:fail\w*|broken?|errors?|attention|drift\w*|problems?|issues?|wrong|healthy|unhealthy|fine|ok|okay)\b/i;
+const COUNTS = /\b(?:there(?:['’]s| is| are| were)|totals?|in all|altogether|of them|makes)\b/i;
+const VAGUE = /\b(?:all|every\w*|each|always|dozens?|hundreds?|thousands?|several|many|few|most|half|no|none|nothing|nobody)\b|(?:\bnot|\bnever|n['’]t)\s+(?:\w+\s+)?(?:fail|broken|wrong|healthy)/i;
+const UNIT = /\b\d[\d,.]*\s?(?:vCPUs?|[KMGT]i?B|minutes?|seconds?|hours?)\b/gi;
+
+/** True when a sentence beside a card may stay: advice and reasons do, what it says about the card's data must match it. */
+function mayStay(sentence, { own: card, result }) {
+  if (holdsUp(sentence, card, result)) return true;
+  const said = (result.rows || []).flatMap((r) => r.cells).filter((c) => typeof c === 'string' && c.length > 1)
+    .reduce((s, n) => s.replace(new RegExp(escapeRe(n), 'gi'), ' '), sentence).replace(/^\s*(?:\d+[.)]|[-*+])\s+/, '').replace(['timers', 'deploys'].includes(card.source) ? /$^/ : UNIT, ' ');
+  const about = THINGS.test(said) || STATES.test(said);
+  const shown = figuresOn(result, card);
+  const digits = (said.match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => Number(n.replace(/,/g, '')));
+  if ((about || COUNTS.test(said)) && digits.some((n) => !shown.has(n))) return false;
+  if (!about) return !COUNTS.test(said) || !NUMBER_WORDS.some((w, n) => new RegExp(`\\b${w}\\b`, 'i').test(said) && !shown.has(n));
+  if (VAGUE.test(said) || NUMBER_WORDS.some((w, n) => n !== 1 && new RegExp(`\\b${w}\\b`, 'i').test(said) && !shown.has(n))) return false;
+  return !['projects', 'deploys', 'status'].includes(card.source) || !STATES.test(said) || !unbacked(said, card);
+}
+
+/** A line of a list that only repeats a row the card already shows. */
+const repeatsRow = (line, result) => (result.rows || []).some((r) => {
+  const cells = r.cells.filter((c) => typeof c === 'string' && c.length > 1);
+  const says = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').replace(/[*_`]/g, '').toLowerCase();
+  if (!cells.some((c) => says.startsWith(c.toLowerCase()))) return false;
+  return (cells.reduce((s, c) => s.replace(new RegExp(escapeRe(c), 'gi'), ' '), line).match(/[a-z]{2,}/gi) || []).length < 4;
+});
+
+/**
+ * The words around cards: the model's, without what the cards contradict or already show, after a sentence of Workplane's
+ * own when nothing it said introduces them. `shown` are { own, result, chip }, `notes` what the cards couldn't hold.
+ */
+export function wordsAround(text, shown, notes = []) {
+  const single = shown.length === 1 ? shown[0] : null;
+  let led = false;
+  let looked = 0;
+  let listing = false; // inside the list after "Here are the failed projects:"
+  const kept = [];
+  String(text || '').split(/(```[\s\S]*?(?:```|$))/).forEach((part, i) => {
+    if (i % 2) return kept.push(part);
+    for (const line of part.split('\n')) {
+      if (/^\s*\|/.test(line)) continue; // a table of what the card shows
+      const item = /^\s*(?:[-*+]|\d+[.)])\s/.test(line);
+      if (line.trim() && !item) listing = false;
+      if (item && (listing || shown.some((s) => repeatsRow(line, s.result)))) continue;
+      const said = (line.match(/.+?[.!?](?=\s|$)|.+$/g) || []).filter((raw) => {
+        const plain = raw.replace(/[*_`#>]/g, '').trim();
+        if (!plain) return false;
+        if (/^\d+[.)]$/.test(plain)) return true;
+        looked += 1;
+        if (single && !item && looked <= 4 && !plain.endsWith(':') && plain.length <= 200 && holdsUp(plain, single.own, single.result)) return (led = true);
+        if (isStub(plain.replace(/:$/, ''))) {
+          listing = plain.endsWith(':');
+          return false;
+        }
+        return shown.some((s) => mayStay(plain, s));
+      });
+      const words = said.join('').trim();
+      kept.push(/[a-z]/i.test(words) ? (item ? line.match(/^\s*/)[0] + words : words) : '');
+    }
+  });
+  const body = kept.filter((l, i) => {
+    if (!/:\s*$/.test(l) || l.includes('```')) return true;
+    const next = kept.slice(i + 1).find((x) => x.trim()); // "Next steps:" with none left
+    return Boolean(next) && /^\s*(?:[-*+]|\d+[.)]|```)/.test(next);
+  }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const own = led ? [] : shown.map((s) => ownSentence(s.result, s.chip));
+  const [first, ...rest] = led ? body.split('\n') : [own.join(' '), ...(body ? ['', ...body.split('\n')] : [])];
+  return [[/[.!?:]$/.test(first) || rest.length ? first : `${first}.`, ...notes].join(' '), ...rest].join('\n');
 }
 
 /** A card's answer in words, for the model to agree with and for the reply above a card. */
@@ -197,11 +339,8 @@ function firstObject(text) {
 export function readDraft(reply, prompt = '') {
   const json = firstObject(reply);
   if (!json) return { none: true };
-  try {
-    return tidyCard(JSON.parse(json), prompt);
-  } catch {
-    return { errors: ['the draft wasn’t complete'] };
-  }
+  const raw = looseJson(json);
+  return raw === undefined ? { errors: ['the draft wasn’t complete'] } : tidyCard(raw, prompt);
 }
 
 /** A card with what a question narrowed it by as its own filters, and a chip: what's saved when someone adds it. */

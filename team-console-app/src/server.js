@@ -2567,7 +2567,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const filteredShortcuts = isAdmin ? cfg.shortcuts : cfg.shortcuts.filter((s) => !s.adminOnly);
           const filteredApps = applyDirectAppLinks(isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded'), { region: config.region, orchestrateCrn: config.orchestrateInstanceCrn });
           return sendJson(res, 200, {
-            ...cfg,
+            ...(isAdmin ? cfg : await cards.configForMember(cfg, session)),
             apps: filteredApps,
             shortcuts: filteredShortcuts,
             userOptionalApps: userPrefs.optionalAppIds,

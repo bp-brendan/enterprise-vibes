@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { cardProblems, cleanPins, stateFor } from '../public/cardTypes.js';
 import { STARTER_CARDS } from '../src/cards/starters.js';
 import { changedCategories, filesFromModel, modelFromFiles } from '../src/repo/export.js';
@@ -193,6 +194,137 @@ test('an invalid card in the repo is reported and nothing is applied', async () 
     const err = (await call('/api/repo')).data.lastError;
     assert.ok(err.errors.some((e) => e.file === 'cards/bad.json' && e.path === '/type'));
     assert.notEqual((await call('/api/config')).data.title, 'Platform Team');
+  } finally {
+    await srv.close();
+  }
+});
+
+/* ---------- Updating from 2.8.5 (test/fixtures/upgrade-2.8.5: what that release saved and wrote to its repo) ---------- */
+const fixture = async (name) => JSON.parse(await fs.readFile(new URL(`./fixtures/upgrade-2.8.5/${name}.json`, import.meta.url), 'utf8'));
+
+/** This version, started on the data and the repo that 2.8.5 left, in step with each other. */
+async function upgraded() {
+  const github = fakeGithub({ files: await fixture('repo') });
+  const dir = await makeTempDir('tc-upgrade-');
+  const state = await fixture('repo-state');
+  await fs.writeFile(`${dir}/console-config.json`, JSON.stringify(await fixture('console-config')));
+  const srv = await startServer(repoEnv({ DATA_DIR: dir }), { iamService: fakeIamService(), githubFetch: github.fetch, repoSyncDelayMs: 0 });
+  assert.equal('cards' in state.synced.console || 'cards' in state.synced, false, 'a real record from before cards');
+  await srv.store.updateRepoState(() => ({ ...state, headSha: github.head(), lastApplied: { ...state.lastApplied, commitSha: github.head() } }));
+  const admin = async (path, method, body) => {
+    const r = await fetch(`${srv.baseUrl}${path}`, { method, headers: { Cookie: srv.cookieFor('admin@corp.example', 'admin'), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200, path);
+    await srv.repoSync.whenIdle();
+  };
+  const inRepo = () => JSON.parse(github.headFiles().get('workplane/console.json'));
+  const push = async (change) => {
+    const json = inRepo();
+    change(json);
+    github.pushFiles({ 'workplane/console.json': JSON.stringify(json) });
+    assert.equal((await srv.repoSync.importNow()).ok, true);
+    await srv.repoSync.whenIdle();
+  };
+  return { github, srv, admin, inRepo, push };
+}
+
+test('update from 2.8.5: the first team chip reaches the repo, and a later push leaves it alone', async () => {
+  const { srv, admin, inRepo, push } = await upgraded();
+  try {
+    await admin('/api/config', 'PUT', { cards: { teamPins: [{ card: 'failed-deploys' }] } });
+    assert.deepEqual(inRepo().cards, { teamPins: [{ card: 'failed-deploys' }] });
+    await push((json) => { json.title = 'Pushed'; });
+    assert.deepEqual([(await srv.store.getConfig()).title, (await srv.store.getConfig()).cards.teamPins], ['Pushed', [{ card: 'failed-deploys' }]]);
+    await push((json) => { delete json.cards; });
+    assert.deepEqual((await srv.store.getConfig()).cards.teamPins, [], 'and taking it out in the repo works');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('update from 2.8.5: a push that arrives before the chip was committed doesn’t take it away', async () => {
+  const { srv, push, inRepo, admin } = await upgraded();
+  try {
+    await srv.store.updateConfig({ cards: { teamPins: [{ card: 'failed-deploys' }] } });
+    await push((json) => { json.title = 'Pushed'; });
+    assert.deepEqual((await srv.store.getConfig()).cards.teamPins, [{ card: 'failed-deploys' }]);
+    await admin('/api/config', 'PUT', { title: 'Mine' });
+    assert.deepEqual(inRepo().cards, { teamPins: [{ card: 'failed-deploys' }] }, 'the next commit carries it');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('update from 2.8.5: nothing is written to the repo by itself, and a layout pushed from GitHub wins', async () => {
+  const { github, srv, admin, inRepo, push } = await upgraded();
+  try {
+    const before = github.headFiles().get('workplane/console.json');
+    await admin('/api/config', 'PUT', { title: 'New name' });
+    assert.deepEqual({ ...inRepo(), title: '' }, { ...JSON.parse(before), title: '' }, 'only the title changed');
+    await push((json) => { json.homeLayout = { order: ['projects', 'ask', 'glance', 'apps', 'shortcuts'], hidden: ['glance'] }; });
+    assert.deepEqual((await srv.store.getConfig()).homeLayout, { order: ['projects', 'ask', 'cards', 'glance', 'apps', 'shortcuts'], hidden: ['glance'] });
+    assert.deepEqual(inRepo().homeLayout.order, ['projects', 'ask', 'glance', 'apps', 'shortcuts']);
+    await admin('/api/config', 'PUT', { homeLayout: { order: ['cards', 'ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] } });
+    assert.equal(inRepo().homeLayout.order[0], 'cards', 'a place someone chose is written');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('deleting the repo’s only card file removes that card, and only that one', async () => {
+  const { github, srv } = await repoServer({ 'workplane/cards/mine.json': cardFileText(list) });
+  try {
+    await srv.repoSync.importNow();
+    assert.ok((await srv.store.getAllCards()).mine);
+    await srv.store.putCard('local-only', list);
+    github.pushFiles({ 'workplane/cards/mine.json': null });
+    await srv.repoSync.importNow();
+    const now = await srv.store.getAllCards();
+    assert.deepEqual([now.mine, Boolean(now['local-only'])], [undefined, true]);
+    github.pushFiles({ 'workplane/notes.md': '# T\n\nx\n' });
+    await srv.repoSync.importNow();
+    assert.ok((await srv.store.getAllCards())['local-only'], 'a folder without cards keeps what’s here');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('deleting the only card in Workplane, by pull request, removes it once merged', async () => {
+  const { github, srv, call } = await repoServer();
+  try {
+    await srv.repoSync.importNow();
+    await call('/api/cards/mine', { method: 'PUT', body: { card: list } });
+    github.merge(1);
+    await srv.repoSync.importNow();
+    assert.equal((await call('/api/cards/mine', { method: 'DELETE' })).data.pendingReview.number, 2);
+    github.merge(2);
+    await srv.repoSync.importNow();
+    assert.equal((await srv.store.getAllCards()).mine, undefined);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('rolling the repo back takes cards and chips with it, to before there were any and forward again', async () => {
+  const { github, srv, call } = await repoServer();
+  const roll = async (sha) => {
+    const r = await call('/api/repo/rollback', { method: 'POST', body: { sha } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    github.merge(github.pulls.at(-1).number);
+    await srv.repoSync.importNow();
+  };
+  const now = async () => [Boolean((await srv.store.getAllCards()).mine), (await srv.store.getConfig()).cards?.teamPins || []];
+  try {
+    await srv.repoSync.importNow();
+    const none = github.head();
+    const json = JSON.parse(github.headFiles().get('workplane/console.json'));
+    github.pushFiles({ 'workplane/cards/mine.json': cardFileText(list), 'workplane/console.json': JSON.stringify({ ...json, cards: { teamPins: [{ card: 'mine' }] } }) });
+    await srv.repoSync.importNow();
+    const some = github.head();
+    assert.deepEqual(await now(), [true, [{ card: 'mine' }]]);
+    await roll(none);
+    assert.deepEqual(await now(), [false, []]);
+    await roll(some);
+    assert.deepEqual(await now(), [true, [{ card: 'mine' }]]);
   } finally {
     await srv.close();
   }

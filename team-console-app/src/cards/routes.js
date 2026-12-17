@@ -2,9 +2,9 @@ import { cardKey } from '../../public/cardPhrases.js';
 import { cardNameFrom, chipOf, cleanPins, CARD_LIMITS, contradicts, filterProblems, filterText, isCardName, NO_CHIP, pinKey, pinsWithoutChip, withFilters } from '../../public/cardTypes.js';
 import { httpError } from '../errors.js';
 import { cardErrors } from '../repo/schemas.js';
-import { cardsPrompt, DRAFT_PROMPT, readCards, readDraft, savable, sentenceFor, skillCardsPrompt } from './ask.js';
+import { cardsPrompt, DRAFT_PROMPT, readCards, readDraft, savable, skillCardsPrompt, wordsAround } from './ask.js';
 import { mockAnswer, mockDraft } from './demo.js';
-import { answerInWords, fits, isStub, readQuestion, TEXT_ONLY, wordsPrompt } from './question.js';
+import { answerInWords, fits, isStub, MAX_QUESTION, projectsInWords, readQuestion, TEXT_ONLY, wordsPrompt } from './question.js';
 import { runCard } from './run.js';
 import { createCardSources } from './sources.js';
 import { STARTER_CARDS } from './starters.js';
@@ -80,13 +80,26 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     return { enabled: featureOn(cfg), cards: [...team.map((t) => ({ ...t, team: true })), ...mine, ...own] };
   }
 
+  /** The team's chips this person may know of: a member never sees the names of cards for Admins, or of ones switched off. */
+  async function teamPinsFor(session, cfg) {
+    const pins = cleanPins(cfg.cards?.teamPins);
+    if (isAdmin(session) || !pins.length) return pins;
+    const mine = await usable(session, cfg);
+    return pins.filter((p) => mine[p.card]);
+  }
+  /** The settings as a member gets them: without what those pins, or the Platform Team's defaults, would give away. */
+  async function configForMember(cfg, session) {
+    const { defaults: _defaults, ...fleetPolicy } = cfg.fleetPolicy || {};
+    return { ...cfg, ...(cfg.cards ? { cards: { ...cfg.cards, teamPins: await teamPinsFor(session, cfg) } } : {}), ...(cfg.fleetPolicy ? { fleetPolicy } : {}) };
+  }
+
   async function list(session, cfg) {
     const [all, prefs] = await Promise.all([store.getAllCards(), store.getUserPrefs(session.email)]);
     const shown = featureOn(cfg) || isAdmin(session) ? Object.entries(all).filter(([, e]) => visible(e, session) && (e.enabled || isAdmin(session))) : [];
     return {
       enabled: featureOn(cfg),
       cards: shown.map(([name, e]) => ({ name, card: e.card, pinnable: Boolean(chipOf(e.card)), enabled: e.enabled, starter: e.starter, replaces: !e.starter && Boolean(STARTER_CARDS[name]) })),
-      pins: { mine: prefs.cardPins, team: cleanPins(cfg.cards?.teamPins) },
+      pins: { mine: prefs.cardPins, team: await teamPinsFor(session, cfg) },
       own: prefs.ownCards
     };
   }
@@ -339,6 +352,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
    * back and adds { cards } or { draft } to the answer. `last` is the card on screen, for a follow-up that changes it.
    */
   async function forQuestion({ session, cfg, skill = null, plain = false, prompt = '', last = null, history = [], ctx = {} }) {
+    if (!skill && prompt.trim().length > MAX_QUESTION) throw httpError(400, `Prompt is too long (max ${MAX_QUESTION.toLocaleString('en-US')} characters).`);
     const mine = await usable(session, cfg);
     const reader = forViewer({ session, cfg });
     const makes = skill?.fallbackMode === 'card_form';
@@ -358,15 +372,17 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     async function finish(send) {
       const answer = await send(context);
       if (makes) return { ...answer, ...(await draftAnswer(answer.reply, reader, cfg, prompt)) };
-      if (above.length) return { ...answer, cards: above };
-      if (!open) return answer;
       const read = readCards(answer.reply, { cards: mine, filtersFor, prompt });
+      if (above.length || !open) return { ...answer, ...(read.bad || read.picks.length ? { reply: read.text || 'That answer came back incomplete. Ask again.' } : {}), ...(above.length ? { cards: above } : {}) };
       const asked = read.picks.length;
       const full = (pick) => savable(pick.card || mine[pick.name].card, pick.filters);
       read.picks = featureOn(cfg) ? read.picks.filter((pick) => fits(full(pick), q, before)) : [];
-      // A card that doesn't answer the question goes, and what was said stays.
-      if (asked && !read.picks.length) return { ...answer, reply: isStub(read.text) ? answerInWords(q, { ...ctx, projects: facts }) || 'I couldn’t find that in what Workplane holds. Open the project in [IBM Cloud Projects](https://cloud.ibm.com/projects) for its details.' : read.text };
-      if (!read.picks.length) return read.bad ? { ...answer, reply: read.text || answerInWords(q, { ...ctx, projects: facts }) || 'I couldn’t put a card together for that. Try naming what you want to see: projects, deploys, changes, notices, timers, templates or the AI allowance.' } : answer;
+      if (!read.picks.length) {
+        if (!asked && !read.bad) return answer;
+        // No card to show, or not one that answers this: what was said stays if it says something by itself.
+        const known = { ...ctx, projects: facts.length ? facts : ctx.projects };
+        return { ...answer, reply: (isStub(read.text) ? '' : read.text) || answerInWords(q, known) || projectsInWords(q, known) || (asked ? 'I couldn’t find that in what Workplane holds. Open the project in [IBM Cloud Projects](https://cloud.ibm.com/projects) for its details.' : 'I couldn’t put a card together for that. Try naming what you want to see: projects, deploys, changes, notices, timers, templates or the AI allowance.') };
+      }
       const shown = await Promise.all(read.picks.map(async (pick) => {
         const own = full(pick);
         const r = pick.name ? { ...(await result(reader, pick.name, mine[pick.name].card, pick.filters)), asked: pick.filters } : { ...(await result(reader, '', pick.card)), draft: pick.card };
@@ -375,9 +391,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
         const asChip = pin ? await chip(reader, pin.card, mine[pin.card].card, { where: pin.where, within: pin.within }) : await chip(reader, '', own, {});
         return { pick, own, chip: asChip, result: { ...r, chip: asChip, card: own, on: await placeOf(session, cfg, mine, own) } };
       }));
-      // Two cards have two answers, so the sentence is Workplane's for each.
-      const says = shown.map((s) => sentenceFor(shown.length > 1 ? '' : read.text, s.own, s.result, s.chip));
-      return { ...answer, reply: [...says, ...shown.flatMap((s) => s.pick.notes)].join(' '), cards: shown.map((s) => s.result), actions: [] };
+      return { ...answer, reply: wordsAround(read.text, shown, shown.flatMap((s) => s.pick.notes)), cards: shown.map((s) => s.result), actions: [] };
     }
     return { above, finish };
   }
@@ -391,5 +405,5 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     return { reply: String(reply || '').slice(0, 600) || "I couldn't draft a card from that.", actions: form(null) };
   }
 
-  return { handle, forQuestion };
+  return { handle, forQuestion, configForMember };
 }

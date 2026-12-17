@@ -82,7 +82,7 @@ test('Ask: whatever the model gets wrong never reaches the page', async () => {
       assert.doesNotMatch(data.reply, /CARD \{/);
       assert.ok(!/secret-card/.test(prompts[0].cards), 'a member’s prompt never names an Admin card');
       assert.equal(prompts.length, 1, 'never asked twice');
-      assert.match(data.reply, /couldn’t put a card together/);
+      assert.equal(data.reply, 'Right now:\n\n- **web** is in eu-de: Deploy failed.', 'it still answers, from what Workplane holds');
     });
   }
   const only = { 'failed-deploys': { card: STARTER_CARDS['failed-deploys'] } };
@@ -98,7 +98,7 @@ test('Ask: an ordinary question gets one sentence and a new card, in one model c
     const { data } = await ask({ prompt: 'Which projects failed?' });
     const [card] = data.cards;
     assert.deepEqual([card.type, card.rows.map((r) => r.cells[0]), card.draft.title, card.on], ['list', ['web'], 'Failed projects', '']);
-    assert.equal(data.reply, 'Here is what failed.', 'one sentence');
+    assert.equal(data.reply, 'Here is what failed.\nMore words.', 'and whatever else it said that the card doesn’t contradict');
     assert.equal(prompts.length, 1);
     assert.equal(card.chip.phrase.join(''), '1 failed deploy', 'the saved card that counts the same is the one it would add');
   });

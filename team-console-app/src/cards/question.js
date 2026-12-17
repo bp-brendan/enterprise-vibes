@@ -1,5 +1,7 @@
 import { leftOut, regionsIn, TIME } from '../../public/cardPhrases.js';
 
+/** The longest question Ask takes. Nothing here reads past it, so a longer one is refused before it costs any time. */
+export const MAX_QUESTION = 4000;
 
 /**
  * What a question in Ask is about, worked out here and not by the model, so a card that doesn't answer it can be left
@@ -45,6 +47,7 @@ const NEEDS = {
   activity: /\bchang\w+|\bactivity\b|\bhappen\w*|\bedit\w*|\bnew\b|\brecent\w*|\bupdated?\b|\badded\b|\bremoved\b|\bdid\b|\bdone\b|\blog\b|\bbeen\b/,
   timers: /\btimers?\b|\bend(?:s|ing)?\b|\bexpir\w+|\bdestruct\w*|\bsandbox(?:es)?\b|\btorn\b|\bdeleted?\b|\btime left\b|\bruns? out\b/
 };
+const NOT_PROJECTS = /\b(?:deploys|deployments|changes?|changed|activity|notes?|skills?|people|members?|notices?|incidents?|timers?|templates?|catalog|allowance|tokens?|charts?|by (?:status|region|owner))\b/;
 const COLOURS = { green: 'healthy', red: 'failed', yellow: 'attention' };
 const UNHELD = /\b(?:new|newest|latest|recent|recently|live|running|down|least|most)\b/;
 const FOLLOW_UP = /^(?:ok(?:ay)?,? |and |now |then |please |can you )*(?:only|just|as an?|by|last|without|make (?:it|that|them)|(?:show|give|see) (?:me )?(?:it|that|them|those)|what about|how about|in|for|from|sort(?:ed)?|narrow|same|the|failed|failing|healthy)\b/;
@@ -52,7 +55,7 @@ const PRONOUN = /\b(?:it|its|it's|that project|this project|that one|this one)\b
 /** Parts of project names too common to name a project on their own. */
 const COMMON = new Set('app apps web api data prod production dev stage staging test demo team platform internal external hub main core service services sandbox project edge cloud vpc site new old'.split(' '));
 
-const plain = (text) => String(text || '').toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+const plain = (text) => String(text || '').slice(0, MAX_QUESTION).toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const hasWord = (text, word) => new RegExp(`(?<![\\w-])${escapeRe(word)}(?![\\w-])`).test(text);
 
@@ -85,7 +88,7 @@ export function readQuestion(prompt, { projects = [], last = null, history = [] 
   const followUp = Boolean(last) && p.length < 80 && FOLLOW_UP.test(p) && !topics.length && !named.length;
   if (!named.length && !followUp && PRONOUN.test(p)) {
     // "When was it last deployed?": the project last talked about, when that's just one.
-    const said = [...(Array.isArray(history) ? history : [])].reverse().filter((m) => typeof m?.content === 'string').map((m) => projectsNamed(m.content.slice(0, 2000), projects)).find((l) => l.length);
+    const said = (Array.isArray(history) ? history : []).slice(-8).reverse().filter((m) => typeof m?.content === 'string').map((m) => projectsNamed(m.content.slice(0, 2000), projects)).find((l) => l.length);
     if (said?.length === 1) named = said;
   }
   const inNoCard = topics.some((t) => t.holds === never);
@@ -110,7 +113,7 @@ export function fits(card, q, last = null) {
 }
 
 /** A sentence that only introduces a card, and says nothing once the card is gone. */
-export const isStub = (text) => !text || (text.length < 90 && !/\d|:\s*\S/.test(text) && /^(?:here(?:['’]s| is| are| you)\b|these are\b|this (?:is|shows)\b|sure\b|see\b|below\b)/i.test(text.trim()));
+export const isStub = (text) => !text || (text.length < 120 && !/:\s*\S/.test(text) && (/:\s*$/.test(text) || /^(?:here(?:['’]s| is| are| you| they)\b|these (?:are\b|\w+ \w+)|the following\b|this (?:is|shows|card|list|chart)\b|sure\b|see\b|below\b)/i.test(text.trim()) || /\b(?:below|listed here|shown here)\b/i.test(text)));
 
 /* ---------- Answers in words, from what Workplane holds ---------- */
 const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
@@ -213,6 +216,22 @@ export function answerInWords(q, { projects = [], resources = {}, notes = null }
     if (/\btimers?\b|\bexpir\w+|\bdestruct\w*/.test(q.text)) return p.selfDestruct?.expiresAt && !p.selfDestruct.tornDownAt ? `**${p.name}** is torn down by its self-destruct timer on ${day(p.selfDestruct.expiresAt)}, ${p.selfDestruct.expiresAt.slice(11, 16)} UTC.` : `**${p.name}** has no self-destruct timer.`;
     return [`${gap}${stateOf(p)}${ownerName(p) ? ` ${ownerName(p)} owns it.` : topic === 'who' ? ' Nobody is set as its owner.' : ''}`, ...(noted.length ? ['', `From team notes: ${noted.join(' ')}`] : [])].join('\n');
   }).join('\n\n');
+}
+
+/**
+ * The projects in the state a question asks about, in words: for a reply whose card came back broken. Only for a plain
+ * question about projects; '' otherwise.
+ */
+export function projectsInWords(q, { projects = [] } = {}) {
+  if (q.topics.length || q.named.length || q.odd.length || UNHELD.test(q.text) || NOT_PROJECTS.test(q.text)) return '';
+  const wants = /\b(?:fail\w*|broken?|red)\b/.test(q.text) ? ['red'] : /\b(?:attention|drift\w*|problems?|issues?|trouble|wrong|unhealthy|yellow)\b/.test(q.text) ? ['red', 'yellow'] : /\b(?:healthy|green)\b/.test(q.text) ? ['green'] : null;
+  const regions = regionsIn(q.text);
+  if (!wants && !regions.length && !/\bprojects?\b/.test(q.text)) return '';
+  const hit = projects.filter((p) => (!wants || wants.includes(p.statusTone)) && (!regions.length || regions.includes(String(p.region).toLowerCase())));
+  const where = regions.length ? ` in ${list(regions)}` : '';
+  const what = !wants ? '' : wants[0] === 'green' ? 'healthy ' : wants.length > 1 ? 'problem ' : 'failed ';
+  if (!hit.length) return `Right now Workplane shows no ${what}projects${where}.`;
+  return [`Right now${where}:`, '', ...hit.slice(0, 10).map((p) => `- ${stateOf(p)}`), ...(hit.length > 10 ? [`- and ${hit.length - 10} more`] : [])].join('\n');
 }
 
 /** What the model needs to answer in words: the rule about facts Workplane doesn't hold, and owners, which the workspace state leaves out. */
