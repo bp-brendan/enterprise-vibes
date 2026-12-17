@@ -901,6 +901,29 @@ async function lockedAgentActions(browser) {
   } finally { srv.stop(); }
 }
 
+/** Home has no Cards row until someone pins a chip. Then two stay pinned, so the rest of the run checks them too. */
+async function homeChips(browser, srv) {
+  const { context, page } = await openPage(browser, { width: 1440, height: 900 }, srv.base, { colorScheme: 'light' });
+  const row = page.locator('[data-home-section="cards"]');
+  await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
+  if (await row.isVisible()) fail('workplane home: the Cards row shows with no chips');
+  await page.locator('#tc-hero-input').fill('/choose');
+  await page.locator('.tc-typeahead [role="option"]:has-text("Choose cards")').click();
+  await page.locator('#tc-drawer .tc-cards-panel').waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail('workplane home: / → Choose cards did not open'));
+  const res = await fetch(`${srv.base}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cards: { enabled: true, teamPins: [{ card: 'failed-deploys' }, { card: 'needs-attention' }] } }) });
+  if (!res.ok) fail(`workplane home: pinning chips returned HTTP ${res.status}`);
+  await page.reload({ waitUntil: 'networkidle' });
+  if (await row.locator('button.tc-micro').count() !== 2) fail('workplane home: two pinned chips should show');
+  // An ordinary question is answered with a live card, kept with one press.
+  await page.locator('#tc-hero-input').fill('Which timers end soon?');
+  await page.keyboard.press('Enter');
+  await page.locator('.tc-chat-answer').waitFor({ state: 'visible', timeout: 10000 }).catch(() => fail('workplane ask: no card under the answer'));
+  await page.locator('.tc-chat-answer button:has-text("Add to my Home")').click();
+  await page.locator('.tc-chat-answer :text("On your Home")').waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail('workplane ask: Add to my Home did not finish'));
+  if (await row.locator('button.tc-micro').count() !== 3) fail('workplane ask: the card added did not reach Home');
+  await context.close();
+}
+
 async function workplane(browser) {
   const srv = await startServer({ name: 'workplane', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
@@ -909,6 +932,7 @@ async function workplane(browser) {
       return await deployUnderViewer(browser, srv);
     }
     if (process.env.ONLY === 'agent-settings') { await agentAndActivitySettings(browser, srv); return await lockedAgentActions(browser); }
+    await homeChips(browser, srv);
     for (const theme of TS_THEMES) {
       await setWorkplaneTheme(srv.base, theme.theme);
       for (const vp of VIEWPORTS) {

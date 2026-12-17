@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { httpError } from './errors.js';
 import { ADMIN_SETTINGS, FLEET_POLICY_SCHEMA, validate } from './repo/schemas.js';
+import { cleanPins, pinsWithoutChip } from '../public/cardTypes.js';
 import { themeShared, themeTokens } from '../public/themes.js';
 
 /**
@@ -153,14 +154,20 @@ export async function applyFleetPolicy({ policy, config, store, now = () => new 
     return { applied: false, reason: 'none' };
   }
   const keys = Object.keys(policy.defaults);
+  // Home shows chips only. A pin to a card without one is left out and named in Activity, so the rest of the policy applies.
+  const pins = policy.defaults['cards.teamPins'];
+  const noChip = pins ? pinsWithoutChip(pins, await store.getAllCards()).map((p) => p.card) : [];
   if (keys.length && !config.teamRepo) {
     const current = await store.getConfig();
-    await store.updateConfig(defaultsPatch(policy, current));
+    const patch = defaultsPatch(policy, current);
+    if (noChip.length && !policy.locked.includes('cards.teamPins')) patch.cards.teamPins = cleanPins(pins).filter((p) => !noChip.includes(p.card));
+    await store.updateConfig(patch);
   }
   await store.saveFleetPolicyState({ hash: policy.hash, at: now().toISOString() });
   const parts = [];
   if (keys.length) parts.push(config.teamRepo ? `defaults skipped (team repo connected): ${keys.join(', ')}` : `defaults ${keys.join(', ')}`);
   if (policy.locked.length) parts.push(`locked ${policy.locked.join(', ')}`);
+  if (noChip.length) parts.push(`not shown on Home, as they have no chip: ${noChip.join(', ')}`);
   await store.appendAudit({ action: 'fleet-policy', actor: 'Deployment', detail: `Applied fleet policy: ${parts.join('; ')}` });
   return { applied: true };
 }

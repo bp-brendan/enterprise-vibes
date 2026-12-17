@@ -53,7 +53,7 @@ async function setAgents(srv, agents) {
 const allActions = (mode) => Object.fromEntries(AGENT_ACTION_KEYS.map((k) => [k, mode]));
 
 test('every mutating /api route is mapped to an agent tool or listed as people only', async () => {
-  const src = await fs.readFile(new URL('../src/server.js', import.meta.url), 'utf8');
+  const src = (await Promise.all(['server.js', 'cards/routes.js'].map((f) => fs.readFile(new URL(`../src/${f}`, import.meta.url), 'utf8')))).join('\n');
   const routes = mutatingRoutesFromSource(src);
   assert.ok(routes.length > 30, 'route scan found the routes');
   const unmapped = routes.filter((r) => !AGENT_ROUTE_TOOLS[r] && !PEOPLE_ONLY.has(r));

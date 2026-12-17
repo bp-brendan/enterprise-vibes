@@ -10,6 +10,10 @@ import { makeTempDir } from './helpers.js';
 
 const SKILLS_DIR = new URL('../default-skills/', import.meta.url);
 const SIZE_BUDGET = 2500; // bytes: Ask sends at most 6,000 characters, and a short skill leaves room for the workspace.
+// make-a-card carries the whole card format, for Ask and for coding agents that write the file in the team repo.
+const BUDGETS = { 'make-a-card': 4700 };
+// Skills whose answer isn't a report: a note ready to save, and one JSON object (checked in cards-ask.test.js).
+const OWN_FORMAT = ['format-team-note', 'make-a-card'];
 
 async function defaultSkills() {
   const dirs = (await fs.readdir(SKILLS_DIR, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -33,7 +37,7 @@ test('default skills: valid, structured (Purpose, Uses, Output template, Rules, 
   assert.ok(skills.length >= 11);
   for (const { name, text } of skills) {
     assert.deepEqual(validateSkillFile(name, text).errors, [], `${name} parses`);
-    assert.ok(Buffer.byteLength(text) <= SIZE_BUDGET, `${name} is ${Buffer.byteLength(text)} bytes (budget ${SIZE_BUDGET})`);
+    assert.ok(Buffer.byteLength(text) <= (BUDGETS[name] || SIZE_BUDGET), `${name} is ${Buffer.byteLength(text)} bytes (budget ${BUDGETS[name] || SIZE_BUDGET})`);
     assert.match(text, /^# .+\n\nPurpose: .+$/m, `${name}: title and one purpose line`);
     const order = ['Uses', 'Output template', 'Rules', 'Example'].map((h) => text.indexOf(`\n## ${h}\n`));
     assert.ok(order.every((i) => i > 0), `${name}: has every section`);
@@ -41,12 +45,12 @@ test('default skills: valid, structured (Purpose, Uses, Output template, Rules, 
     const rules = text.slice(order[2], order[3]).split('\n').filter((l) => l.startsWith('- '));
     assert.ok(rules.length >= 4 && rules.length <= 10, `${name}: 4-10 short rules`);
     assert.ok(rules.every((r) => r.length <= 160), `${name}: each rule is one short line`);
-    if (name !== 'format-team-note') {
+    if (!OWN_FORMAT.includes(name)) {
       assert.match(text, /never (invent|guess)|Not in your workspace|not in your workspace|Never claim/i, `${name}: grounding rule`);
       assertShape(fencedBlock(text, 'Output template'), `${name} template`);
       assertShape(fencedBlock(text, 'Example'), `${name} example`);
       assert.match(fencedBlock(text, 'Output template'), /^### Next steps$/m, `${name}: template ends with Next steps`);
-    } else {
+    } else if (name === 'format-team-note') {
       assert.match(fencedBlock(text, 'Output template'), /^### <Short title> \(<YYYY-MM-DD>\)/);
       assert.ok(fencedBlock(text, 'Example'));
     }

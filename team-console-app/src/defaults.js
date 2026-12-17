@@ -36,6 +36,7 @@ export const DEFAULT_ENABLED_SKILLS = [
   'connect-coding-agent',
   'deploy-first-project',
   'format-team-note',
+  'make-a-card',
   'project-export-lookup',
   'set-up-workspace',
   'summarize-projects',
@@ -146,6 +147,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     aiAllowanceRequests: true,
     aiAttachments: true,
     notesMode: 'everyone',
+    // No chips on Home until someone pins one. The cards themselves are in Ask and in Choose cards.
+    cards: { enabled: true, teamPins: [] },
     // Who sees Activity (everyone) and which types members don't see (none).
     activityAdminsOnly: false,
     activityHiddenTypes: [],
@@ -172,7 +175,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     deploy: { allowedResourceGroups: [] },
     skillLabels: { ...DEFAULT_SKILL_LABELS },
     skillOrder: [],
-    homeLayout: { order: ['ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },
+    homeLayout: { order: ['ask', 'cards', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },
     projectRepos: {},
     theme: DEFAULT_THEME,
     iconPack: DEFAULT_ICON_PACK,
