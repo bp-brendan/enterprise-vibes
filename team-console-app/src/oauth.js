@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { agentsPolicyOf, createRateLimiter } from './agentActions.js';
 import { logError } from './errors.js';
+import { fromOwnPage } from './requestOrigin.js';
 import { MCP_ACTIVE_KEY_LIMIT, OAUTH_SIGNINS_PER_PERSON, limitMessages } from './platformLimits.js';
 
 /**
@@ -339,15 +340,8 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
     );
   }
 
-  function sameOrigin(req, base) {
-    const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-    if (site && site !== 'same-origin' && site !== 'none') return false;
-    const origin = req.headers.origin;
-    return !origin || origin === base;
-  }
-
   async function authorizePost(req, res, base) {
-    if (!sameOrigin(req, base)) return errorPage(res, 403, 'Can’t connect this app', 'Workplane refused a consent request from another site.');
+    if (!fromOwnPage(req, base)) return errorPage(res, 403, 'Can’t connect this app', 'Workplane refused a consent request from another site.');
     const form = (await readForm(req)) || {};
     const consent = auth.verifyValue('oauth-consent', form.request);
     const session = browserSession(await auth.authenticateRequest(req));
