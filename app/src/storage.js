@@ -544,7 +544,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     if (first.exists) {
       if (isValidManifest(first.value)) {
         // Before anyone reads a file that an unfinished save didn't get to. If it can't be done now, the next request does it.
-        if (!(await isLive(first.value.versionId))) await lock.run(finishLive).catch((err) => logError('Finishing a save failed', err));
+        if (!(await isLive(first.value.versionId))) await lock.run(() => isLive(first.value.versionId).then((done) => done || finishLive())).catch((err) => logError('Finishing a save failed', err));
         return first.value;
       }
       throw storageUnavailable(new Error('Manifest is present but unreadable'));
