@@ -28,7 +28,7 @@ import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MA
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 import { renderNotificationsTab } from './notificationsPanel.js';
 import { memberCapabilities } from './memberCapabilities.js';
-import { passkeySection, signInControls } from './passkeyPanel.js';
+import { passkeySection, signInControls, signInNotice } from './passkeyPanel.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -740,11 +740,36 @@ function ibmNoticeBanner() {
   ]);
 }
 
+/** With passkeys: an Admin reset this person's sign-in, or a passkey was added through an Admin's invite link. */
+async function loadSignInNotices() {
+  if (!byPasskey()) return;
+  state.signInNotices = (await api('/api/me/sign-in-notices').catch(() => null))?.notices || [];
+  renderBroadcast();
+}
+function signInBanner() {
+  const notices = state.signInNotices || [];
+  return signInNotice({
+    notices,
+    review: () => openProfileDrawer({ open: 'passkeys' }),
+    seen: () => {
+      state.signInNotices = [];
+      renderBroadcast();
+      api('/api/me/sign-in-notices/seen', { method: 'POST', body: JSON.stringify({ ids: notices.map((n) => n.id) }) }).catch((err) => {
+        state.signInNotices = notices;
+        renderBroadcast();
+        showError(`Couldn’t save that you’ve seen it: ${err.message}`);
+      });
+    }
+  });
+}
+
 /** The banner at the very top of Home: Info can be dismissed, Warning collapses to a strip, Red Alert stays. */
 function renderBroadcast() {
   const host = $('tc-broadcast');
   if (!host) return;
   host.textContent = '';
+  const mine = signInBanner();
+  if (mine) host.appendChild(mine);
   const ibm = ibmNoticeBanner();
   if (ibm) host.appendChild(ibm);
   const info = state.broadcastInfo;
@@ -11382,6 +11407,7 @@ async function loadWorkspace() {
   loadCardList();
   loadHomeCards();
   loadBroadcast();
+  loadSignInNotices();
   loadSeen();
   // Each project's own diagram link inside Workplane: #architecture=<project id>.
   const archLink = /^#architecture=([A-Za-z0-9._-]{1,100})$/.exec(window.location.hash || '');

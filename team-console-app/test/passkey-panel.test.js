@@ -10,7 +10,7 @@ import { createStore } from '../src/store.js';
 import { installDom } from './dom-shim.js';
 
 const doc = installDom();
-const { passkeySection, signInControls } = await import('../public/passkeyPanel.js');
+const { passkeySection, signInControls, signInNotice } = await import('../public/passkeyPanel.js');
 const { buildDefaultConfig, SIGN_IN_FOOTNOTES } = await import('../src/defaults.js');
 const read = (f) => fs.readFile(new URL(`../${f}`, import.meta.url), 'utf8');
 const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -112,23 +112,59 @@ test('Manage team: a link for someone outside the team, or when IBM Cloud didn�
   assert.match(show(null), /IBM Cloud didn’t answer.*The link alone gives no access/);
 });
 
-test('Manage team: Reset sign-in takes two clicks and says which agent keys still work; a failure changes nothing on screen', async () => {
+test('Manage team: Reset sign-in asks first, and revokes agent keys unless that is unticked', async () => {
   const asked = [];
-  const c = controls({ status: { passkeys: 2, inviteExpiresAt: null }, api: async (url) => { asked.push(url); return { removed: 2, agentKeys: 1 }; } });
+  const open = (over = {}) => {
+    const c = controls({ status: { passkeys: 2, inviteExpiresAt: null }, api: async (url, opts) => { asked.push([url, JSON.parse(opts.body)]); return { removed: 2, revoked: 1, agentKeys: 0 }; }, ...over });
+    buttons(c.root, 'Reset sign-in')[0].click();
+    return { ...c, go: buttons(c.root, 'Reset sign-in')[1], keys: c.root.querySelector('input') };
+  };
+  const c = open();
   assert.equal(c.line.textContent, '2 passkeys');
-  const reset = buttons(c.root, 'Reset sign-in')[0];
-  reset.click();
-  assert.equal(asked.length, 0);
-  reset.click();
+  assert.equal(buttons(c.root, 'Invite link').length + buttons(c.root, 'New invite link').length, 0, 'no link next to a passkey');
+  assert.equal(asked.length, 0, 'it only asks');
+  assert.equal(c.keys.checked, true);
+  assert.match(c.root.textContent, /Removes their 2 passkeys, signs them out everywhere.*Also revoke their agent keys/);
+  c.go.click();
   await tick();
-  assert.deepEqual(asked, ['/api/team/reset-sign-in']);
-  assert.match(c.said[0], /^Reset sign-in for Blake: 2 passkeys removed, signed out within 30 seconds\. .* 1 agent key of theirs still works: revoke it in Work with AI → Access/);
-  const bad = controls({ status: { passkeys: 1 }, api: async () => { throw new Error('Please try again.'); } });
-  const b = buttons(bad.root, 'Reset sign-in')[0];
-  b.click(); b.click();
+  assert.deepEqual(asked, [['/api/team/reset-sign-in', { email: 'blake@workplane.example', keepAgentKeys: false }]]);
+  assert.match(c.said[0], /^Reset sign-in for Blake: 2 passkeys and 1 agent key removed, signed out within 30 seconds\. Create an invite link/);
+  const keep = open({ api: async (url, opts) => { asked.push(JSON.parse(opts.body).keepAgentKeys); return { removed: 2, revoked: 0, agentKeys: 1 }; } });
+  keep.keys.checked = false;
+  keep.go.click();
+  await tick();
+  assert.equal(asked.pop(), true);
+  assert.match(keep.said[0], /1 agent key of theirs still works: revoke it in Work with AI → Access/);
+  const never = open();
+  buttons(never.root, 'Cancel')[0].click();
+  assert.equal(buttons(never.root, 'Reset sign-in').length, 1);
+  assert.equal(asked.length, 1);
+  const bad = open({ api: async () => { throw new Error('Please try again.'); } });
+  bad.go.click();
   await tick();
   assert.equal(bad.said.length, 0);
+  assert.equal(bad.go.disabled, false);
   assert.equal(bad.root.querySelector('[role="alert"]').textContent, 'Please try again.');
+});
+
+test('what an Admin changed: a notice with who and when until it’s put away, and a list in the profile', async () => {
+  const notices = [
+    { id: 'n_2', kind: 'invite', by: 'alex@workplane.example', byName: 'Alex B.', at: '2026-12-02T10:00:00Z' },
+    { id: 'n_1', kind: 'reset', by: 'sam@workplane.example', byName: 'sam@workplane.example', at: '2026-12-01T10:00:00Z' }
+  ];
+  assert.equal(signInNotice({ notices: [] }), null);
+  const did = [];
+  const banner = mount(signInNotice({ notices, review: () => did.push('review'), seen: () => did.push('seen') }));
+  assert.match(banner.textContent, /A passkey was added through Alex B\. \(alex@workplane\.example\)’s invite link on .*2026/);
+  assert.match(banner.textContent, /sam@workplane\.example reset your sign-in on .*2026.*If you didn’t expect this/);
+  for (const b of ['Review passkeys', 'Got it']) buttons(banner, b)[0].click();
+  assert.deepEqual(did, ['review', 'seen']);
+  assert.match(signInNotice({ notices: Array.from({ length: 5 }, () => notices[0]) }).textContent, /And 2 more, in your profile/);
+  const profile = mount(passkeySection({ api: async () => ({ max: 10, passkeys: [passkey('a')], notices }), signedOut() {} }));
+  await tick();
+  assert.match(profile.textContent, /What Admins changed.*Alex B\..*sam@workplane\.example reset your sign-in/);
+  const app = await read('public/app.js');
+  assert.match(app, /async function loadSignInNotices\(\) \{\n\s+if \(!byPasskey\(\)\) return;/);
 });
 
 test('the panels: Admins and passkey mode only, never for yourself, and #passkeys opens your own once', async () => {

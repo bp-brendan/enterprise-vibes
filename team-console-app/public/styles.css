@@ -4976,4 +4976,5 @@ html, body { overflow-x: clip; }
 .tc-passkey-msg.is-error { color: var(--tc-status-red-ink); }
 .tc-passkey-msg:empty { display: none; }
 .tc-signin-box { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.tc-passkey-events { list-style: none; margin: 0.25rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; overflow-wrap: anywhere; }
 .tc-signin-others { margin: 0.75rem 0 0; font-size: 0.9rem; font-weight: 600; }

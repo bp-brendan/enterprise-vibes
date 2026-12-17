@@ -147,8 +147,17 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await page.reload({ waitUntil: 'networkidle' });
       await team();
       await text(page, `[data-member-email="${BLAKE}"]`, '1 passkey');
+      check('no invite link next to a passkey', (await row(BLAKE).locator('button', { hasText: 'nvite link' }).count()) === 0);
       await row(BLAKE).locator('button', { hasText: 'Reset sign-in' }).click();
-      await row(BLAKE).locator('button', { hasText: 'Click again to reset' }).click();
+      check('agent keys go too unless unticked', await row(BLAKE).getByLabel('Also revoke their agent keys').isChecked());
+      await drawerDone();
+      await axe(page, `${at} reset asks first`, '#tc-drawer');
+      await row(BLAKE).scrollIntoViewIfNeeded();
+      await shot(page, 'workplane', vp, 'passkey-reset-ask');
+      await page.keyboard.press('Escape');
+      check('Escape only closes the question', (await row(BLAKE).getByLabel('Also revoke their agent keys').count()) === 0 && await row(BLAKE).isVisible());
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
       await text(page, `[data-member-email="${BLAKE}"]`, '1 passkey removed');
       await drawerDone();
       await shot(page, 'workplane', vp, 'passkey-reset');
@@ -159,6 +168,28 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await shot(blake.page, 'workplane', vp, 'passkey-sign-in');
       await blake.page.locator('#si-go').click();
       await text(blake.page, '#si-error', "can't be used to sign in here");
+
+      // Back with a new link: Blake is told about the reset, and can look at it again in the profile.
+      await row(BLAKE).locator('button', { hasText: 'Invite link' }).click();
+      await text(page, `[data-member-email="${BLAKE}"]`, 'Invite link ready.');
+      await blake.page.goto('about:blank');
+      await blake.page.goto(await row(BLAKE).locator('.tc-copy-field-text').textContent());
+      await blake.page.locator('#si-go').click();
+      await text(blake.page, '#si-title', 'You’re signed in');
+      await blake.page.locator('#si-next').click();
+      await text(blake.page, '#tc-broadcast', 'reset your sign-in');
+      await axe(blake.page, `${at} notice`);
+      await shot(blake.page, 'workplane', vp, 'passkey-notice');
+      await blake.page.locator('#tc-broadcast button', { hasText: 'Review passkeys' }).click();
+      await text(blake.page, mine, 'What Admins changed');
+      await drawerDone();
+      await axe(blake.page, `${at} notices in the profile`, '#tc-drawer');
+      await shot(blake.page, 'workplane', vp, 'passkey-notices');
+      await blake.page.locator('#tc-drawer-close').click();
+      await drawerDone();
+      await blake.page.locator('#tc-broadcast button', { hasText: 'Got it' }).click();
+      await blake.page.reload({ waitUntil: 'networkidle' });
+      check('seen once is enough', !/reset your sign-in/.test(await blake.page.locator('#tc-broadcast').textContent()));
       await key.remove();
       for (const e of [...errors, ...blake.errors]) if (!/40[13]/.test(e)) fail(`${at}: ${e}`);
 

@@ -34,13 +34,38 @@ async function confirmed(act, msg, going) {
   }
 }
 
+const moment = (iso) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const eventText = (n) => {
+  const who = n.byName && n.byName !== n.by ? `${n.byName} (${n.by})` : n.by;
+  return n.kind === 'reset' ? `${who} reset your sign-in on ${moment(n.at)}.` : `A passkey was added through ${who}’s invite link on ${moment(n.at)}.`;
+};
+const UNEXPECTED = 'If you didn’t expect this, remove passkeys you don’t know and tell another Admin.';
+
+/** What an Admin did to this person's sign-in, at the top of the page until they say they've seen it. Null without any. */
+export function signInNotice({ notices = [], review, seen }) {
+  if (!notices.length) return null;
+  return el('section', { class: 'tc-broadcast is-warning', 'aria-label': 'Your sign-in changed' }, [
+    el('span', { class: 'tc-broadcast-tag', text: 'Your sign-in' }),
+    el('div', { class: 'tc-broadcast-body' }, [
+      ...notices.slice(0, 3).map((n) => el('p', { class: 'tc-broadcast-text', text: eventText(n) })),
+      notices.length > 3 ? el('p', { class: 'tc-broadcast-text', text: `And ${notices.length - 3} more, in your profile.` }) : null,
+      el('span', { class: 'tc-broadcast-meta', text: UNEXPECTED })
+    ]),
+    el('div', { class: 'tc-broadcast-actions' }, [
+      el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Review passkeys', onClick: review }),
+      el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Got it', 'aria-label': 'Got it: don’t show this here again', onClick: seen })
+    ])
+  ]);
+}
+
 /** Profile → Your passkeys. `api` is the app's; `signedOut()` runs when this browser's own passkey is gone. */
 export function passkeySection({ api, signedOut }) {
   const msg = messages();
   const list = el('ul', { class: 'tc-passkey-list' });
-  const hint = ui.notice({ tone: 'warning', title: 'Add a second passkey', text: 'With only one, losing that device means asking an Admin for a new invite link.' });
+  const hint = ui.notice({ tone: 'warning', title: 'Add a second passkey', text: 'With only one, losing that device means asking an Admin to reset your sign-in.' });
   hint.hidden = true;
   const add = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Add a passkey' });
+  const events = el('div', { hidden: true });
   let max = 10;
   let rows = [];
 
@@ -48,6 +73,13 @@ export function passkeySection({ api, signedOut }) {
     const data = await api('/api/me/passkeys');
     max = data.max;
     rows = data.passkeys;
+    const changes = data.notices || [];
+    events.hidden = !changes.length;
+    events.replaceChildren(...(changes.length ? [
+      el('strong', { class: 'tc-notice-title', text: 'What Admins changed' }),
+      el('ul', { class: 'tc-passkey-events' }, changes.map((n) => el('li', { class: 'tc-muted-sm', text: eventText(n) }))),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: UNEXPECTED })
+    ] : []));
     draw();
   }
 
@@ -110,7 +142,7 @@ export function passkeySection({ api, signedOut }) {
       const done = await confirmed(() => api(`/api/me/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'DELETE' }), msg, going);
       if (done.signedOut) { signedOut(); return; }
       await load();
-      msg.say(`Removed “${passkey.name}”. You’re signed out in your other browsers within 30 seconds.`);
+      msg.say(`Removed “${passkey.name}”. You’re signed out in your other browsers within 30 seconds.${done.links ? ` ${plural(done.links, 'invite link')} you made with it no longer work${done.links === 1 ? 's' : ''}.` : ''}`);
       add.focus();
     } catch (err) {
       msg.fail(err.confirming ? `Nothing was removed. ${explainPasskey(err)}` : err.message);
@@ -139,11 +171,12 @@ export function passkeySection({ api, signedOut }) {
 
   list.append(el('li', {}, [ui.skeletonList({ rows: 1 })]));
   load().catch((err) => { list.replaceChildren(); msg.fail(err.message); });
-  return [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `You sign in with a ${PASSKEY}.` }), hint, list, ...msg.nodes, el('div', { class: 'tc-btn-group' }, [add])];
+  return [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `You sign in with a ${PASSKEY}.` }), hint, list, ...msg.nodes, el('div', { class: 'tc-btn-group' }, [add]), events];
 }
 
 /**
- * Manage team, for Admins: how someone signs in, a one-time invite link, and Reset sign-in. `links` (a Map kept by the
+ * Manage team, for Admins: how someone signs in, a one-time invite link for whoever has no passkey, and Reset sign-in for
+ * whoever has one (a link never adds a passkey next to someone's own). `links` (a Map kept by the
  * drawer) holds the links made since it opened, because the list is redrawn. Returns { line, buttons, box } for a row.
  */
 export function signInControls({ api, email, name, status, links, changed }) {
@@ -164,7 +197,8 @@ export function signInControls({ api, email, name, status, links, changed }) {
     if (link.inTeam === null) lines.push(el('p', { class: 'tc-passkey-msg', text: `IBM Cloud didn’t answer, so Workplane can’t say whether ${email} is in this team. The link alone gives no access.` }));
     return ui.notice({ title: `Invite link for ${name}`, children: lines });
   }
-  const box = el('div', { class: 'tc-signin-box' }, [links.has(email) ? linkNotice(links.get(email)) : null, ...msg.nodes]);
+  const asking = el('div', { hidden: true });
+  const box = el('div', { class: 'tc-signin-box' }, [links.has(email) && !passkeys ? linkNotice(links.get(email)) : null, asking, ...msg.nodes]);
 
   const create = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: waiting ? 'New invite link' : 'Invite link', 'aria-label': `${waiting ? 'New invite link' : 'Invite link'} for ${name}` });
   create.addEventListener('click', async () => {
@@ -174,7 +208,7 @@ export function signInControls({ api, email, name, status, links, changed }) {
     try {
       const link = await confirmed(() => api('/api/team/sign-in-link', { method: 'POST', body: JSON.stringify({ email }) }), msg, going);
       links.set(email, link);
-      await changed(passkeys ? `Invite link ready. The passkeys ${name} already has keep working.` : 'Invite link ready.', email);
+      await changed('Invite link ready.', email);
     } catch (err) {
       msg.fail(err.confirming ? explainPasskey(err) : err.message);
       create.disabled = false;
@@ -183,23 +217,49 @@ export function signInControls({ api, email, name, status, links, changed }) {
   });
 
   const reset = passkeys || waiting
-    ? ui.confirmButton({
-      text: 'Reset sign-in',
-      confirmText: 'Click again to reset',
-      ariaLabel: `Reset sign-in for ${name}: removes their passkeys and signs them out`,
-      onConfirm: async () => {
-        const going = 'Resetting…';
-        msg.say(going);
-        try {
-          const done = await confirmed(() => api('/api/team/reset-sign-in', { method: 'POST', body: JSON.stringify({ email }) }), msg, going);
-          links.delete(email);
-          const keys = done.agentKeys ? ` ${plural(done.agentKeys, 'agent key')} of theirs still work${done.agentKeys === 1 ? 's' : ''}: revoke ${done.agentKeys === 1 ? 'it' : 'them'} in Work with AI → Access if you need to.` : '';
-          await changed(`Reset sign-in for ${name}: ${plural(done.removed, 'passkey')} removed, signed out within 30 seconds. Create a new invite link when they need to get in again.${keys}`, email);
-        } catch (err) {
-          msg.fail(err.confirming ? `Nothing was changed. ${explainPasskey(err)}` : err.message);
-        }
-      }
-    })
+    ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Reset sign-in', 'aria-label': `Reset sign-in for ${name}`, 'aria-expanded': 'false' })
     : null;
-  return { line, buttons: [create, reset].filter(Boolean), box, say: msg.say };
+
+  /** Asks first, next to the row: what goes, and whether their agents' keys go too (they do, unless the Admin unticks it). */
+  function askReset() {
+    const keys = el('input', { type: 'checkbox', checked: true });
+    const go = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-btn-danger', text: 'Reset sign-in' });
+    const cancel = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel' });
+    const close = () => {
+      asking.hidden = true;
+      asking.replaceChildren();
+      reset.setAttribute('aria-expanded', 'false');
+      reset.focus();
+    };
+    cancel.addEventListener('click', close);
+    asking.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    go.addEventListener('click', async () => {
+      const going = 'Resetting…';
+      go.disabled = true;
+      msg.say(going);
+      try {
+        const done = await confirmed(() => api('/api/team/reset-sign-in', { method: 'POST', body: JSON.stringify({ email, keepAgentKeys: !keys.checked }) }), msg, going);
+        links.delete(email);
+        const gone = [plural(done.removed, 'passkey'), ...(done.revoked ? [plural(done.revoked, 'agent key')] : [])].join(' and ');
+        const left = done.agentKeys ? ` ${plural(done.agentKeys, 'agent key')} of theirs still work${done.agentKeys === 1 ? 's' : ''}: revoke ${done.agentKeys === 1 ? 'it' : 'them'} in Work with AI → Access if you need to.` : '';
+        await changed(`Reset sign-in for ${name}: ${gone} removed, signed out within 30 seconds. Create an invite link when they need to get in again.${left}`, email);
+      } catch (err) {
+        msg.fail(err.confirming ? `Nothing was changed. ${explainPasskey(err)}` : err.message);
+        go.disabled = false;
+        go.focus();
+      }
+    });
+    asking.replaceChildren(ui.notice({
+      tone: 'warning',
+      title: `Reset sign-in for ${name}?`,
+      text: `${passkeys ? `Removes their ${plural(passkeys, 'passkey')}, signs them out everywhere and` : 'Their invite link stops working. This also'} ends the invite links they made. They stay in the team, and see that you did this when they’re back. To get in again they need a new invite link.`,
+      children: [el('label', { class: 'tc-check' }, [keys, el('span', { text: 'Also revoke their agent keys' })]), el('div', { class: 'tc-btn-group' }, [go, cancel])]
+    }));
+    asking.hidden = false;
+    reset.setAttribute('aria-expanded', 'true');
+    msg.say('');
+    go.focus();
+  }
+  reset?.addEventListener('click', () => (asking.hidden ? askReset() : asking.querySelector('button + button')?.click()));
+  return { line, buttons: [passkeys ? null : create, reset].filter(Boolean), box, say: msg.say };
 }
