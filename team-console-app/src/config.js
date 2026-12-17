@@ -51,13 +51,13 @@ function oneOf(value, allowed, fallback) {
 
 /**
  * The address passkeys belong to: PUBLIC_BASE_URL, else what Code Engine says this app's own address is. Never a request
- * header there. '' only away from Code Engine with nothing configured (local development): then the browser's address.
+ * header there. '' when neither is an address: then nobody can sign in, except in local development (passkeys.js).
  */
 function ownOrigin(publicBaseUrl, env) {
   const { CE_APP, CE_SUBDOMAIN, CE_DOMAIN } = env;
   for (const url of [publicBaseUrl, CE_APP && CE_SUBDOMAIN && CE_DOMAIN ? `https://${CE_APP}.${CE_SUBDOMAIN}.${CE_DOMAIN}` : '']) {
     try {
-      if (url) return new URL(url).origin;
+      if (url && /^https?:$/.test(new URL(url).protocol)) return new URL(url).origin;
     } catch {
       // not an address: the next one
     }

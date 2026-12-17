@@ -3,13 +3,17 @@ import { OWNER_SIGNIN_MODES } from './config.js';
 import { httpError, logError } from './errors.js';
 import { MAX_WRITE_KEYS_PER_PERSON, WRITE_KEY_TTLS } from './agentActions.js';
 import { MCP_ACTIVE_KEY_LIMIT, MEMBER_KEY_LIMIT, limitMessages } from './platformLimits.js';
-import { outageError } from './outage.js';
+import { asOutage, outageError } from './outage.js';
+import { accountOf } from './passkeys.js';
+import { SESSION_TTL_MS, createSessionGuard } from './sessionGuard.js';
+import { needsFresh } from './session-policy.js';
 import { createRoleGrace, graceMessage, isIamOutage, lowerRole } from './roleGrace.js';
 
 const COOKIE_NAME = 'tc_session';
+// Passkey sessions on HTTPS: the browser then refuses a cookie of this name set by any other host.
+const HOST_COOKIE_NAME = `__Host-${COOKIE_NAME}`;
 const OIDC_COOKIE_NAME = 'tc_oidc';
 const DEMO_ROLE_COOKIE = 'tc_demo_role';
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const OIDC_STATE_TTL_MS = 10 * 60 * 1000;
 /** Ends the OIDC state of an automatic retry after an expired sign-in (base64url never contains '~'). */
 const OIDC_RETRY_MARK = '~r';
@@ -17,7 +21,7 @@ export const DEPLOY_KEY_LABEL = 'watsonx Orchestrate (deploy)';
 /** Read-only deploy key lifetime; a release update re-issues it sooner. */
 export const DEPLOY_KEY_TTL_DAYS = 365;
 const CLOCK_SKEW_MS = 60 * 1000;
-const EPOCH_CACHE_MS = 30 * 1000;
+const NAME_LOOKUP_MS = 3000;
 const JWKS_CACHE_MS = 60 * 60 * 1000;
 const JWKS_MIN_REFETCH_MS = 60 * 1000;
 const ALLOWED_IDPS = new Set(['cloud_directory', 'google', 'saml']);
@@ -142,79 +146,33 @@ export function launchLinkExpired(issuedAt, nowMs = Date.now()) {
 
 export function createAuthManager(
   config,
-  { store, iamService = null, samlStatus = null, fetchImpl = globalThis.fetch, now = () => Date.now(), roleGrace = null } = {}
+  { store, iamService = null, samlStatus = null, fetchImpl = globalThis.fetch, now = () => Date.now(), roleGrace = null, passkeys = null } = {}
 ) {
   const grace = roleGrace || createRoleGrace({ store, now });
-  const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
-  const isAppIdConfigured = Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
+  // SIGNIN_METHOD=passkey: App ID is off whatever else is set, and only sessions made with a passkey count.
+  const passkeyMode = Boolean(config.passkeyMode && passkeys);
+  const isAppIdConfigured = !passkeyMode && Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
   const isBootstrapConfigured = Boolean(config.bootstrapToken);
   const ownerSignin = OWNER_SIGNIN_MODES.includes(config.ownerSignin) ? config.ownerSignin : 'both';
   const allowedProviders = new Set(ownerSignin === 'password' ? ['cloud_directory'] : ['cloud_directory', 'google']);
 
-  function hmac(purpose, payloadB64) {
-    return base64UrlEncode(crypto.createHmac('sha256', signingSecret).update(`${purpose}.${payloadB64}`).digest());
-  }
-
-  function signValue(purpose, payloadObj) {
-    const payloadB64 = base64UrlEncode(JSON.stringify(payloadObj));
-    return `${payloadB64}.${hmac(purpose, payloadB64)}`;
-  }
-
-  function verifyValue(purpose, token) {
-    if (!token || typeof token !== 'string') return null;
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-    const [payloadB64, sig] = parts;
-    if (!timingSafeEqualStr(sig, hmac(purpose, payloadB64))) return null;
-    try {
-      const payload = JSON.parse(base64UrlDecode(payloadB64).toString('utf8'));
-      if (!payload || typeof payload.exp !== 'number' || now() > payload.exp) return null;
-      return payload;
-    } catch {
-      return null;
-    }
-  }
+  // Sessions: sessionGuard.js decides whether one is still good, and signs them. admitSession() adds what this person may do.
+  const sessionCookieName = (isHttps) => (passkeyMode && isHttps ? HOST_COOKIE_NAME : COOKIE_NAME);
+  const guard = createSessionGuard({
+    secret: config.sessionSecret,
+    storage: store,
+    cookieName: sessionCookieName,
+    isHttps: (req) => passkeyMode && passkeys.isHttps(req),
+    passkeyAccount: passkeyMode ? accountOf : null,
+    needsFresh,
+    admit: admitSession,
+    now
+  });
 
   function cookieAttrs(name, value, { path = '/', maxAgeSec, isHttps }) {
     const attrs = [`${name}=${encodeURIComponent(value)}`, `Path=${path}`, 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAgeSec}`];
     if (isHttps) attrs.push('Secure');
     return attrs.join('; ');
-  }
-
-  let epochCache = null;
-  async function getEpoch() {
-    if (epochCache && now() - epochCache.at < EPOCH_CACHE_MS) return epochCache.value;
-    const value = store?.getSessionEpoch ? await store.getSessionEpoch() : 0;
-    epochCache = { value, at: now() };
-    return value;
-  }
-
-  // Per-session sign-out: the session id goes on a short denylist until the cookie would have expired anyway.
-  let revokedCache = null;
-  async function revokedSessionIds() {
-    if (revokedCache && now() - revokedCache.at < EPOCH_CACHE_MS) return revokedCache.ids;
-    const list = store?.getRevokedSessions ? await store.getRevokedSessions() : [];
-    revokedCache = { ids: new Set(list.map((r) => r.sid)), at: now() };
-    return revokedCache.ids;
-  }
-
-  /** Sign out the caller's own session only. Returns false when the request carries no valid session. */
-  async function logout(req) {
-    const cookies = parseCookies(req?.headers?.cookie || '');
-    const payload = verifyValue('session', cookies[COOKIE_NAME]);
-    if (!payload) return false;
-    if (payload.sid && store?.revokeSession) {
-      await store.revokeSession(payload.sid, payload.exp);
-      (await revokedSessionIds()).add(payload.sid);
-    }
-    return true;
-  }
-
-  /** Admin action: end every session (bumps the global session epoch). */
-  async function signOutEveryone() {
-    if (!store?.bumpSessionEpoch) return;
-    const value = await store.bumpSessionEpoch();
-    epochCache = { value, at: now() };
   }
 
   /** Outside demo mode, sign-in needs the Users access group; without it only admin_emails Admins get in. */
@@ -288,13 +246,8 @@ export function createAuthManager(
     };
   }
 
-  async function verifySessionCookie(req) {
-    const cookies = parseCookies(req.headers.cookie || '');
-    const payload = verifyValue('session', cookies[COOKIE_NAME]);
-    if (!payload) return null;
-    const epoch = await getEpoch();
-    if ((payload.ep ?? 0) !== epoch) return null;
-    if (payload.sid && (await revokedSessionIds()).has(payload.sid)) return null;
+  /** A good session as it counts for this request: with the role this person has now, or null when they have none. */
+  async function admitSession(payload) {
     if (membershipUnconfigured()) {
       // Fail closed: only admin_emails Admins and the one-time launch link's Admin keep a session.
       if (config.adminEmails.includes(String(payload.email || '').toLowerCase())) return { ...payload, role: 'admin', isBrowser: true };
@@ -681,12 +634,13 @@ export function createAuthManager(
       return authenticateBearer(authHeader.replace(/^bearer\s+/i, '').trim(), { resource: `${getBaseUrl(req)}/mcp` });
     }
 
-    const cookieSession = await verifySessionCookie(req);
+    const cookieSession = await guard.check(req);
     if (cookieSession) return cookieSession;
     return demoUserFromRequest(req);
   }
 
-  async function createSessionPayload(email, name, method, roleOverride = null, avatarUrl = '') {
+  /** `start` is guard.begin(), from before the sign-in was checked: if everyone is signed out meanwhile, so is this. */
+  async function createSessionPayload(start, email, name, method, roleOverride = null, avatarUrl = '') {
     const resolved = await resolveMembershipForEmail(email, 'user');
     const role = roleOverride || (resolved === 'none' ? 'user' : resolved);
     const parts = String(name || email || 'User').trim().split(/[\s@._-]+/).filter(Boolean);
@@ -705,17 +659,16 @@ export function createAuthManager(
       role,
       method,
       sid: crypto.randomBytes(16).toString('hex'),
-      ep: await getEpoch()
+      ep: start.ep
     };
   }
 
   function buildSessionCookieHeader(sessionPayload, isHttps) {
-    const value = signValue('session', { ...sessionPayload, exp: now() + SESSION_TTL_MS });
-    return cookieAttrs(COOKIE_NAME, value, { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), isHttps });
+    return cookieAttrs(sessionCookieName(isHttps), guard.issue(sessionPayload, sessionPayload), { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), isHttps });
   }
 
   function buildClearCookieHeader(isHttps) {
-    return cookieAttrs(COOKIE_NAME, '', { maxAgeSec: 0, isHttps });
+    return cookieAttrs(sessionCookieName(isHttps), '', { maxAgeSec: 0, isHttps });
   }
 
   function buildDemoRoleCookieHeader(role, isHttps) {
@@ -737,7 +690,7 @@ export function createAuthManager(
     if (!timingSafeEqualStr(token, config.bootstrapToken)) {
       return { ok: false, status: 401, code: 'invalid', reason: 'Invalid launch token.' };
     }
-    if (await store.isBootstrapConsumed(bootstrapTokenHash)) {
+    if ((passkeyMode && (await passkeys.launchLinkUsed(bootstrapTokenHash))) || (await store.isBootstrapConsumed(bootstrapTokenHash))) {
       return { ok: false, status: 403, code: 'used', reason: 'This one-time launch link has already been used.' };
     }
     if (launchLinkExpired(config.bootstrapTokenIssuedAt, now())) {
@@ -747,8 +700,11 @@ export function createAuthManager(
   }
 
   async function handleBootstrap(token) {
+    // With passkeys the link lets an Admin create one (passkeys.js); by itself it never signs anyone in.
+    if (passkeyMode) return { ok: false, status: 404, code: 'disabled', reason: 'The launch link opens the page that creates your passkey.' };
     const check = await checkBootstrapToken(token);
     if (!check.ok) return check;
+    const start = await guard.begin();
     const email = config.adminEmail || 'admin@team-console.local';
     const consumed = await store.consumeBootstrap(email, bootstrapTokenHash);
     if (!consumed) {
@@ -756,11 +712,48 @@ export function createAuthManager(
     }
     return {
       ok: true,
-      session: await createSessionPayload(email, email.split('@')[0], 'bootstrap-launch-url', 'admin')
+      session: await createSessionPayload(start, email, email.split('@')[0], 'bootstrap-launch-url', 'admin')
     };
   }
 
+  /**
+   * Whether someone may come in now: 'admin' or 'user', or 'none' when they aren't in the team. Stricter than
+   * membershipWithGrace: a new sign-in is never let in on an earlier answer, and an IAM outage is said to be one.
+   */
+  async function canSignIn(email) {
+    if (config.adminEmails.includes(email)) return 'admin';
+    if (membershipUnconfigured()) throw httpError(503, NO_GROUP_REASON, { expose: true });
+    if (!iamService?.resolveMembership) return 'none';
+    try {
+      return await askIam(email);
+    } catch (err) {
+      logError('IAM membership resolution failed', err);
+      throw asOutage(err, 'Workplane') || (isIamOutage(err) ? outageError('iam', err.upstream || {}, 'Workplane') : httpError(503, "Workplane can't check your team membership right now. Try again in a few minutes.", { expose: true }));
+    }
+  }
+
+  /** The session payload for someone who just used (or created) this passkey, or null when they aren't in the team. */
+  async function signInWithPasskey(start, used) {
+    const { email } = used;
+    const role = await canSignIn(email);
+    if (role === 'none') return null;
+    return { ...(await createSessionPayload(start, email, await displayNameFor(email), 'passkey', role)), ...passkeys.sessionFor(used) };
+  }
+
+  /** Their name in IBM Cloud, when it can be read quickly; the sign-in never waits for it or depends on it. */
+  async function displayNameFor(email) {
+    const own = email.split('@')[0];
+    if (!iamService?.listAccountUsers) return own;
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, NAME_LOOKUP_MS, []); });
+    const people = await Promise.race([iamService.listAccountUsers().catch(() => []), late]);
+    clearTimeout(timer);
+    const name = people.find((u) => String(u.email || '').toLowerCase() === email)?.name || '';
+    return cleanStr(name, 80) || own;
+  }
+
   function getBaseUrl(req) {
+    if (config.passkeyOrigin) return config.passkeyOrigin;
     if (config.publicBaseUrl) return config.publicBaseUrl;
     const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim().toLowerCase() === 'https' ? 'https' : 'http';
     const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${config.port}`).split(',')[0].trim();
@@ -778,7 +771,7 @@ export function createAuthManager(
     const codeChallenge = base64UrlEncode(crypto.createHash('sha256').update(codeVerifier).digest());
     // Only the MCP OAuth consent page may ask to come back after sign-in (no open redirect).
     const back = safeReturnTo(returnTo);
-    const cookieValue = signValue('oidc', { s: state, v: codeVerifier, n: nonce, ...(back ? { r: back } : {}), exp: now() + OIDC_STATE_TTL_MS });
+    const cookieValue = guard.sign('oidc', { s: state, v: codeVerifier, n: nonce, ...(back ? { r: back } : {}), exp: now() + OIDC_STATE_TTL_MS });
     const redirectUri = `${getBaseUrl(req)}/auth/callback`;
     const qs = new URLSearchParams({
       client_id: config.appIdClientId,
@@ -847,7 +840,7 @@ export function createAuthManager(
   async function handleOidcCallback(req, code, state) {
     if (!isAppIdConfigured) return { ok: false, status: 503, reason: 'App ID is not configured.' };
     const cookies = parseCookies(req.headers.cookie || '');
-    const stored = verifyValue('oidc', cookies[OIDC_COOKIE_NAME]);
+    const stored = guard.open('oidc', cookies[OIDC_COOKIE_NAME]);
     if (!stored || !timingSafeEqualStr(stored.s, state)) {
       // The 10-minute sign-in cookie is gone or belongs to another attempt (a tab left open, a reloaded callback):
       // the caller starts a fresh sign-in once (`retried` says this already was that retry).
@@ -860,6 +853,7 @@ export function createAuthManager(
         returnTo: safeReturnTo(stored?.r)
       };
     }
+    const start = await guard.begin(); // before the sign-in is checked: signed out everywhere meanwhile counts
     const redirectUri = `${getBaseUrl(req)}/auth/callback`;
     const basicAuth = Buffer.from(`${config.appIdClientId}:${config.appIdClientSecret}`).toString('base64');
     const body = new URLSearchParams({
@@ -913,7 +907,7 @@ export function createAuthManager(
     const claimPicture = String(claims.picture || '').trim();
     return {
       ok: true,
-      session: await createSessionPayload(email, displayName, provider === 'saml' ? 'saml-sso' : 'appid-oidc', null, claimPicture),
+      session: await createSessionPayload(start, email, displayName, provider === 'saml' ? 'saml-sso' : 'appid-oidc', null, claimPicture),
       returnTo: safeReturnTo(stored.r)
     };
   }
@@ -939,8 +933,9 @@ export function createAuthManager(
   }
 
   return {
-    signValue,
-    verifyValue,
+    guard,
+    signValue: guard.sign,
+    verifyValue: guard.open,
     hashToken,
     isTokenActive,
     requireFreshAdmin,
@@ -958,8 +953,11 @@ export function createAuthManager(
     createOidcLogin,
     handleOidcCallback,
     verifyIdToken,
-    logout,
-    signOutEveryone,
+    logout: guard.endOne, // the caller's own session; false when the request carries none
+    signOutEveryone: guard.endAll,
+    safeReturnTo,
+    signInWithPasskey,
+    canSignIn,
     listMcpTokens,
     listConnectedAgents,
     createMcpToken,
