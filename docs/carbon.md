@@ -28,7 +28,7 @@ Choose how strict the check is with `design_enforcement`:
   - `form-page`: multi-section form with labelled inputs, combo box, radio group, toggle, button set and FAQ accordion.
   - `data-table`: sortable, filterable table with toolbar, tags, pagination and an "Add" modal.
   - `landing`: hero, feature tiles, pricing list, FAQ and footer links.
-- **An AI assistant that knows Carbon.** For HTML files, watsonx.ai is given guidance for the components your request needs, starts from a template when the file is empty, and if its draft fails the check, gets one automatic repair attempt (this also counts against your monthly tokens). You still review the diff before applying.
+- **An AI assistant that knows Carbon.** For HTML files, watsonx.ai is given guidance for the components your request needs, starts from a template when the file is empty, and if its draft fails the check, gets one automatic repair attempt (this also counts against your monthly tokens). A change to a header, menu or footer that several pages share is made once and checked on every page it goes to; in `enforce` mode, if one of those pages fails, none is saved. You still review the diff before applying, or undo it after.
 
 ## What the check looks at
 

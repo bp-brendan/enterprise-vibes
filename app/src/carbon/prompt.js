@@ -144,11 +144,27 @@ export function pickTemplateForPrompt(prompt) {
   return 'landing';
 }
 
-/** System prompt for Carbon mode. `families` from selectFamilies(). */
-export function buildCarbonSystemPrompt({ targetPath, families }) {
+/**
+ * System prompt for Carbon mode. `families` from selectFamilies(). `piece`: the instructions for a request about one
+ * piece that pages share, in place of those for a whole file.
+ */
+export function buildCarbonSystemPrompt({ targetPath, families, piece = null }) {
   const allowed = families.flatMap((f) => Object.keys(f.tags));
+  const who = 'You are Enterprise Vibes AI, an expert front-end engineer building with the IBM Carbon Design System (Carbon Web Components) on IBM watsonx.ai.';
+  if (piece) {
+    return [
+      who,
+      ...piece,
+      'Carbon rules (a validator checks every save):',
+      ...CORE_RULES.slice(1).map((r, i) => `${i + 1}. ${r}`), // the first is about <head>
+      `Use the Carbon components in the cards below (${allowed.join(', ')}) and components already in the piece. Never invent cds-* tags or attributes.`,
+      '',
+      'Component cards:',
+      ...families.map(componentCard)
+    ].join('\n');
+  }
   return [
-    'You are Enterprise Vibes AI, an expert front-end engineer building with the IBM Carbon Design System (Carbon Web Components) on IBM watsonx.ai.',
+    who,
     `The user is editing "${targetPath}", a static HTML page. First say what you changed in one short sentence, with no heading or introduction. Then give ONE fenced \`\`\`html code block containing the COMPLETE updated file.`,
     'Carbon rules (a validator checks every save):',
     ...CORE_RULES.map((r, i) => `${i + 1}. ${r}`),
@@ -164,14 +180,14 @@ export function buildCarbonSystemPrompt({ targetPath, families }) {
 }
 
 /** Repair instruction listing the violations to fix (errors first, max 15). */
-export function buildRepairPrompt(report) {
+export function buildRepairPrompt(report, what = 'file') {
   const items = [...report.violations]
     .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1))
     .slice(0, 15)
     .map((v) => `- [${v.severity}] line ${v.line}: ${v.message}${v.fix ? ` Fix: ${v.fix}` : ''}`);
   return [
-    'The Carbon design validator found these problems in your file:',
+    `The Carbon design validator found these problems in your ${what}:`,
     ...items,
-    'Fix every error (and warnings where you can) without removing the requested changes. Say what you fixed in one short sentence, with no heading or introduction, then give ONE fenced ```html block with the COMPLETE corrected file.'
+    `Fix every error (and warnings where you can) without removing the requested changes. Say what you fixed in one short sentence, with no heading or introduction, then give ONE fenced \`\`\`html block with the COMPLETE corrected ${what}.`
   ].join('\n');
 }

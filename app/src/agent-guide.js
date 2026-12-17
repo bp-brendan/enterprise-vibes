@@ -81,6 +81,9 @@ The studio flags a missing viewport tag or a fixed-width body/main/container ove
 
 const DATA_TOOLS_TEXT = '`data_list_collections`, `data_query(collection, where?, sort?, order?, limit?, bookmark?)`, `data_put_rules(collection, access, editOthers?)`';
 
+/** How to build a site of several pages, shared by AGENTS.md, the IBM Bob skill and llms.txt. */
+const SHARED_PARTS_TEXT = 'Give every page the same header, menu and footer markup (mark the current page with `aria-current="page"`) and one shared `styles.css` for colours, fonts and spacing. The studio\'s AI builder then changes them on all pages with one small request; a page whose own version differs too much is left alone. To change several files as one version, all or none: `PUT /api/site/files` with `{"files":[{"path","content","baseSha"?}],"summary"}` (`content: null` deletes a file).';
+
 /** Vibes Data section (only when the deployment has it). */
 function dataSection(config, heading = '##') {
   if (!config.dataEnabled) return '';
@@ -183,6 +186,7 @@ ${wakeUpSection()}
 ## Static & Security Guardrails
 - Keep \`index.html\` as the root entry point; assets must be strictly static/client-side (${LIMITS_TEXT}).
 ${cspLine(config)}- Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
+- ${SHARED_PARTS_TEXT}
 - Agent tokens cannot create or revoke share links, mint tokens, or spend the watsonx.ai allowance.
 - Never commit or echo \`ev_agent_...\` tokens inside hosted site files or git commits.
 - Apply infrastructure/config changes through IBM Cloud Projects (${projectUrl}), not manual console edits.
@@ -211,6 +215,7 @@ export function buildLlmsTxt(config, baseUrl) {
 - Allowed extensions: ${EXTENSIONS_TEXT}.
 - Limits: ${LIMITS_TEXT}; a single wrapper directory in a ZIP is stripped automatically.
 - Use relative asset paths so pages also work under share links.
+- ${SHARED_PARTS_TEXT}
 - Up to 15 rollback snapshots are stored automatically.
 ${cspLine(config)}
 ## Connecting IBM Bob or Any AI Coding Agent
@@ -277,7 +282,8 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 3. Limits: ${LIMITS_TEXT}; single top-level wrapper folders are auto-stripped.
 4. Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
 5. Every edit creates a version (the last 15 are kept, plus any the owner pins) so changes can always be rolled back, whole or one file at a time.
-6. \`GET /api/site\` returns \`siteUrl\`, a 2-hour preview URL for checking your changes. With an agent token it opens every page and can read saved data, but not add, change or delete items.
+6. Sites with several pages: ${SHARED_PARTS_TEXT}
+7. \`GET /api/site\` returns \`siteUrl\`, a 2-hour preview URL for checking your changes. With an agent token it opens every page and can read saved data, but not add, change or delete items.
 ${cspLine(config)}
 ${carbonSection(config)}
 ${responsiveSection()}
@@ -313,7 +319,7 @@ curl -sS -H "Authorization: Bearer $EV_TOKEN" -o hero.png "${origin}/api/site/fi
 curl -sS -H "Authorization: Bearer $EV_TOKEN" "${origin}/api/posture"
 \`\`\`
 
-**What an agent token can do:** read the site (\`GET /api/site\`, \`GET /api/site/file?path=…\`), write and delete files (\`PUT\`/\`DELETE /api/site/file\`), upload an HTML file or ZIP (\`POST /api/site/upload\`), export, list/restore/pin versions, read posture, and use the MCP tools. **It cannot** create or revoke share links (\`/api/share*\`), manage agent tokens, deploy keys or repo connections, manage People, Vibes Data or studio ownership, or use the watsonx.ai assistant (\`/api/vibe\`). A deploy key (\`ev_deploy_…\`) is narrower still: only \`POST /api/site/upload\` and \`GET /api/site/versions\`.
+**What an agent token can do:** read the site (\`GET /api/site\`, \`GET /api/site/file?path=…\`), write and delete files (\`PUT\`/\`DELETE /api/site/file\`, or several in one version with \`PUT /api/site/files\`), upload an HTML file or ZIP (\`POST /api/site/upload\`), export, list/restore/pin versions, read posture, and use the MCP tools. **It cannot** create or revoke share links (\`/api/share*\`), manage agent tokens, deploy keys or repo connections, manage People, Vibes Data or studio ownership, or use the watsonx.ai assistant (\`/api/vibe\`). A deploy key (\`ev_deploy_…\`) is narrower still: only \`POST /api/site/upload\` and \`GET /api/site/versions\`.
 
 **Waking up:** ${WAKE_UP_TEXT}
 `;

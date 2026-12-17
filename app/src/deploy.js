@@ -93,7 +93,7 @@ export function deployErrorBody(err) {
       .map((v) => ({ path: v.path || null, line: v.line ?? null, rule: v.rule, message: v.message, fix: v.fix || null }));
     return { status, body: { ok: false, code: 'carbon_check_failed', error: message, errors, warnings, designReport: report } };
   }
-  const code = status === 429 ? 'rate_limited'
+  const code = err?.code === 'saved_not_live' ? err.code : status === 429 ? 'rate_limited'
     : status === 413 ? 'too_large'
       : status === 401 ? 'unauthorized'
         : status === 403 ? 'forbidden'

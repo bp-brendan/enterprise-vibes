@@ -28,7 +28,20 @@ function site(files) {
     if (s.lose) { s.offline = s.lose === 'and go offline'; throw new Error('no answer'); }
     return { ok: true };
   };
-  return Object.assign(s, createEditor({ readLive: s.readLive, put: s.put, wait: async () => {} }));
+  s.putAll = async (body) => {
+    s.puts.push(body);
+    s.on?.(body);
+    if (s.answer) throw Object.assign(new Error('refused'), s.answer);
+    if (s.lose === 'before') throw new Error('no answer');
+    if (body.files.some((f) => f.baseSha !== sha(s.files[f.path] ?? null))) throw Object.assign(new Error('changed'), { status: 409, data: { code: 'file_changed' } });
+    for (const f of body.files) {
+      if (f.content === null) delete s.files[f.path];
+      else s.files[f.path] = f.content;
+    }
+    if (s.lose) { s.offline = s.lose === 'and go offline'; throw new Error('no answer'); }
+    return { ok: true };
+  };
+  return Object.assign(s, createEditor({ readLive: s.readLive, put: s.put, putAll: s.putAll, wait: async () => {} }));
 }
 const edit = (extra) => ({ filePath: 'about.html', base: 'one', code: 'two', modelId: 'm', summary: 'Changed it', ...extra });
 function storage() {
@@ -107,6 +120,89 @@ test('AI edits: Undo gives up after two tries when the file can never be saved',
   assert.deepEqual([out.status, s.puts.length, s.files['about.html']], ['changed', 2, 'two']);
 });
 
+// One change on several pages: "old" becomes "new" wherever a page has it.
+const PAGES = { 'a.html': 'old a', 'b.html': 'old b', 'c.html': 'c' };
+const build = (texts) => {
+  const out = { files: {}, done: [], left: [] };
+  for (const [p, text] of Object.entries(texts)) {
+    if (text.includes('old')) out.files[p] = text.replace('old', 'new');
+    else if (text.includes('new')) out.done.push(p);
+    else out.left.push({ path: p, why: 'without' });
+  }
+  return out;
+};
+
+test('AI edits: several pages change in one save, and one Undo puts them back', async () => {
+  const s = site(PAGES);
+  const it = edit();
+  const out = await s.applyAll(it, Object.keys(PAGES), build);
+  assert.deepEqual([out.status, out.left[0].path, s.puts.length], ['saved', 'c.html', 1]);
+  assert.deepEqual(s.files, { 'a.html': 'new a', 'b.html': 'new b', 'c.html': 'c' });
+  assert.equal(s.puts[0].files.map((f) => `${f.path} ${f.baseSha}`).join(), `a.html ${sha('old a')},b.html ${sha('old b')}`);
+  assert.equal(s.puts[0].via, 'ai');
+  const never = () => assert.fail('nothing to ask');
+  assert.equal((await s.undoAll(out.files, 'Undid', never)).status, 'saved');
+  assert.deepEqual([s.files, s.puts.length], [PAGES, 2]);
+  assert.equal((await s.undoAll(out.files, 'Undid', never)).status, 'saved', 'already undone');
+  assert.equal(s.puts.length, 2);
+  assert.deepEqual((await s.applyAll(edit(), ['c.html'], build)).status, 'nothing');
+});
+
+test('AI edits: several pages, and someone saves in between: their work stays', async () => {
+  const s = site(PAGES);
+  s.on = () => { s.on = null; s.files['b.html'] = 'old b, by an agent'; };
+  const out = await s.applyAll(edit(), Object.keys(PAGES), build);
+  assert.deepEqual([out.status, s.files['b.html'], s.puts.length], ['saved', 'new b, by an agent', 2]);
+  assert.equal(out.files.find((f) => f.path === 'b.html').before, 'old b, by an agent');
+  // Undo asks first when a page changed since.
+  s.files['a.html'] = 'later';
+  const asked = [];
+  assert.equal((await s.undoAll(out.files, 'Undid', (later) => { asked.push(...later); return false; })).status, 'cancelled');
+  assert.deepEqual([asked, s.files['a.html']], [['a.html'], 'later']);
+  assert.equal((await s.undoAll(out.files, 'Undid', () => true)).status, 'saved');
+  assert.deepEqual([s.files['a.html'], s.files['b.html']], ['old a', 'old b, by an agent']);
+  // It never stops changing.
+  const busy = site(PAGES);
+  let n = 0;
+  busy.on = () => { busy.files['a.html'] = `old ${(n += 1)}`; };
+  assert.deepEqual([(await busy.applyAll(edit(), Object.keys(PAGES), build)).status, busy.puts.length], ['changed', 3]);
+});
+
+test('AI edits: several pages and a lost answer, a refusal, or no connection', async () => {
+  const lost = site(PAGES);
+  lost.lose = 'after';
+  assert.equal((await lost.applyAll(edit(), Object.keys(PAGES), build)).status, 'saved');
+  const none = site(PAGES);
+  none.lose = 'before';
+  assert.deepEqual([(await none.applyAll(edit(), Object.keys(PAGES), build)).status, none.files], ['failed', PAGES]);
+  const dark = site(PAGES);
+  dark.lose = 'and go offline';
+  const it = edit();
+  assert.equal((await dark.applyAll(it, Object.keys(PAGES), build)).status, 'unknown');
+  Object.assign(dark, { offline: false, lose: null });
+  const again = await dark.applyAll(it, Object.keys(PAGES), build);
+  assert.deepEqual([again.status, again.files.length, dark.puts.length], ['saved', 2, 1], 'it was saved, and Undo still knows the pages from before');
+  const refused = site(PAGES);
+  refused.answer = { status: 422, data: { designReport: { errors: 1 } } };
+  assert.deepEqual([(await refused.applyAll(edit(), Object.keys(PAGES), build)).status, refused.files], ['refused', PAGES]);
+  const unread = site(PAGES);
+  unread.offline = true;
+  assert.equal((await unread.applyAll(edit(), Object.keys(PAGES), build)).status, 'unread');
+});
+
+test('AI edits: a new page and its stylesheet are one save, and Undo takes the stylesheet away again', async () => {
+  const s = site({ 'index.html': 'starter' });
+  const it = edit({ filePath: 'index.html', base: 'starter', code: 'page', also: { 'styles.css': 'h1{}' } });
+  const out = await s.apply(it);
+  assert.deepEqual([out.status, s.files, s.puts.length], ['saved', { 'index.html': 'page', 'styles.css': 'h1{}' }, 1]);
+  assert.equal((await s.undoAll(out.files, 'Undid', () => assert.fail('nothing to ask'))).status, 'saved');
+  assert.deepEqual(s.files, { 'index.html': 'starter' });
+  const taken = site({ 'index.html': 'starter', 'styles.css': 'theirs' });
+  const no = await taken.apply(it);
+  assert.deepEqual([no.status, taken.files['styles.css']], ['failed', 'theirs']);
+  assert.match(no.error.message, /styles\.css was added/);
+});
+
 test('AI edits: after a lost answer, only what the site shows is said', async () => {
   const saved = site({ 'about.html': 'one' });
   saved.lose = 'after';
@@ -137,6 +233,10 @@ test('AI edits: clear refusals are told apart from lost answers', async () => {
   s.answer = { status: 503 };
   s.on = (body) => { s.files[body.path] = body.content; };
   assert.equal((await s.apply(edit())).status, 'saved', 'a 503 can come after the save');
+  const half = site({ 'about.html': 'one' });
+  half.answer = { status: 503, data: { code: 'saved_not_live' } };
+  const late = await half.apply(edit());
+  assert.deepEqual([late.status, Boolean(late.result.notLive)], ['saved', true], 'saved, but not all of it live yet');
 });
 
 test('AI suggestions: one per file, kept through a sign-in until applied, rejected or replaced', () => {

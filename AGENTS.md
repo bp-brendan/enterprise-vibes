@@ -32,6 +32,7 @@ A live deployment gives you its own personalized guide: Studio → **Work with A
 - **Static files only.** No server code, `.env` files or templates. `index.html` is the entry point and cannot be deleted. `/about` resolves `about.html` or `about/index.html`.
 - **Allowed extensions:** `.html .htm .css .js .mjs .json .svg .png .jpg .jpeg .gif .webp .ico .txt .md .woff .woff2 .xml`.
 - **Upload limits:** 20 MB per upload request (base64 JSON); per ZIP at most **100 files** and **15 MB** unpacked. Rejected: `..` paths, absolute paths, backslashes, dotfiles, symlinks, encrypted entries. A single wrapper folder (`dist/…`) is stripped.
+- **Same header, menu and footer on every page, one `styles.css`.** Keep their markup the same on all pages, marking the current page with `aria-current="page"`. The studio's AI builder finds those shared parts and changes them on all pages with one small request (`app/public/shared-parts.js`); a page whose part differs too much is left alone.
 - **Use relative links for your own files** (`styles.css`, `img/logo.png`). Shared pages live under `/s/<token>/`, so `/styles.css` breaks there. Exception: Carbon assets must be root-absolute (`/_carbon/<version>/…`).
 - **Every write saves a version.** The last 15 are kept, plus up to 10 the owner pins; tell the user to **Export ZIP** (or pin a version) before big changes.
 - **Make every page responsive** (phone 360 px, tablet 768 px, desktop): include `<meta name="viewport" content="width=device-width, initial-scale=1">`, use fluid grid/flexbox layouts that stack on narrow screens, never give `body`, `main` or page containers a fixed width over 480 px, let wide tables scroll inside their own container, and keep touch targets at least 44 px. Saves flag a missing viewport or a fixed-width frame (errors in Carbon enforce mode, warnings otherwise).
@@ -68,6 +69,7 @@ Carbon tools work in any mode; saves are only checked when `design_system = carb
 ### REST equivalents (same Bearer token)
 
 - `GET /api/site` · `GET /api/site/file?path=…` (raw bytes, any file type) · `PUT /api/site/file` `{ "path", "content", "summary", "baseSha"? }` (optional `baseSha`, the `X-Content-SHA256` of the file you read: the save fails with `409` and `code: "file_changed"` if it changed since; `null` means there was no such file) · `DELETE /api/site/file?path=…`
+- `PUT /api/site/files` `{ "files": [{ "path", "content", "baseSha"? }], "summary" }`: up to 100 files as one version, all or none; `content: null` deletes a file. Use it when one change touches several pages. (Any save may answer `503` with `code: "saved_not_live"`: the new version is saved and the studio puts the rest of it live on its next request, so don't send it again)
 - `POST /api/site/upload` `{ "fileName", "dataBase64" }` · `GET /api/site/export?format=zip|html`
 - `GET /api/site/versions` · `GET /api/site/versions/<versionId>` · `GET /api/site/versions/<versionId>/file?path=…` · `POST /api/site/versions/<versionId>/restore` `{ "path"? }` · `POST /api/site/versions/<versionId>/pin` `{ "pinned" }`
 - `GET /api/posture` · `GET /api/agent-guide` · `GET /api/carbon/templates[/<name>]` · `POST /api/carbon/validate`
