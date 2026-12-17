@@ -46,9 +46,9 @@ If you changed App ID settings through `manage_existing_appid_settings = true` o
 
 ## The AI project
 
-Before it removes anything the project may need, the undeploy tries to delete the watsonx.ai project this deployment made. It never fails or blocks the undeploy. One line in the undeploy's log (in IBM Cloud Schematics) says whether the project is deleted, or that it stays and why. It stays when:
+Before it removes anything the project may need, the undeploy deletes the watsonx.ai project this deployment made, if it can. It never fails or blocks the undeploy. One line in the undeploy's log (in IBM Cloud Schematics) says whether the project is deleted, or that it stays and why. It stays when:
 
-- **watsonx refuses.** It has before, with `Cannot delete the project due to failure retrieving active jobs and runtimes`. We don't know why, so it may happen again.
+- **watsonx refuses.** Before Clubhouse v2.5.2 it did, with `Cannot delete the project due to failure retrieving active jobs and runtimes`. It hasn't in any trial undeploy since v2.5.3 and Workplane v2.9.1.
 - **It holds work of your own:** any asset or job, or when that can't be checked. The app keeps nothing in it.
 - **Another app or service is a member of it,** or when that can't be checked. Another deployment can use this project through `existing_watsonx_ai_project_id`. People don't count.
 - **Someone else undeploys.** The undeploy acts as the identity that runs it, and only an Admin of the project may delete it: whoever deployed first, or with IBM Cloud Projects the same trusted profile or API key.
