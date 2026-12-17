@@ -156,6 +156,7 @@ test('one drafting path: a lost condition is said, a plain count is never an ala
   const words = tidyCard({ ...red, where: { status: 'failed', region: 'eu-de' }, phrase: { one: '{n} failed project', many: '7 failed projects', none: 'All healthy today' } });
   assert.deepEqual(words.card.phrase, { one: '{n} failed project in eu-de' });
   assert.deepEqual(readDraft(mockDraft('projects with problems'), 'projects with problems').card.where, { status: ['failed', 'attention'] });
+  for (const [about, source] of [['AI allowance left', 'allowance'], ['notices', 'status'], ['pinned outputs', 'outputs'], ['deploys this week', 'deploys']]) assert.equal(readDraft(mockDraft(about), about).card?.source, source, about);
   assert.deepEqual(readDraft(mockDraft('how many projects'), 'how many projects').card.otherwise, { state: 'neutral' });
 });
 

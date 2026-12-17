@@ -7,6 +7,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Plain questions get their card at once, with no AI tokens** ([docs](../docs/team-console.md#cards-in-ask-and-on-home)). Ask "Which projects failed?", "How are our projects doing?" or "List our projects" and Workplane picks the card itself. Before, the AI model sometimes left the card out or said something the data didn't back up.
   - Who owns a project you name, and what its outputs are, are answered the same way.
   - These answers still work when the AI allowance is used up or the AI model can't be reached. Questions that need the model are refused as before.
+  - A question that doesn't say what it's about, such as "what happened?", goes to the AI model once a conversation is under way.
   - A question that asks for more, such as "which projects failed and why?", still goes to the AI model.
 - **A card from the AI model no longer narrows to a region nobody mentioned.** The instructions it gets are also about 60 tokens shorter.
 - **"How are our projects doing?" shows each state in IBM Cloud's own words,** such as Undeployed, where it said draft.

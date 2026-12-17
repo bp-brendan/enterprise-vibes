@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readCards, tidyCard, wordsAround } from '../src/cards/ask.js';
-import { readQuestion } from '../src/cards/question.js';
+import { projectsInWords, readQuestion } from '../src/cards/question.js';
 import { sureCard, sureWords } from '../src/cards/rules.js';
 import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
 
@@ -82,9 +82,9 @@ test('a follow-up the rules know changes the card on screen without the model', 
 });
 
 /** A card as [type, source, where or group, days], or the words, or 'model'. */
-const answerTo = (prompt, { projects = MIXED, last = null } = {}) => {
-  const q = readQuestion(prompt, { projects, last });
-  const plan = sureCard(q, last);
+const answerTo = (prompt, { projects = MIXED, last = null, history } = {}) => {
+  const q = readQuestion(prompt, { projects, last, history });
+  const plan = sureCard(q, last, history);
   if (!plan) return sureWords(q, projects)?.reply || 'model';
   const { card, errors } = tidyCard(plan, prompt);
   assert.equal(errors, undefined, prompt);
@@ -99,23 +99,27 @@ const each = (text) => text.split(/[|\n]/).map((x) => x.trim());
 
 test('a question is answered by rule only when the whole sentence is one the rules know', () => {
   for (const [want, questions] of [
-    [['list', 'projects', TROUBLE], `Is every project healthy?|Are projects healthy?|Are all projects green?|Is everything green?|Are all projects healthy?|Are our projects ok?|what needs attention?|any problems?|do any projects have issues?|which projects need attention right now`],
-    [['list', 'projects', FAIL], `Which projects failed?|show me our failed projects please|what’s broken?|did any projects fail today?|which deploys failed this week?|Which of our projects failed?|any projects failing?`],
-    [['list', 'projects', { status: 'healthy' }], 'which projects are green?|list the healthy projects'],
+    [['list', 'projects', TROUBLE], `Is every project healthy?|Are projects healthy?|Are all projects green?|Is everything green?|Are all projects healthy?|Are our projects ok?|what needs attention?|any problems?|do any projects have issues?|which projects need attention right now
+      all projects healthy?|all our projects healthy?|projects healthy?|our projects green?|do we have all our projects healthy?|are our projects all green?|everything ok?`],
+    [['list', 'projects', FAIL], `Which projects failed?|show me our failed projects please|what’s broken?|did any projects fail today?|which deploys failed this week?|Which of our projects failed?|any projects failing?|did anything fail?|has anything failed?|all projects failing?`],
+    [['list', 'projects', { status: 'healthy' }], 'which projects are green?|list the healthy projects|show projects that are healthy'],
     [['list', 'projects', SOUTH], 'projects in us-south|which projects are in Dallas?|what projects do we have in the us-south region'],
     [['list', 'projects', { ...FAIL, ...SOUTH }], 'which projects failed in us-south?|in us-south, which projects failed?|show failed projects in us-south'],
     [['list', 'projects', {}], 'list our projects|projects?|do we have any projects|What projects do we have?'],
+    [['number', 'projects', { status: 'healthy' }], 'how many projects are healthy?|how many healthy projects do we have'],
     [['number', 'projects', FAIL], 'how many projects failed?|how many failed projects do we have|how many deploys failed'],
-    [['chart', 'projects', 'state'], 'how are our projects doing?|how’s the projects looking|what’s the status of our projects|projects by status'],
+    [['chart', 'projects', 'state'], 'how are our projects doing?|how’s the projects looking|what’s the status of our projects|projects by status|status of our projects'],
     [['chart', 'projects', 'region'], 'projects by region|what regions are we in?|how many projects per region'],
-    [['list', 'activity', {}, 7], 'what changed this week?|what’s new?|recent activity|who changed what this week'],
+    [['list', 'activity', {}, 7], 'what changed this week?|what’s new?|recent activity|who changed what this week|show activity'],
     [['list', 'activity', {}, 3], 'what changed in the last 3 days'],
     [['list', 'timers', {}, 3], 'which timers end soon?|timers ending soon'],
-    [['list', 'catalog', { updateAvailable: true }], 'which templates have updates?|templates out of date'],
-    [['number', 'allowance', { whose: 'mine' }], 'how much AI allowance do I have left?|how much AI allowance is left?|my AI allowance'],
+    [['list', 'catalog', { updateAvailable: true }], 'which templates have updates?|templates out of date|any template updates?'],
+    [['list', 'catalog', {}], 'show the team catalog|what’s in our catalog?'],
+    [['number', 'allowance', { whose: 'mine' }], 'how much AI allowance do I have left?|how much AI allowance is left?|my AI allowance|how much AI do I have left?|how much AI allowance do I have?|how much of my AI allowance is left?'],
     [['number', 'allowance', { whose: 'team' }], 'how many tokens does the team have left?|how much AI allowance do we have left'],
     ['Maya K. owns **prod-api**.', 'who owns prod-api?|who is the owner of prod-api'],
-    ['model', `Which projects are ok?|List the projects that are ok|Which projects do we have to look at?|Which projects are on right now?|How many projects are still going?|Which projects are going to fail?|Are we going to fail?
+    ['model', `do we have all healthy projects?|list all projects green|which projects haven’t failed?|which US projects failed|how many tokens this month?|what changed in the last 0 days|changes in the last 0 weeks|timers ending in the next 0 days
+      Which projects are ok?|List the projects that are ok|Which projects do we have to look at?|Which projects are on right now?|How many projects are still going?|Which projects are going to fail?|Are we going to fail?
       Who changed the look?|Who changed our team name?|Is the name ok?|Is the team ok?|Is the prod-api url ok?|Can you update the templates?|end the timers|Did any timers expire?|When did our sandboxes expire?|List our tokens|Which tokens do we have?|What does prod-api own?|deploys in progress last week
       which projects failed and why?|which projects have not failed?|what isn’t healthy?|which projects failed and what changed?|how many regions are we in?|which projects are failed or healthy|which projects failed? which are healthy?|list my projects|which of my projects failed|which projects are deployed?|which projects are not deployed?
       which projects failed in us-south and eu-de|projects in the us|projects outside eu-de|what are templates?|what are projects?|what is the team catalog?|is it healthy?|did the project fail?|which 3 projects failed|which projects failed yesterday|which projects failed in the last 3 hours|who changed the notes|any outages?|any notices?
@@ -143,6 +147,29 @@ test('after a card, a bare question changes it and one with its own subject star
   // "by region" keeps what the card counts; the projects by region are all of them.
   assert.deepEqual([sureCard(readQuestion('by region'), FAILED_CARD).where, sureCard(readQuestion('the projects by region'), FAILED_CARD).where], [FAIL, {}]);
   assert.deepEqual(answerTo('the last 30 days', { last: { title: 'Changes', type: 'list', source: 'activity', within: { days: 7 }, fields: ['change'] } }), ['list', 'activity', {}, 30]);
+});
+
+test('with no subject, a question is about what was being discussed, so it goes to the model', () => {
+  const history = [{ role: 'user', content: 'tell me about the radio' }, { role: 'assistant', content: 'It failed.' }];
+  for (const prompt of each('anything wrong?|what’s wrong?|is everything ok?|everything green?|what happened?|what failed?|is anything broken?|any problems?|did anything fail?|has anything failed?|what needs attention?')) {
+    assert.notEqual(answerTo(prompt), 'model', `${prompt} on its own`);
+    assert.deepEqual([answerTo(prompt, { history }), answerTo(prompt, { last: FAILED_CARD })], ['model', 'model'], prompt);
+  }
+  for (const prompt of each('which projects failed?|how many deploys failed?|is anything being deployed?|what changed this week?|which timers end soon?|show the team catalog|how much AI do I have left?')) assert.notEqual(answerTo(prompt, { history }), 'model', prompt);
+});
+
+test('a follow-up keeps the card’s name, words and grouping unless it changes what is counted', () => {
+  const own = { title: 'Broken things', phrase: { one: '{n} broken', many: '{n} broken', none: 'None broken' } };
+  const card = { ...FAILED_CARD, ...own };
+  const after = (prompt, last) => sureCard(readQuestion(prompt, { last }), last);
+  const names = ({ title, phrase }) => ({ title, phrase });
+  assert.deepEqual(names(after('as a table', card)), own);
+  assert.equal(after('only us-south', card).title, 'Failed projects in us-south');
+  assert.equal(after('by region', card).title, 'Failed projects by region');
+  const chart = { ...own, type: 'chart', source: 'projects', group: 'region', style: 'bar' };
+  assert.deepEqual([after('as a chart', chart).group, names(after('as a chart', chart))], ['region', own]);
+  assert.equal(tidyCard(after('as a chart', { title: 'Changes', type: 'chart', source: 'activity', group: 'kind', style: 'bar', within: { days: 7 } }), 'as a chart').errors, undefined);
+  assert.equal(after('only us-south', { ...chart, group: 'owner' }).title, 'Projects by owner in us-south');
 });
 
 test('files, mentions, More detail, skills and switches go as before', async () => {
@@ -209,6 +236,10 @@ test('a region nobody asked for is dropped from a model’s card and its words; 
   for (const [prompt, asked, more = {}] of [
     ['failed projects in Germany', { ...FAIL, region: 'eu-de' }],
     ['failed projects in the UK', { ...FAIL, region: 'eu-gb' }],
+    ['US only', { region: 'us-south' }],
+    ['which US projects failed', { ...FAIL, region: 'us-south' }],
+    ['which projects have not failed?', { status: 'healthy' }],
+    ['which projects haven’t failed?', { status: 'healthy' }],
     ['failed projects in eu de', { ...FAIL, region: 'eu-de' }],
     ['which of my projects failed', { ...FAIL, owner: 'Maya K.' }],
     ['projects that did not deploy', { status: 'draft' }],
@@ -231,8 +262,12 @@ test('a region nobody asked for is dropped from a model’s card and its words; 
   }
   // A follow-up keeps the region of the card on screen; a saved card for a region nobody named isn't the answer.
   const last = { ...FAILED, where: { ...FAIL, region: 'eu-de' } };
-  const prompt = 'as a table';
-  assert.deepEqual(cardOf(last, prompt, { last, q: readQuestion(prompt, { last }) }).where, last.where);
+  for (const prompt of ['as a table', 'how many is that?', 'can I see that in a table', 'with their status']) {
+    assert.deepEqual(cardOf(last, prompt, { last, q: readQuestion(prompt, { last }) })?.where, last.where, prompt);
+  }
+  const notFailed = 'which projects haven’t failed?';
+  assert.deepEqual(read(`CARD ${JSON.stringify({ ...FAILED, title: 'Healthy projects', where: { status: 'healthy' } })}`, notFailed, { q: readQuestion(notFailed) }).picks[0].notes, [], 'nothing says it can’t be narrowed by “failed”');
+  for (const prompt of ['which projects have not failed?', 'projects without problems']) assert.equal(projectsInWords(readQuestion(prompt), { projects: MIXED }), '', prompt);
   assert.equal(read('CARD {"card":"mine"}', 'how many workspace projects failed', { cards: { mine: { card: last } } }).picks.length, 0);
 });
 

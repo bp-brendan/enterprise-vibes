@@ -102,7 +102,7 @@ Ask a question about your projects, deploys, changes, notices, timers, templates
   - deploys in progress that were started in Workplane
   - what changed, which timers are ending, the team catalog and its updates, and the AI allowance left
   - who owns a project you name, and its outputs, in words
-- **With AI:** every other question goes to the AI model, including one that asks for more ("which projects failed and why?"), mentions someone with `@` or comes with a file. The model may propose a card. Workplane checks it, drops a region you didn't mention and fills in the figures. This uses tokens from your allowance.
+- **With AI:** every other question goes to the AI model, including one that asks for more ("which projects failed and why?"), mentions someone with `@`, comes with a file, or only makes sense after what was said before ("what happened?"). The model may propose a card. Workplane checks it, drops a region you didn't mention and fills in the figures. This uses tokens from your allowance.
 
 - **Change it:** "only us-south" or "as a chart" changes the card on screen.
 - **Keep it:** **Add to my Home** puts it under Ask on your Home as a chip, such as "3 failed deploys". Select the chip to see the whole card. Admins can also choose **Add to everyone's Home**.

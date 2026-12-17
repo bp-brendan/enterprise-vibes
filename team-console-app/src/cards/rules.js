@@ -9,18 +9,20 @@ import { answerInWords, projectsNamed } from './question.js';
 const STATE = 'failed|failing|broken|red|unhealthy|healthy|green';
 const NOW = '(?: (?:right now|now|currently|at the moment))?';
 const IN = `(?: (?:in|from) (?:the )?(?<place>${PLACES.join('|')})(?: region)?)?`;
-const SPAN = '(?:last|past) (?:24 hours|[1-8]?\\d days?|(?:\\d|1[0-2]) weeks?)';
+const DAYS = '(?:24 hours|(?:[1-9]|[1-8]\\d) days?|(?:[1-9]|1[0-2]) weeks?)';
+const SPAN = `(?:last|past) ${DAYS}`;
 const SINCE = `(?: (?:(?:in|over) )?(?<when>today|this week|this month|(?:the )?${SPAN}|the (?:last|past) (?:week|month)))?`;
-const AHEAD = '(?: (?:(?:in|within|over) )?(?<when>soon|today|this week|this month|(?:the )?next (?:24 hours|[1-8]?\\d days?|(?:\\d|1[0-2]) weeks?)|the next (?:week|month)))?';
+const AHEAD = `(?: (?:(?:in|within|over) )?(?<when>soon|today|this week|this month|(?:the )?next ${DAYS}|the next (?:week|month)))?`;
 const TYPE = '(?:as|in) an? (?<type>list|table|(?:bar )?(?:chart|graph))';
 const AS = `(?: ${TYPE})?`;
 const SHOW = '(?:(?:can|could) you )?(?:please )?(?:just )?(?:show|list|give|tell)(?: me| us)? ';
 const HAVE = '(?:are there|do we have|have we got) ';
 const OUR = '(?:(?:a )?list of )?(?:all |any )?(?:of )?(?:our |the )?';
-const ASK = `(?:${SHOW}|${HAVE}|what are (?=(?:all )?(?:our|the) ))?`;
+const ASK = `(?:${SHOW}|${HAVE}(?!all )|what are (?=(?:all )?(?:our|the) ))?`;
 const PROJECTS = `(?:(?:(?<adj>${STATE}) )?projects|(?<deploys>failed) (?:deploys|deployments))`;
 const IS = `(?:(?:that |which )?(?:(?:are|have) )?(?:currently )?(?<is>${STATE}|need attention|needing attention)|(?:that have|which have|have|with) (?<trouble>problems|issues))`;
 const WHICH = '(?:which|what)(?: of)?(?: our| the)?';
+const ALL = '(?:all )?(?:(?:our|the) )?projects';
 const FAILING = '(?:have )?(?<deploys>failed|failing)';
 const TIMERS = '(?:self-destruct )?timers';
 const ENDING = '(?:that )?(?:are )?(?:end|ending|expire|expiring|running out)';
@@ -30,19 +32,15 @@ const STALE = '(?<stale>(?:with|have|need|that have|that need) (?:an )?updates?|
 /** [a whole question, the card it asks for from its slots] */
 const FORMS = [
   // Projects
-  [`${ASK}${OUR}${PROJECTS}(?: ${IS})?${IN}${SINCE}${NOW}${AS}`, projects],
-  [`${WHICH} projects ${IS}${IN}${SINCE}${NOW}${AS}`, projects],
-  [`${WHICH} (?:deploys|deployments) ${FAILING}${SINCE}${NOW}${AS}`, projects],
-  [`(?:which|what) ${PROJECTS}(?: do we have| have we got| are there| are(?= in )|(?= in ))${IN}${NOW}${AS}`, projects],
-  [`how many ${OUR}${PROJECTS}(?: are there| do we have| have we got| are(?= in )| ${IS})?${IN}${SINCE}${NOW}`, (s) => projects({ ...s, type: 'number' })],
-  [`how many (?:deploys|deployments) ${FAILING}${SINCE}${NOW}`, (s) => projects({ ...s, type: 'number' })],
-  [`(?:do|did|are|have) any (?:of (?:our|the) )?projects (?:(?<is>fail|failed|failing|broken|red|unhealthy|need attention)|have (?<trouble>problems|issues))${IN}${SINCE}${NOW}`, projects],
-  [`(?:(?:is )?anything|what(?:'s| is| has)?) (?:(?<is>failing|failed|broken|wrong|needs attention|need attention)|has (?<trouble>problems|issues))${IN}${SINCE}${NOW}`, projects],
+  [`${ASK}${OUR}${PROJECTS}(?: (?!(?:are |currently )*(?:healthy|green)\\b)${IS})?${IN}${SINCE}${NOW}${AS}`, projects],
+  [`(?:${WHICH}|(?<count>how many)(?: of)?(?: our| the)?) (?:projects ${IS}|(?:deploys|deployments) ${FAILING})${IN}${SINCE}${NOW}${AS}`, projects],
+  [`(?:which|what|(?<count>how many)) ${PROJECTS}(?: do we have| have we got| are there| are(?= in )|(?= in ))${IN}${NOW}${AS}`, projects],
+  [`(?<count>how many) ${PROJECTS}${SINCE}${NOW}`, projects],
+  [`(?:(?:(?:do|did|are|have) )?any (?:of (?:our|the) )?projects|(?:(?:is|did|has) )?anything|what(?:'s| is| has)?) (?:(?<is>fail|failed|failing|broken|red|unhealthy|wrong|needs? attention)|ha(?:s|ve) (?<trouble>problems|issues))${IN}${SINCE}${NOW}`, projects],
   [`(?:${HAVE})?any (?<trouble>problems|issues)${IN}${NOW}`, projects],
   // Asked if all is well, so what isn't is the answer.
-  [`(?:is everything|is (?:every|each) project|are (?:all (?:of )?)?(?:our |the )?projects)(?: all)? (?:healthy|ok|okay|fine|green|good)${IN}${NOW}`, (s) => projects({ ...s, trouble: 'problems' })],
-  [`how(?: are|'s| is) (?:all )?(?:our|the) projects (?:doing|going|looking)${IN}${NOW}`, (s) => projects({ ...s, by: 'status' })],
-  [`(?:${SHOW}|what(?:'s| is) )?the (?:status|state) of (?:all )?(?:our|the) projects${IN}${NOW}`, (s) => projects({ ...s, by: 'status' })],
+  [`(?:(?:is )?everything|is (?:every|each) project|(?:(?:are|do we have|have we got) )?(?:all (?:of )?)?(?:our |the )?projects(?: are)?)(?: all)? (?:healthy|ok|okay|fine|green|good)${IN}${NOW}`, (s) => projects({ ...s, trouble: 'problems' })],
+  [`(?:how(?: are|'s| is) ${ALL} (?:doing|going|looking)|(?:${SHOW}|what(?:'s| is) )?(?:the )?(?:status|state) of ${ALL})${IN}${NOW}`, (s) => projects({ ...s, by: 'status' })],
   [`(?:${SHOW}|how many )?(?:an? )?(?:(?:chart|graph|breakdown) of )?${OUR}${PROJECTS} (?:by|per|in each) (?<by>status|state|region|owner)${IN}${AS}`, projects],
   [`${SHOW}(?:an? )?(?:bar )?(?:chart|graph|breakdown) of ${OUR}${PROJECTS}${IN}`, (s) => projects({ ...s, by: 'status' })],
   [`(?:which|what) regions are (?:we|our projects|the projects) in${NOW}`, () => projects({ by: 'region' })],
@@ -54,7 +52,7 @@ const FORMS = [
   // Changes, whatever they were to
   [`what(?:'s| has)? (?:changed|happened)${SINCE}`, changes],
   [`(?:what's new|who changed what)${SINCE}`, changes],
-  [`${ASK}${OUR}(?:(?:recent|latest) (?:changes|activity)|changes(?= ))${SINCE}${AS}`, changes],
+  [`${ASK}${OUR}(?:(?:recent|latest) (?:changes|activity)|changes(?= )|activity)${SINCE}${AS}`, changes],
   [`how many changes(?: were there| have there been)?(?= )${SINCE}`, (s) => changes({ ...s, type: 'number' })],
   // Self-destruct timers
   [`(?:which|what) (?:${TIMERS}|sandboxes) ${ENDING}${AHEAD}${AS}`, timers],
@@ -64,13 +62,16 @@ const FORMS = [
   // The team catalog
   [`${ASK}${OUR}${TEMPLATES}(?: ${STALE})?${AS}`, templates],
   [`(?:which|what) ${TEMPLATES} (?:do we have|are available|are in (?:the|our) (?:team )?catalog|${STALE})${AS}`, templates],
-  [`what(?:'s| is) in (?:the|our) (?:team )?catalog`, templates],
+  [`(?:what(?:'s| is) in |${SHOW})(?:the|our) (?:team )?catalog`, templates],
+  [`(?:${HAVE})?any (?<stale>template updates)`, templates],
   [`how many ${TEMPLATES} (?:are there|do we have|${STALE})`, (s) => templates({ ...s, type: 'number' })],
   // The AI allowance
-  [`how (?:much|many)(?: of (?<whose>my|our|the team's))? (?:ai (?:allowance|tokens)|allowance|tokens)(?: (?:do|does) (?<who>i|we|the team|our team) have)? (?:left|remaining)(?: this month)?`, allowance],
-  [`how (?:much|many) (?:ai (?:allowance|tokens)|allowance|tokens) (?:is|are) (?:left|remaining)(?: this month)?`, allowance],
+  [`how (?:much|many)(?: of (?<whose>my|our|the team's))? (?:ai(?: allowance| tokens)?|allowance|tokens)(?:(?: is| are)? (?:left|remaining)| (?:do|does) (?<who>i|we|the team|our team) have(?: left| remaining)?)(?: this month)?`, allowance],
   [`(?:${SHOW}|what(?:'s| is) )?(?<whose>my|our|the team's) (?:ai|token) allowance`, allowance]
 ].map(([form, make]) => [new RegExp(`^(?:${form})$`), make]);
+
+/** What a question can be about. With none of these it's about whatever was being discussed, if anything was. */
+const SUBJECT = /\b(?:projects?|deploy\w*|timers?|sandboxes|templates?|catalog|change[sd]?|activity|allowance|tokens|ai)\b/;
 
 /** What can follow a card and means nothing without it: "us-south?", "how many in us-south?", "as a chart", "only the failed ones". */
 const LEAD = '(?:(?:only|just|show|show me|what about|how about|any|which(?: ones)? are|(?<count>how many)(?: are)?) )?';
@@ -109,16 +110,20 @@ export function projectWords(status) {
   const { title, ...phrase } = of;
   return { title, phrase };
 }
-const inPlace = (region) => (region ? ` in ${region}` : '');
+/** What a projects card is called, and the words for its count. */
+function named({ status, region }, group) {
+  const { title, phrase } = projectWords(status);
+  return { title: `${title}${group ? ` by ${group === 'state' ? 'status' : group}` : ''}${region ? ` in ${region}` : ''}`, phrase };
+}
 
-function projects({ adj, deploys: failed, is, trouble, place, type, by }) {
+function projects({ count, adj, deploys: failed, is, trouble, place, type, by }) {
   const said = is || trouble || failed;
   if (adj && said) return null;
   const status = statusAsked(adj || said);
   const region = placeId(place);
-  const { title, phrase } = projectWords(status);
-  const card = shaped('projects', type, ['project', 'state', 'region'], { sort: { by: 'project', direction: 'asc' } }, by);
-  return { title: `${title}${card.group ? ` by ${card.group === 'state' ? 'status' : card.group}` : ''}${inPlace(region)}`, ...card, where: { ...(status ? { status } : {}), ...(region ? { region } : {}) }, phrase };
+  const where = { ...(status ? { status } : {}), ...(region ? { region } : {}) };
+  const card = shaped('projects', type || (count && 'number'), ['project', 'state', 'region'], { sort: { by: 'project', direction: 'asc' } }, by);
+  return { ...card, where, ...named(where, card.group) };
 }
 function deploys({ type } = {}) {
   if (CHART.test(type)) return null;
@@ -142,17 +147,18 @@ function allowance({ whose = '', who = '' } = {}) {
 
 /** The card on screen with a follow-up's change, or null when the change doesn't apply to it. */
 function changed(last, { place, when, type, by, is, count }) {
-  const { title, phrase, states, otherwise, within, ...card } = last;
+  const { title, phrase, states, otherwise, within, ...card } = last; // its rules are for what it counted
   const fields = CARD_SOURCES[card.source].fields;
-  const next = count ? 'number' : type;
-  const chart = by || CHART.test(next);
-  if ((place && !fields.region) || (is && card.source !== 'projects') || (when && (!CARD_SOURCES[card.source].time || CARD_SOURCES[card.source].ahead)) || (chart && !(by && !/stat/.test(by) ? fields[by] : GROUPS[card.source]))) return null;
+  const next = count ? 'number' : CHART.test(type) ? 'chart' : type;
+  const chart = by || next === 'chart';
+  if ((place && !fields.region) || (is && card.source !== 'projects') || (when && (!CARD_SOURCES[card.source].time || CARD_SOURCES[card.source].ahead)) || (chart && !(by && !/stat/.test(by) ? fields[by] : GROUPS[card.source] || card.group))) return null;
   const where = { ...card.where, ...(place ? { region: placeId(place) } : {}), ...(is ? { status: statusAsked(is) } : {}) };
-  const base = chart || (next && next !== card.type) ? shaped(card.source, next, undefined, {}, by) : card;
+  const base = by || (next && next !== card.type) ? shaped(card.source, next, undefined, {}, by) : card;
   const days = daysOf(when) || within?.days;
-  // Its own name and words may not fit any more, so those are written again.
-  const now = card.source === 'projects' && projectWords(where.status);
-  return { ...base, where, days, ...(now ? { title: now.title + inPlace(where.region), phrase: now.phrase } : {}) };
+  // Its own name and words fit while it counts the same things the same way.
+  const same = !place && !is && days === within?.days && base.group === card.group;
+  if (same && base === card) return last;
+  return { ...base, where, days, ...(same ? { title, phrase } : card.source === 'projects' ? named(where, base.group) : {}) };
 }
 
 /** A question as the forms read it: no greeting or thanks, and a place it starts with at its end. */
@@ -160,14 +166,15 @@ const tidy = (text) => text.replace(/[?!.\s]+$/, '').replace(/^(?:(?:ok|okay|hey
 const match = (forms, p) => forms.map((re) => p.match(re)).find(Boolean)?.groups;
 
 /** The card that answers a question for certain, or null when it isn't one of the forms above. `last` is the card on screen. */
-export function sureCard(q, last = null) {
+export function sureCard(q, last = null, history = []) {
   const p = tidy(q.text);
   if (q.named.length) return null;
   if (last) {
     const change = match(FOLLOWS, p);
     if (change) return changed(last, change);
-    if (/^(?:(?:(?:all|any|our|the) )*projects|what(?:'s| is) wrong)$/.test(p)) return null; // of those on the card, or of everything?
+    if (/^(?:(?:all|any|our|the) )*projects$/.test(p)) return null; // those on the card, or all of them?
   }
+  if ((last || history?.length) && !SUBJECT.test(p)) return null;
   const [form, make] = FORMS.find(([re]) => re.test(p)) || [];
   return form ? make({ ...p.match(form).groups }) : null;
 }

@@ -367,7 +367,7 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     const owned = open && (q.named.length || q.topics.length) && ctx.projects?.length ? await sources.listProjects().catch(() => null) : null;
     const facts = owned || (open && (q.named.length || q.topics.length) && ctx.projects) || [];
     const picks = open && featureOn(cfg) && !q.words;
-    const sure = open && featureOn(cfg) && !mentioned ? sureCard(q, before) : null;
+    const sure = open && featureOn(cfg) && !mentioned ? sureCard(q, before, history) : null;
     const known = sure && tidyCard(sure, prompt);
     if (known?.card?.source === 'deploys') known.notes.push('Only deploys started in Workplane are counted.');
     const told = open && !mentioned && owned ? sureWords(q, owned) : null;

@@ -62,6 +62,7 @@ const CLAIMS = [
 ];
 /** The project status, or statuses, a question's words ask for; undefined when it names none. */
 export const statusAsked = (text) => [['failed'], ['failed', 'attention'], ['healthy']].map((s) => (s.length > 1 ? s : s[0]))[CLAIMS.slice(0, 3).findIndex(({ re }) => re.test(text || ''))];
+export const NOT = /\b(?:not|no|without)\b|n['’]t\b/i;
 export const TIME = /\b(?:today|yesterday|recent(?:ly)?|soon|(?:this|last|past|next) (?:\d+ )?(?:hours?|days?|weeks?|months?))\b/i;
 const stateValues = (where = {}) => ['status', 'stage', 'level'].flatMap((k) => asList(where[k]));
 const inRegions = (card, r) => asList(card.where?.region).some((v) => String(v).toLowerCase() === r);
@@ -103,8 +104,8 @@ export function leftOut(prompt, card) {
   const has = stateValues(card.where);
   const split = ['status', 'stage', 'level'].includes(card.group);
   const out = CLAIMS.filter(({ re, values }) => re.test(text) && !split && !has.some((v) => values.includes(v))
-    // "Is everything healthy?" is answered by what isn't.
-    && !(values.includes('healthy') && has.includes('failed') && has.includes('attention'))).map(({ re }) => text.match(re)[0]);
+    // "Not failed" is answered by any other state, and "Is everything healthy?" by what isn't.
+    && !(has.length && NOT.test(text)) && !(values.includes('healthy') && has.includes('failed') && has.includes('attention'))).map(({ re }) => text.match(re)[0]);
   const when = text.match(TIME)?.[0];
   if (when && !card.within?.days && card.source !== 'allowance') out.push(when);
   return [...out, ...regionsIn(text).filter((r) => !inRegions(card, r) && card.group !== 'region')];

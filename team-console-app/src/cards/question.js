@@ -1,4 +1,4 @@
-import { leftOut, regionsIn, statusAsked, TIME } from '../../public/cardPhrases.js';
+import { leftOut, NOT, regionsIn, statusAsked, TIME } from '../../public/cardPhrases.js';
 
 /** The longest question Ask takes. Nothing here reads past it, so a longer one is refused before it costs any time. */
 export const MAX_QUESTION = 4000;
@@ -91,7 +91,7 @@ export function readQuestion(prompt, { projects = [], last = null, history = [] 
     if (said?.length === 1) named = said;
   }
   const inNoCard = topics.some((t) => t.holds === never);
-  return { text: p, named, topics, odd, followUp, words: TEXT_ONLY.test(p) || inNoCard || named.length > 0 };
+  return { text: p, named, topics, odd, followUp, inUs: /\bUS\b/.test(prompt) || /\bin (?:the )?us\b/.test(p), words: TEXT_ONLY.test(p) || inNoCard || named.length > 0 };
 }
 
 /** True when this card answers the question. `last` is the card a follow-up changes. */
@@ -116,8 +116,8 @@ export function fits(card, q, last = null) {
  * Workplane doesn't know that could be a place. Every other condition a model adds is taken to be one that was asked for.
  */
 export function regionAsked(region, q, last = null) {
-  if (q.followUp && [last?.where?.region].flat().includes(region)) return true;
-  return regionsIn(q.text).includes(region) || q.odd.length > 0 || /\bin (?:the )?us\b/.test(q.text);
+  if ([last?.where?.region].flat().includes(region)) return true;
+  return regionsIn(q.text).includes(region) || q.odd.length > 0 || q.inUs;
 }
 
 /** Whether a sentence states a fact of a kind this card doesn't hold, such as what a project costs. */
@@ -207,7 +207,7 @@ export function answerInWords(q, { projects = [], resources = {}, notes = null }
     return one ? `${stateOf(one)} The logs are in ${projectLink(one)}.` : told.length ? told.map((p) => `- ${stateOf(p)}`).join('\n') : '';
   }
   if (topic === 'services') return servicesAnswer(q, about, resources);
-  if (topic === 'deployed') return about.slice(0, 8).map((p) => lastDeploy(p)).join(one ? '' : '\n\n');
+  if (topic === 'deployed') return about.slice(0, 8).map(lastDeploy).join(one ? '' : '\n\n');
   if (topic === 'outputs') return outputsAnswer(q, about);
   if (topic === 'owner') {
     if (about.some((p) => p.ownerUnread) && (!one || !ownerName(one))) return `Workplane couldn’t read who owns ${one ? `**${one.name}**` : 'every project'} yet. Try again in a minute.`;
@@ -234,7 +234,7 @@ export function answerInWords(q, { projects = [], resources = {}, notes = null }
  * question about projects; '' otherwise.
  */
 export function projectsInWords(q, { projects = [] } = {}) {
-  if (q.topics.length || q.named.length || q.odd.length || UNHELD.test(q.text) || NOT_PROJECTS.test(q.text)) return '';
+  if (q.topics.length || q.named.length || q.odd.length || NOT.test(q.text) || UNHELD.test(q.text) || NOT_PROJECTS.test(q.text)) return '';
   const asked = statusAsked(q.text);
   const wants = asked && [asked].flat().map((s) => ({ failed: 'red', attention: 'yellow', healthy: 'green' })[s]);
   const regions = regionsIn(q.text);
