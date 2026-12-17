@@ -136,6 +136,20 @@ test('guard: signing out ends one session everywhere; a removed passkey ends all
   w.doc.accounts[0] = { gen: 1, passkeys: [{ recordId: 'pk_a' }] };
   assert.equal(await here.checkFresh(ask(two)), null, 'made before the account was reset');
   assert.equal(await there.endOne(ask('x', 'POST')), false);
+
+  // A stamp says the same about the session it came from, and renewing changes only what it's told to.
+  w.doc.accounts[0] = { gen: 2, passkeys: [{ recordId: 'pk_a' }] };
+  const session = await here.checkFresh(ask(here.issue(start, { ...claims('3'), gen: 2 })));
+  const stamp = here.stamp(session);
+  assert.deepEqual(stamp, { e: 0, sid: '3', pk: 'pk_a', gen: 2 });
+  assert.equal(await there.stampHolds(stamp, { fresh: true }), true);
+  w.doc.accounts[0].gen = 3;
+  assert.equal(await there.stampHolds(stamp, { fresh: true }), false);
+  const renewed = await there.checkFresh(ask(here.renew(session, { gen: 3 }).value));
+  assert.deepEqual([renewed.sid, renewed.gen, renewed.exp], ['3', 3, session.exp]);
+  await there.endOne(ask(here.renew(session, { gen: 3 }).value, 'POST'));
+  assert.equal(await here.stampHolds({ ...stamp, gen: 3 }, { fresh: true }), false);
+  assert.equal(await here.stampHolds({ e: 0 }, { fresh: true }), true);
 });
 
 test('guard: only a passkey session where passkeys are used, and only another kind where they are not', async () => {

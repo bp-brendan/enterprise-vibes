@@ -139,10 +139,10 @@ export function createSessionGuard({
     return Boolean(account) && (account.gen ?? 0) === (claims.gen ?? 0) && account.passkeys.some((p) => p.recordId === claims.pk);
   };
 
-  function holds(claims, facts) {
+  function holds(claims, facts, withPasskey = Boolean(passkeyAccount)) {
     if (epochOf(claims) !== facts.epoch) return false;
     if (claims.sid && facts.revoked.has(claims.sid)) return false;
-    return !passkeyAccount || passkeyOf(claims, facts);
+    return !withPasskey || passkeyOf(claims, facts);
   }
 
   /**
@@ -230,13 +230,24 @@ export function createSessionGuard({
     return seal('session', { ...claims, ep: epochOf(from), exp });
   }
 
-  /** What ties something handed out elsewhere (a tools sign-in) to the epoch of `from`. */
-  const stamp = (from) => ({ e: epochOf(assertFresh(from)) });
+  /** What ties something handed out elsewhere (a tools sign-in, an agent's one-time code) to the session `from`. */
+  function stamp(from) {
+    const { sid, pk, acc, gen } = assertFresh(from)[CLAIMS] || {};
+    return { e: epochOf(from), ...Object.fromEntries(Object.entries({ sid, pk, acc, gen }).filter(([, v]) => v !== undefined)) };
+  }
 
+  /** Whether the session a stamp came from is still good. One that was cut down to `e` is judged by the epoch alone. */
   async function stampHolds(bound, { fresh = false } = {}) {
     if (!Number.isInteger(bound?.e)) return false;
-    const same = (facts) => facts.epoch === bound.e;
-    return same(await factsFor({ ep: bound.e }, fresh, same));
+    const claims = { ...bound, ep: bound.e };
+    const good = (facts) => holds(claims, facts, Boolean(passkeyAccount && bound.pk));
+    return good(await factsFor(claims, fresh, good));
+  }
+
+  /** The same session with something about it changed, and the time it had left. */
+  function renew(session, changes) {
+    const claims = { ...assertFresh(session)[CLAIMS], ...changes };
+    return { value: issue(claims, claims, { exp: claims.exp }), maxAgeMs: Math.max(0, claims.exp - now()) };
   }
 
   // ---------- ending ----------
@@ -251,10 +262,9 @@ export function createSessionGuard({
    * itself: the new epoch is written only over the session's own, so it can't come back to life this way.
    */
   async function endOthers(session) {
-    const claims = assertFresh(session)[CLAIMS];
-    const ep = await storage.bumpSessionEpoch({ from: epochOf(claims) });
+    const ep = await storage.bumpSessionEpoch({ from: epochOf(assertFresh(session)) });
     forget();
-    return ep === null ? null : { value: issue({ ep }, claims, { exp: claims.exp }), maxAgeMs: Math.max(0, claims.exp - now()) };
+    return ep === null ? null : renew(session, { ep });
   }
 
   /** Ends the session in this request only. False when there is none. */
@@ -268,5 +278,5 @@ export function createSessionGuard({
     return true;
   }
 
-  return { check, checkFresh, requireRecent, assertFresh, begin, issue, stamp, stampHolds, endAll, endOthers, endOne, forget, sign, open: unseal };
+  return { check, checkFresh, requireRecent, assertFresh, begin, issue, stamp, stampHolds, renew, endAll, endOthers, endOne, forget, sign, open: unseal };
 }
