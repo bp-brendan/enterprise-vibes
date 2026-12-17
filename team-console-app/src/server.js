@@ -10,7 +10,7 @@ import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
 import { createAuthManager, createSamlStatus, timingSafeEqualStr } from './auth.js';
-import { createPasskeyManager, passkeyError } from './passkeys.js';
+import { createPasskeyManager, forgetPasskeys, passkeyError } from './passkeys.js';
 import { signInPage } from './signInPage.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
@@ -391,6 +391,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       store,
       now: overrides.now,
       checkLaunchLink: (token) => auth.checkBootstrapToken(token),
+      roleOf: (email) => auth.canSignIn(email),
+      hasLeft: (email) => auth.hasLeft(email),
       guard: () => auth.guard,
       record: (action, who, detail) =>
         store.appendAudit({ action, ...(action.startsWith('passkey-') ? { kind: 'member' } : {}), actor: displayName(who), actorEmail: who.email, detail })
@@ -1180,9 +1182,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /**
    * Before a role change or removal: Admins set by the deployment's admin_emails can't be demoted here (409), and the
-   * last Admin (team Admins plus admin_emails) can't be demoted or removed (409). Returns the member, when found.
+   * last Admin (team Admins plus admin_emails) can't be demoted or removed (409). With passkeys only Admins who have one
+   * count: the others can't get in. Nobody removes themselves. Returns the member, when found.
    */
-  async function guardAdminChange(memberId, change) {
+  async function guardAdminChange(req, memberId, change, session = null) {
     const team = await iamService.listTeam();
     const members = team.members || [];
     const target = members.find((m) => m.iamId === memberId) || null;
@@ -1192,8 +1195,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (change === 'demote' && email && fixedAdmins.includes(email)) {
       throw httpError(409, "This Admin is set by the deployment's admin_emails input, so the role can't be changed here. Change admin_emails in the project configuration instead.");
     }
+    if (change === 'remove' && email && email === String(session?.email || '').toLowerCase()) {
+      throw httpError(409, 'You can’t remove yourself from the team. Ask another Admin to do it.');
+    }
     const admins = new Set([...members.filter((m) => m.role === 'admin').map((m) => String(m.email || m.iamId).toLowerCase()), ...fixedAdmins]);
     const targetKey = email || String(memberId).toLowerCase();
+    if (passkeyMode) {
+      // Removing someone takes their passkeys too, also from an admin_emails Admin.
+      if (target?.role !== 'admin' && !fixedAdmins.includes(email)) return target;
+      const canGetIn = await passkeys.canGetIn(req);
+      if (![...admins].some((a) => a !== targetKey && canGetIn.has(a))) {
+        throw httpError(409, `Workplane needs at least one other Admin who has a passkey. Make someone else an Admin, and wait until they have signed in, before you ${change === 'remove' ? 'remove' : 'demote'} this one.`);
+      }
+      return target;
+    }
     // An admin_emails Admin stays an Admin after removal from the access groups, so they still count.
     if (target?.role === 'admin' && !fixedAdmins.includes(email)) admins.delete(targetKey);
     else if (target?.role === 'admin') return target;
@@ -2377,10 +2392,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, await passkeys.rename(session, decodeURIComponent(passkeyMatch[1]), (await readJsonBody(req)).name));
         }
         if (passkeyMode && passkeyMatch && method === 'DELETE') {
-          const kept = await passkeys.remove(req, session, decodeURIComponent(passkeyMatch[1]));
+          const { renewed, links } = await passkeys.remove(req, session, decodeURIComponent(passkeyMatch[1]));
           // Their other sessions ended. This one goes on, unless it was made with the passkey that's gone.
-          const cookie = kept ? auth.buildRenewedCookieHeader(kept, isHttps) : auth.buildClearCookieHeader(isHttps);
-          return sendJson(res, 200, { ok: true, signedOut: !kept }, { 'Set-Cookie': cookie });
+          const cookie = renewed ? auth.buildRenewedCookieHeader(renewed, isHttps) : auth.buildClearCookieHeader(isHttps);
+          return sendJson(res, 200, { ok: true, signedOut: !renewed, links }, { 'Set-Cookie': cookie });
+        }
+        // What an Admin did to this person's sign-in (an invite used, a reset), until they say they've seen it.
+        if (passkeyMode && pathname === '/api/me/sign-in-notices' && method === 'GET') return sendJson(res, 200, { notices: await passkeys.notices(session) });
+        if (passkeyMode && pathname === '/api/me/sign-in-notices/seen' && method === 'POST') {
+          return sendJson(res, 200, await passkeys.noticesSeen(session, (await readJsonBody(req)).ids));
         }
 
         if (pathname === '/api/activity' && method === 'GET') {
@@ -3208,15 +3228,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         // whether that person is in the team.
         if (passkeyMode && pathname === '/api/team/sign-in-link' && method === 'POST') {
           requireFreshAdmin(session);
-          const link = await passkeys.createInvite(req, session, (await readJsonBody(req)).email);
-          // null: IBM Cloud couldn't say just now.
-          const inTeam = await auth.canSignIn(link.email).then((role) => role !== 'none').catch(() => null);
-          return sendJson(res, 201, { ...link, inTeam });
+          return sendJson(res, 201, await passkeys.createInvite(req, session, (await readJsonBody(req)).email));
         }
         if (passkeyMode && pathname === '/api/team/reset-sign-in' && method === 'POST') {
           requireFreshAdmin(session);
-          const done = await passkeys.reset(session, (await readJsonBody(req)).email);
-          // Their agents' keys are separate: say how many still work, so an Admin can revoke them too.
+          const { email, keepAgentKeys } = await readJsonBody(req);
+          // Their agents' keys and sign-ins go too, unless the Admin chose to keep them. If that fails the reset is still
+          // done: `agentKeys` says how many still work.
+          const revokeKeys = (whose) => auth.revokeTokensForOwner(whose).catch((err) => (logError('Revoking agent keys after a sign-in reset', err), 0));
+          const done = await passkeys.reset(session, email, keepAgentKeys === true ? undefined : revokeKeys);
           const agentKeys = (await auth.listMcpTokens()).filter((t) => t.active && String(t.ownerEmail || '').toLowerCase() === done.email).length;
           return sendJson(res, 200, { ...done, agentKeys });
         }
@@ -3226,8 +3246,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           requireFreshAdmin(session);
           const body = await readJsonBody(req);
           const memberId = decodeURIComponent(memberMatch[1]);
-          const target = await guardAdminChange(memberId, body.role === 'admin' ? 'promote' : 'demote');
+          const target = await guardAdminChange(req, memberId, body.role === 'admin' ? 'promote' : 'demote');
           const member = await iamService.setMemberRole(memberId, body.role);
+          // Not an Admin any more: so are the invite links they made. (Using one also asks whether its maker still is.)
+          if (passkeyMode && member.role !== 'admin' && target?.email) await passkeys.dropInvites(target.email).catch((err) => logError('Dropping invite links after a role change', err));
           await recordEdit(session, `${body.role === 'admin' ? 'made' : 'changed'} ${target?.email || memberId} ${body.role === 'admin' ? 'an Admin' : 'to a Member'}`, { action: 'team-member' });
           return sendJson(res, 200, { member });
         }
@@ -3235,9 +3257,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (memberMatch && method === 'DELETE') {
           requireFreshAdmin(session);
           const memberId = decodeURIComponent(memberMatch[1]);
-          const removedMember = await guardAdminChange(memberId, 'remove');
+          const removedMember = await guardAdminChange(req, memberId, 'remove', session);
           // First what they sign in with: if that can't be taken away, they're still in the list to try again.
-          if (passkeyMode && removedMember?.email) await passkeys.removePerson(removedMember.email);
+          if (passkeyMode && removedMember?.email) await passkeys.removePerson(session, removedMember.email);
+          else if (removedMember?.email) await forgetPasskeys(store, removedMember.email).catch((err) => logError('Clearing passkeys of a removed person (passkeys are off)', err));
           const out = await iamService.removeMember(memberId);
           if (removedMember?.email) await auth.revokeTokensForOwner(removedMember.email).catch(() => 0);
           await recordEdit(session, `removed ${removedMember?.email || memberId} from the team`, { action: 'team-member' });

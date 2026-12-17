@@ -52,7 +52,7 @@ const SECTION_LABELS = { config: 'console settings', notes: 'team notes', skills
 
 /** A display name that never carries an email address into GitHub. */
 export function displayName(actor) {
-  const raw = String(actor?.name || actor || 'Someone').trim();
+  const raw = String((actor && typeof actor === 'object' ? actor.name || actor.email : actor) || 'Someone').trim();
   const clean = raw.includes('@') ? raw.split('@')[0] : raw;
   return clean.replace(/[\r\n<>]/g, ' ').slice(0, 60) || 'Someone';
 }

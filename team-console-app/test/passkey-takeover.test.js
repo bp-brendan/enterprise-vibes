@@ -1,0 +1,360 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { loadConfig } from '../src/config.js';
+import { createIamService } from '../src/services/ibmIam.js';
+import { PROD_ENV, fakeIamService, startServer } from './helpers.js';
+import { ADMIN, MEMBER, accessGroups, browser, createAuthenticator, firstAdmin, heldOpen, invited, workplane } from './passkey-helpers.js';
+
+// What someone could do with a role, a copied cookie or a link they are about to lose. Most run on two copies of
+// Workplane (`a` and `b`) that share storage: what one copy just did must count at the other at once.
+
+const OTHER = 'second-admin@corp.example';
+const roles = { [ADMIN]: 'admin', [OTHER]: 'admin', [MEMBER]: 'user' };
+const post = (who, path, body) => who.json(path, { method: 'POST', body });
+const link = async (who, email) => {
+  const made = await post(who, '/api/team/sign-in-link', { email });
+  assert.equal(made.status, 201, made.error);
+  return made.url.split('#invite=')[1];
+};
+const reset = (who, email, more = {}) => post(who, '/api/team/reset-sign-in', { email, ...more });
+const remove = (who, email) => who.json(`/api/team/members/IBMid-${email}`, { method: 'DELETE' });
+const twin = (who, srv) => { const c = browser(srv); for (const [k, v] of who.jar) c.jar.set(k, v); return c; };
+
+/** Two copies, and two Admins who are signed in. `meanwhile(srv, act)`: `act` happens just before the next save at `srv`. */
+const pair = (fn, t, options = {}) => workplane(async ({ srv: a, again, ...rest }) => {
+  const b = await again();
+  const admin = await firstAdmin(a);
+  const other = await invited(admin, OTHER, b);
+  const meanwhile = (srv, act) => {
+    const { updatePasskeys } = srv.store;
+    srv.store.updatePasskeys = async (mutator) => {
+      srv.store.updatePasskeys = updatePasskeys;
+      await act();
+      return updatePasskeys(mutator);
+    };
+  };
+  await fn({ a, b, again, admin, other, meanwhile, people: async () => (await a.store.getPasskeys()).accounts.map((x) => x.email).sort(), ...rest });
+}, { t, groups: accessGroups({ ...roles }), ...options });
+
+test('an Admin can’t become another Admin with an invite: whoever has a passkey needs Reset sign-in first', async (t) => {
+  await pair(async ({ a, admin, other }) => {
+    for (const email of [ADMIN, ` ${ADMIN.toUpperCase()}`]) {
+      const tried = await post(other, '/api/team/sign-in-link', { email });
+      assert.deepEqual([tried.status, tried.code, 'url' in tried], [409, 'has_passkey', false]);
+      assert.match(tried.error, /Reset sign-in first/);
+    }
+    // A link from before they had a passkey doesn't work next to it either.
+    const early = await link(admin, MEMBER);
+    await a.store.updatePasskeys((doc) => { doc.invites.find((i) => i.email === MEMBER).email = OTHER; return doc; });
+    for (const tried of [await browser(a).post('link', { invite: early }), await browser(a).create({ invite: early })]) assert.deepEqual([tried.status, tried.code], [403, 'invite_gone']);
+    // Reset, then invite: their own session is over the moment it starts, so it can't happen next to them.
+    assert.equal((await reset(admin, OTHER)).status, 200);
+    assert.equal(await other.me(), 401);
+    assert.equal((await invited(admin, OTHER)).made.status, 200);
+  }, t);
+});
+
+test('a passkey made with the launch link ends an invite waiting for the same person', async (t) => {
+  await workplane(async ({ srv, again, clock }) => {
+    const admin = await firstAdmin(srv);
+    const waiting = await link(admin, OTHER);
+    const next = await again({ BOOTSTRAP_TOKEN: 'another-launch-token', BOOTSTRAP_TOKEN_ISSUED_AT: new Date(clock.at).toISOString(), ADMIN_EMAILS: `${ADMIN},${OTHER}` });
+    assert.equal((await browser(next).create({ launch: 'another-launch-token', email: OTHER })).status, 200);
+    assert.deepEqual((await srv.store.getPasskeys()).invites, []);
+    assert.equal((await browser(srv).post('link', { invite: waiting })).code, 'invite_gone');
+  }, { t, groups: accessGroups({ ...roles }) });
+});
+
+for (const [how, end] of Object.entries({
+  removed: ({ admin }) => remove(admin, OTHER),
+  demoted: ({ admin }) => admin.json(`/api/team/members/IBMid-${OTHER}`, { method: 'PATCH', body: { role: 'user' } }),
+  reset: ({ admin }) => reset(admin, OTHER),
+  'demoted in IBM Cloud itself': async ({ groups }) => { groups.roles.set(OTHER, 'user'); return { status: 200 }; }
+})) {
+  test(`invite links stop working when the Admin who made them is ${how}, also one being used at that moment`, async (t) => {
+    await pair(async (w) => {
+      const { a, b, other, people } = w;
+      const unused = await link(other, MEMBER);
+      const inUse = await link(other, 'new@corp.example');
+      const guest = browser(b);
+      const start = await guest.post('register/start', { invite: inUse });
+      assert.equal(start.status, 200);
+      const answer = createAuthenticator().create(start.options, 'https://workplane.example.com');
+      assert.equal((await end(w)).status, 200);
+      const finished = await guest.post('register/finish', { invite: inUse, credential: answer });
+      assert.deepEqual([finished.status, finished.code], [403, 'invite_gone']);
+      const late = await browser(a).create({ invite: unused });
+      assert.deepEqual([late.status, late.code], [403, 'invite_gone']);
+      assert.equal((await people()).includes(MEMBER), false);
+      assert.deepEqual((await a.store.getPasskeys()).invites, []);
+    }, t);
+  });
+}
+
+test('an invite link is for whoever an Admin still is while it’s saved, and waits when IBM Cloud can’t say', async (t) => {
+  await pair(async ({ a, b, admin, other, groups, meanwhile, people }) => {
+    const invite = await link(other, MEMBER);
+    groups.down = Object.assign(new Error('IAM said 503'), { statusCode: 502, upstream: { status: 503 } });
+    const unsure = await browser(b).create({ invite });
+    assert.equal(unsure.status, 503);
+    assert.equal((await people()).includes(MEMBER), false);
+    groups.down = null;
+    meanwhile(b, () => remove(admin, OTHER));
+    assert.equal((await browser(b).create({ invite })).code, 'invite_gone');
+    // The passkey an Admin made a link with, removed as lost: its links go with it, the Admin's role notwithstanding.
+    assert.equal((await admin.create()).status, 200);
+    const waiting = await link(admin, MEMBER);
+    const spare = (await admin.json('/api/me/passkeys')).passkeys.find((p) => !p.current);
+    const { device } = admin;
+    await a.store.updatePasskeys((doc) => { for (const i of doc.invites) i.pk = spare.id; return doc; });
+    const gone = await admin.json(`/api/me/passkeys/${spare.id}`, { method: 'DELETE' });
+    assert.deepEqual([gone.status, gone.links, gone.signedOut], [200, 1, false]);
+    assert.equal((await browser(a).post('link', { invite: waiting })).code, 'invite_gone');
+    assert.equal((await admin.signIn(device)).status, 200);
+  }, t);
+});
+
+test('a request held open while its sender is removed is refused once it arrives', async (t) => {
+  await pair(async ({ a, b, admin, other, people }) => {
+    const key = await other.json('/api/mcp-tokens', { method: 'POST', body: { label: 'before', ttlDays: 7 } });
+    assert.equal(key.status, 201);
+    const [id] = (await other.json('/api/me/passkeys')).passkeys.map((p) => p.id);
+    const held = [];
+    for (const [method, path, body] of [
+      ['POST', '/api/team/sign-in-link', { email: MEMBER }],
+      ['POST', '/api/team/reset-sign-in', { email: ADMIN }],
+      ['POST', '/api/mcp-tokens', { label: 'after', ttlDays: 90 }],
+      ['POST', '/auth/passkey/register/start', {}],
+      ['PATCH', `/api/me/passkeys/${id}`, { name: 'mine' }],
+      ['DELETE', `/api/team/members/IBMid-${ADMIN}`, {}]
+    ]) held.push([`${method} ${path}`, await heldOpen(other, path, { method, body })]);
+    assert.equal((await remove(admin, OTHER)).status, 200);
+    for (const [what, request] of held) assert.ok([401, 403].includes((await request.finish()).status), what);
+    assert.deepEqual(await people(), [ADMIN]);
+    assert.deepEqual((await a.store.getPasskeys()).invites, []);
+    assert.deepEqual((await b.auth.listMcpTokens()).filter((k) => k.active), []);
+  }, t);
+});
+
+test('whoever makes a change is checked again as it is saved', async (t) => {
+  await pair(async ({ a, b, admin, other, meanwhile, people }) => {
+    const [id] = (await other.json('/api/me/passkeys')).passkeys.map((p) => p.id);
+    const start = await other.post('register/start');
+    const credential = createAuthenticator().create(start.options, 'https://workplane.example.com');
+    const acts = {
+      'invite link': () => post(other, '/api/team/sign-in-link', { email: MEMBER }),
+      reset: () => reset(other, ADMIN),
+      remove: () => remove(other, ADMIN),
+      rename: () => other.json(`/api/me/passkeys/${id}`, { method: 'PATCH', body: { name: 'mine' } }),
+      add: () => other.post('register/finish', { credential }),
+      'remove a passkey': () => other.json(`/api/me/passkeys/${id}`, { method: 'DELETE' }),
+      'put a notice away': () => post(other, '/api/me/sign-in-notices/seen', { ids: ['n_x'] })
+    };
+    const before = await a.store.getPasskeys();
+    for (const [what, act] of Object.entries(acts)) {
+      meanwhile(b, () => reset(admin, OTHER));
+      const tried = await act();
+      assert.deepEqual([tried.status, tried.code], [401, 'signed_out'], what);
+      assert.deepEqual([await people(), (await a.store.getPasskeys()).invites], [[ADMIN], []], what);
+      await a.store.updatePasskeys(() => structuredClone(before)); // everyone back, for the next one
+    }
+  }, t);
+});
+
+test('a copied cookie: of two passkey removals at once only one goes through, and the other session is over', async (t) => {
+  await pair(async ({ a, b, other, meanwhile }) => {
+    for (let i = 0; i < 2; i += 1) assert.equal((await other.create()).status, 200);
+    const [own, ...spare] = (await other.json('/api/me/passkeys')).passkeys;
+    assert.equal(own.current, true);
+    const thief = twin(other, b);
+    const mine = twin(other, a);
+    let first;
+    meanwhile(b, async () => { first = await mine.json(`/api/me/passkeys/${spare[0].id}`, { method: 'DELETE' }); });
+    const second = await thief.json(`/api/me/passkeys/${spare[1].id}`, { method: 'DELETE' });
+    assert.deepEqual([first.status, second.status, second.code], [200, 401, 'signed_out']);
+    assert.equal(await mine.me(), `admin ${OTHER}`);
+    assert.deepEqual([await thief.me(), (await thief.create()).code], [401, 'no_link']);
+    assert.equal((await thief.json('/api/me/avatar', { method: 'PUT', body: { avatarDataUrl: '' } })).status, 401);
+    assert.deepEqual((await a.store.getPasskeys()).accounts.find((x) => x.email === OTHER).passkeys.length, 2);
+  }, t);
+});
+
+test('two Admins resetting or removing each other at once: one of them stays', async (t) => {
+  for (const act of [reset, remove]) {
+    await pair(async ({ a, admin, other, meanwhile, people }) => {
+      let first;
+      meanwhile(other.srv, async () => { first = await act(admin, OTHER); });
+      const second = await act(other, ADMIN);
+      assert.deepEqual([first.status, second.status], [200, 401]);
+      assert.deepEqual([await people(), await admin.me()], [[ADMIN], `admin ${ADMIN}`]);
+      // And with nothing arranged, whichever comes first.
+      const back = await invited(admin, act === reset ? OTHER : MEMBER, other.srv);
+      assert.equal(back.made.status, 200);
+      const both = await Promise.all([act(admin, back.made ? (act === reset ? OTHER : MEMBER) : ''), act(back, ADMIN)]);
+      assert.ok(both.some((r) => r.status === 200) && (await a.store.getPasskeys()).accounts.length === 1, both.map((r) => r.status).join());
+    }, t);
+  }
+});
+
+test('nobody removes themselves, and only Admins who have a passkey count as Admins who are left', async (t) => {
+  await pair(async ({ admin, other, groups, people }) => {
+    for (const who of [admin, other]) {
+      const self = await remove(who, who === admin ? ADMIN : OTHER);
+      assert.deepEqual([self.status, /can’t remove yourself/.test(self.error)], [409, true]);
+    }
+    // Every other Admin is only a name: they never made a passkey.
+    groups.roles.set('never-came@corp.example', 'admin');
+    assert.equal((await remove(admin, OTHER)).status, 200);
+    const demoteSelf = () => admin.json(`/api/team/members/IBMid-${ADMIN}`, { method: 'PATCH', body: { role: 'user' } });
+    assert.equal((await demoteSelf()).status, 409);
+    assert.deepEqual(await people(), [ADMIN]);
+  }, t);
+  // Not in admin_emails: an Admin by access group alone, with the only passkey of any Admin.
+  await pair(async ({ again, other }) => {
+    const later = await again({ ADMIN_EMAILS: 'someone-else@corp.example' });
+    const me = twin(other, later);
+    assert.equal(await me.me(), `admin ${OTHER}`);
+    assert.equal((await remove(me, ADMIN)).status, 200);
+    const step = await me.json(`/api/team/members/IBMid-${OTHER}`, { method: 'PATCH', body: { role: 'user' } });
+    assert.deepEqual([step.status, /at least one other Admin who has a passkey/.test(step.error)], [409, true]);
+  }, t);
+});
+
+test('App ID sign-in: nobody removes themselves either, and removing someone leaves no passkeys for later', async () => {
+  const groups = accessGroups({ ...roles });
+  const srv = await startServer({ ...PROD_ENV, ADMIN_EMAILS: ADMIN }, { iamService: groups.iam });
+  try {
+    await srv.store.updatePasskeys((doc) => {
+      doc.accounts.push({ handle: 'h', email: MEMBER, gen: 0, passkeys: [] }, { handle: 'i', email: OTHER, gen: 0, passkeys: [] });
+      doc.invites.push({ hash: 'x', email: 'y@corp.example', by: MEMBER, createdAt: 'x', expiresAt: '2999-01-01T00:00:00Z' });
+      return doc;
+    });
+    const call = (email) => fetch(`${srv.baseUrl}/api/team/members/IBMid-${email}`, { method: 'DELETE', headers: { cookie: srv.cookieFor(OTHER, 'admin'), Origin: srv.baseUrl } });
+    assert.equal((await call(OTHER)).status, 409);
+    assert.equal((await call(MEMBER)).status, 200);
+    const doc = await srv.store.getPasskeys();
+    assert.deepEqual([doc.accounts.map((a) => a.email), doc.invites], [[OTHER], []]);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Reset sign-in revokes that person’s agent keys too, unless the Admin keeps them', async (t) => {
+  await pair(async ({ a, admin, people }) => {
+    const key = (ownerEmail) => a.auth.createMcpToken({ label: 'k', ttlDays: 30, ownerEmail, ownerName: 'x', ownerRole: 'user', access: 'read' });
+    const works = async ({ token }) => (await fetch(`${a.baseUrl}/mcp`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).status === 200;
+    const [one, two, mine] = [await key(OTHER), await key(OTHER), await key(ADMIN)];
+    const kept = await reset(admin, OTHER, { keepAgentKeys: true });
+    assert.deepEqual([kept.status, kept.revoked, kept.agentKeys, await works(one)], [200, 0, 2, true]);
+    for (const no of ['true', 1, false]) {
+      const again = await reset(admin, OTHER, { keepAgentKeys: no });
+      assert.equal(again.agentKeys, 0, String(no));
+    }
+    assert.deepEqual([await works(one), await works(two), await works(mine)], [false, false, true]);
+    const [entry] = (await admin.json('/api/activity')).entries.filter((e) => / revoked/.test(e.detail));
+    assert.equal(entry.detail, `Reset sign-in for ${OTHER}: 0 passkeys removed, sessions ended, 2 agent keys revoked`);
+    assert.deepEqual(await people(), [ADMIN]);
+  }, t);
+});
+
+test('Activity names the person and the Admin who invited them', async (t) => {
+  await pair(async ({ admin }) => {
+    const added = (await admin.json('/api/activity')).entries.filter((e) => e.action === 'passkey-add');
+    assert.deepEqual(added.map((e) => [e.actor, e.actorEmail, e.detail]), [
+      ['second-admin', OTHER, `Added the passkey "Passkey" for ${OTHER} with the invite link from ${ADMIN}`],
+      ['admin', ADMIN, `Added the passkey "Passkey" for ${ADMIN} with the launch link`]
+    ]);
+    const { activityHeadline } = await import('../public/activityText.js');
+    assert.equal(activityHeadline(added[0]), added[0].detail, 'the heading keeps both names');
+  }, t);
+});
+
+test('the person is told: a reset and an invite, at their next sign-in and in their profile, until each passkey says so', async (t) => {
+  await pair(async ({ a, b, admin, other, clock }) => {
+    const notices = async (who) => (await who.json('/api/me/sign-in-notices')).notices.map((n) => `${n.kind} ${n.by}`);
+    assert.deepEqual(await notices(other), [], 'not about the link they just used themselves');
+    // An Admin takes over: reset, invite, used by the Admin. Then the person gets back in with another Admin's help.
+    await reset(admin, OTHER);
+    const impostor = await invited(admin, OTHER, a);
+    assert.equal(await impostor.me(), `admin ${OTHER}`);
+    const { notices: seen } = await impostor.json('/api/me/sign-in-notices');
+    assert.equal((await post(impostor, '/api/me/sign-in-notices/seen', { ids: seen.map((n) => n.id) })).status, 200);
+    assert.deepEqual(await notices(impostor), []);
+    await reset(admin, OTHER);
+    const back = await invited(admin, OTHER, b);
+    assert.deepEqual(await notices(back), [`reset ${ADMIN}`, `invite ${ADMIN}`, `reset ${ADMIN}`, `invite ${ADMIN}`].slice(0, 4), 'what the impostor put away is still there');
+    const listed = (await back.json('/api/me/passkeys')).notices;
+    assert.equal(listed.length, 5);
+    assert.deepEqual(Object.keys(listed[0]).sort(), ['at', 'by', 'byName', 'id', 'kind']);
+    clock.at += 5 * 60_000;
+    assert.equal((await back.signIn(back.device)).status, 200);
+    assert.equal((await notices(back)).length, 5, 'at the next sign-in also the link they used');
+    const all = (await back.json('/api/me/sign-in-notices')).notices.map((n) => n.id);
+    // Somebody else's can't be put away, and nobody else sees them.
+    assert.equal((await post(admin, '/api/me/sign-in-notices/seen', { ids: all })).status, 200);
+    assert.deepEqual([await notices(admin), (await notices(back)).length], [[], 5]);
+    await post(back, '/api/me/sign-in-notices/seen', { ids: all });
+    assert.deepEqual([await notices(back), (await back.json('/api/me/passkeys')).notices.length], [[], 5]);
+    assert.equal((await browser(a).fetch('/api/me/sign-in-notices')).status, 401);
+    assert.equal((await post(back, '/api/me/sign-in-notices/seen', { ids: 'x' })).status, 200);
+  }, t);
+});
+
+test('someone who left the team in IBM Cloud itself: passkeys and invites go when they’re refused, and don’t come back with them', async (t) => {
+  const down = Object.assign(new Error('IAM said 503'), { statusCode: 502, upstream: { status: 503 } });
+  for (const way of ['session', 'sign-in', 'invite link']) {
+    await pair(async ({ b, admin, groups, clock, people }) => {
+      const invite = way === 'invite link' ? await link(admin, MEMBER) : '';
+      const user = invite ? browser(b) : await invited(admin, MEMBER, b);
+      const tryIt = () => ({ session: () => user.me(), 'sign-in': () => user.signIn(user.device), 'invite link': () => user.post('link', { invite }) })[way]();
+      const left = async () => { const doc = await b.store.getPasskeys(); return !doc.accounts.some((x) => x.email === MEMBER) && !doc.invites.length; };
+      // Not on an outage, nor on an answer that isn't certain.
+      groups.down = down;
+      clock.at += 16 * 60_000;
+      await tryIt();
+      assert.equal(await left(), false, `${way}: outage`);
+      groups.down = null;
+      groups.roles.delete(MEMBER);
+      groups.unsure = true;
+      await tryIt();
+      assert.equal(await left(), false, `${way}: not certain`);
+      groups.unsure = false;
+      clock.at += 61_000;
+      await tryIt();
+      assert.equal(await left(), true, way);
+      groups.roles.set(MEMBER, 'user');
+      const after = invite ? await user.create({ invite }) : await user.signIn(user.device);
+      assert.equal(after.code, invite ? 'invite_gone' : 'refused');
+      assert.equal(await user.me(), 401);
+      assert.deepEqual(await people(), [ADMIN, OTHER].sort());
+    }, t);
+  }
+});
+
+test('IBM Cloud: someone left only when both groups are read in full and every member has an address', async () => {
+  const config = { ...loadConfig({ ...PROD_ENV, ADMIN_EMAILS: ADMIN }), accountId: 'a' };
+  const world = { users: [['IBMid-1', MEMBER]], admins: [['IBMid-2', OTHER]], account: null };
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const iam = createIamService(config, {
+    iamClient: { isConfigured: () => true, getAccessToken: async () => 't' },
+    fetchImpl: async (url) => {
+      if (url.includes('/users?')) return world.account === 'down' ? json({}, 503) : json({ resources: [...world.users, ...world.admins].filter(([, e]) => e !== world.account).map(([iam_id, email]) => ({ iam_id, email })) });
+      const list = url.includes(encodeURIComponent(config.adminsAccessGroupId)) ? world.admins : world.users;
+      if (world.group === 'down') return json({}, 500);
+      return json({ members: list.map(([iam_id]) => ({ iam_id, type: 'user' })) });
+    }
+  });
+  const gone = (email) => iam.isNotInTeam(email);
+  assert.deepEqual([await gone(MEMBER), await gone(OTHER), await gone(ADMIN), await gone(''), await gone('left@corp.example')], [false, false, false, false, true]);
+  world.account = OTHER; // a member nobody can put an address to
+  assert.equal(await gone('left@corp.example'), false);
+  world.account = 'down';
+  await assert.rejects(gone('left@corp.example'));
+  world.account = null;
+  world.users = Array.from({ length: 100 }, (_, i) => [`IBMid-x${i}`, `p${i}@corp.example`]);
+  assert.equal(await gone('left@corp.example'), false, 'there may be more than one page');
+  world.users = [];
+  world.group = 'down';
+  await assert.rejects(gone('left@corp.example'));
+});

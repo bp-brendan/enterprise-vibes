@@ -11,14 +11,23 @@ export const LAUNCH = 'launch-token-for-tests';
 
 /** IBM Cloud access groups a test can change: email → 'admin' | 'user'. `down`: what asking IAM throws. */
 export function accessGroups(roles = { [ADMIN]: 'admin', [MEMBER]: 'user' }) {
-  const groups = { roles: new Map(Object.entries(roles)), down: null, names: [] };
+  const groups = { roles: new Map(Object.entries(roles)), down: null, unsure: false, names: [] };
   groups.iam = fakeIamService({
     resolveMembership: async (email) => {
       if (groups.down) throw groups.down;
       return groups.roles.get(email) || 'none';
     },
+    // Certain only while `unsure` is off: half an answer from IBM Cloud must not count as having left.
+    isNotInTeam: async (email) => {
+      if (groups.down) throw groups.down;
+      return !groups.unsure && !groups.roles.has(email);
+    },
     listAccountUsers: async () => groups.names,
     listTeam: async () => ({ usersGroupId: 'ug', adminsGroupId: 'ag', members: [...groups.roles].map(([email, role]) => ({ iamId: `IBMid-${email}`, email, name: email, role })) }),
+    setMemberRole: async (id, role) => {
+      groups.roles.set(id.replace('IBMid-', ''), role);
+      return { iamId: id, role };
+    },
     removeMember: async (id) => {
       groups.roles.delete(id.replace('IBMid-', ''));
       return { ok: true, iamId: id };

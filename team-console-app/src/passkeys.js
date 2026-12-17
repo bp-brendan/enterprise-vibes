@@ -22,11 +22,17 @@ import {
  * and the IAM access groups on every request (auth.js), so a passkey, or an invite, gives nobody access by itself.
  *
  * Everything is in _meta/passkeys.json, changed only by conditional writes (store.updatePasskeys):
- *   accounts    [{ handle, email, gen, passkeys: [...] }]. `gen` goes up when a passkey is removed: sessions carry it
- *   invites     [{ hash, email, createdAt, expiresAt, by }]: SHA-256 of the link's secret, at most one per person
+ *   accounts    [{ handle, email, gen, admitted, passkeys: [...] }]. `gen` goes up when a passkey is removed: sessions
+ *               carry it. `admitted`: they were in the team when they signed in, so leaving it takes the passkeys away
+ *   invites     [{ hash, email, createdAt, expiresAt, by, acc, pk, inTeam }]: SHA-256 of the link's secret, at most one per
+ *               person. `by`, `acc` and `pk`: the Admin who made it, who must still be one, with that passkey, when it's used
+ *   notices     [{ id, email, kind, by, byName, at, pk, seenBy }]: an invite or a reset that person should know about
  *   launchUsed  SHA-256 of the launch links already used
  *   answered    ids of the requests a sign-in or registration has used, until they expire (single use on every instance)
  * None of it goes to AI, MCP, the team repo or members.
+ *
+ * Whoever changes something is looked up again inside the write (`actor`): of two changes at once, the one whose session
+ * the other just ended is refused.
  */
 
 export const PASSKEY_MAX = 10;
@@ -36,12 +42,15 @@ const CACHE_MS = 30 * 1000;
 const MAX_NAME = 60;
 const MAX_USED_LAUNCH_LINKS = 20;
 const MAX_INVITES = 200;
+const NOTICE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+const NOTICES_PER_PERSON = 20;
+const MAX_NOTICES = 1000;
 const RP_NAME = 'Workplane';
 const SECRET_RE = /^[A-Za-z0-9_-]{43}$/;
 const EMAIL_RE = /^[^\s@<>"',;]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,120}[a-z0-9])?$/;
 
 const SIGN_IN_REFUSED = "That passkey can't be used to sign in here. Try another one, or ask an Admin for a new invite link if it was removed.";
-const INVITE_GONE = 'This invite link no longer works: it was already used, replaced by a newer one, or is more than 7 days old. Ask an Admin for a new one.';
+const INVITE_GONE = 'This invite link no longer works: it was already used or replaced, is more than 7 days old, or the Admin who made it can’t invite people any more. Ask an Admin for a new one.';
 
 /** An error the page can act on: `code` goes to the browser with the message. */
 export function passkeyError(status, code, message) {
@@ -56,10 +65,27 @@ const normalEmail = (raw) => String(raw ?? '').trim().toLowerCase();
 /** The account a passkey session belongs to (sessionGuard.js asks). */
 export const accountOf = (doc, claims) => doc.accounts.find((a) => a.handle === claims.acc) || null;
 
+/** Takes away what someone signs in with, their invite link, and the links they made. Returns how many passkeys went. */
+function forgetIn(doc, email) {
+  const removed = doc.accounts.find((a) => a.email === email)?.passkeys.length || 0;
+  doc.accounts = doc.accounts.filter((a) => a.email !== email);
+  doc.invites = doc.invites.filter((i) => i.email !== email && i.by !== email);
+  return removed;
+}
+
+/** For someone removed while this Workplane signs people in with App ID: nothing is left for if passkeys are turned on again. */
+export async function forgetPasskeys(store, rawEmail) {
+  const email = normalEmail(rawEmail);
+  const about = (doc) => doc.accounts.some((a) => a.email === email) || doc.invites.some((i) => i.email === email || i.by === email);
+  if (email && about(await store.getPasskeys())) await store.updatePasskeys((doc) => (forgetIn(doc, email), doc));
+}
+
 export function createPasskeyManager(config, {
   store,
   now = () => Date.now(),
   checkLaunchLink = async () => ({ ok: false, code: 'disabled', status: 404 }),
+  roleOf = async () => 'none', // 'admin', 'user' or 'none', as IBM Cloud says now; throws when it can't say
+  hasLeft = async () => false, // true only when IBM Cloud is sure that this person isn't in the team
   guard = () => null, // sessionGuard.js: signs, says whether a sign-in is recent, and forgets what it knew after a change
   record = async () => {} // Activity
 } = {}) {
@@ -142,8 +168,24 @@ export function createPasskeyManager(config, {
       current.invites = current.invites.filter((i) => Date.parse(i.expiresAt) > now());
       return mutator(current);
     }).finally(() => guard().forget());
-    cache = { at: now(), doc };
+    cache = doc && { at: now(), doc };
     return doc;
+  }
+
+  /** In a write: the account of whoever is making the change, while the session they do it with is still good. */
+  function actor(doc, session) {
+    const account = accountOf(doc, session);
+    if (!account || (account.gen ?? 0) !== (session.gen ?? 0) || !account.passkeys.some((p) => p.recordId === session.pk)) {
+      throw passkeyError(401, 'signed_out', 'You’ve been signed out. Sign in again first.');
+    }
+    return account;
+  }
+
+  /** In a write: tells someone, at their next sign-in and in their profile, what an Admin did to how they sign in. */
+  function tell(doc, email, notice) {
+    const recent = (doc.notices || []).filter((n) => now() - Date.parse(n.at) < NOTICE_TTL_MS);
+    const theirs = [{ id: `n_${crypto.randomBytes(6).toString('base64url')}`, email, at: iso(now()), seenBy: [], ...notice }, ...recent.filter((n) => n.email === email)].slice(0, NOTICES_PER_PERSON);
+    doc.notices = [...theirs, ...recent.filter((n) => n.email !== email)].slice(0, MAX_NOTICES);
   }
 
   const byEmail = (doc, email) => doc.accounts.find((a) => a.email === email) || null;
@@ -160,7 +202,7 @@ export function createPasskeyManager(config, {
 
   async function note(action, who, detail) {
     log(action, { email: who.email, detail });
-    await record(action, who, detail).catch((err) => logError('Activity log', err));
+    await record(action, { email: who.email, name: who.name || who.email }, detail).catch((err) => logError('Activity log', err));
   }
 
   // ---------- creating a passkey: launch link, invite link, or a recent passkey sign-in ----------
@@ -193,7 +235,12 @@ export function createPasskeyManager(config, {
       const hash = sha256Hex(invite);
       const doc = await load({ fresh: true });
       const found = doc.invites.find((i) => i.hash === hash && Date.parse(i.expiresAt) > now());
-      if (!found) throw gone();
+      // For someone new: whoever has a passkey already needs Reset sign-in first, which ends what they had.
+      if (!found || byEmail(doc, found.email)?.passkeys.length) throw gone();
+      if (found.inTeam && (await hasLeft(found.email))) {
+        await leftTeam(found.email);
+        throw gone();
+      }
       return { by: 'invite', hash, email: found.email, account: byEmail(doc, found.email) };
     }
     if (session?.method !== 'passkey') throw passkeyError(403, 'no_link', 'Open your link again to create a passkey.');
@@ -251,19 +298,28 @@ export function createPasskeyManager(config, {
     };
     let dropped = null;
     let account = null;
-    await change((doc) => {
+    let inviter = '';
+    await change(async (doc) => {
       dropped = null;
+      inviter = '';
       markAnswered(doc, state);
       account = byEmail(doc, who.email);
       if (who.by === 'launch') {
         if (doc.launchUsed.includes(who.hash)) throw passkeyError(403, 'launch_used', 'This launch link has already been used. Sign in with your passkey instead.');
         doc.launchUsed = [who.hash, ...doc.launchUsed].slice(0, MAX_USED_LAUNCH_LINKS);
       } else if (who.by === 'invite') {
-        if (!doc.invites.some((i) => i.hash === who.hash && i.email === who.email)) throw passkeyError(403, 'invite_gone', INVITE_GONE);
-        doc.invites = doc.invites.filter((i) => i.hash !== who.hash);
-      } else if (!account?.passkeys.some((p) => p.recordId === who.hash)) {
-        throw passkeyError(403, 'confirm', "Confirm it's you with your passkey first.");
+        const link = doc.invites.find((i) => i.hash === who.hash && i.email === who.email);
+        if (!link || account?.passkeys.length) throw passkeyError(403, 'invite_gone', INVITE_GONE);
+        doc.invites = doc.invites.filter((i) => i !== link);
+        // The Admin who made it may have left, lost the role or lost that passkey since. Then the link goes, unused.
+        const from = accountOf(doc, link);
+        if (!from?.passkeys.some((p) => p.recordId === link.pk) || (await roleOf(link.by)) !== 'admin') return doc;
+        inviter = link.by;
+        tell(doc, who.email, { kind: 'invite', by: link.by, byName: link.byName, pk: recordNew.recordId });
+      } else {
+        actor(doc, proof.session);
       }
+      if (who.by !== 'invite') doc.invites = doc.invites.filter((i) => i.email !== who.email);
       if (account && account.handle !== state.h) throw startAgain();
       if (!account) {
         account = { handle: state.h, email: who.email, gen: 0, passkeys: [] };
@@ -280,7 +336,11 @@ export function createPasskeyManager(config, {
       account.passkeys.push(recordNew);
       return doc;
     });
-    const how = { launch: 'with the launch link', invite: 'with an invite link', session: 'in their profile' }[who.by];
+    if (who.by === 'invite' && !inviter) {
+      log('invite-refused', { email: who.email, reason: 'inviter' });
+      throw passkeyError(403, 'invite_gone', INVITE_GONE);
+    }
+    const how = { launch: `for ${who.email} with the launch link`, invite: `for ${who.email} with the invite link from ${inviter}`, session: 'in their profile' }[who.by];
     await note('passkey-add', who, `Added the passkey "${recordNew.name}" ${how}${dropped ? `, in place of "${dropped.name}"` : ''}`);
     if (who.by === 'launch') {
       // Also in the marker App ID sign-in reads, in case the sign-in method changes back.
@@ -352,17 +412,72 @@ export function createPasskeyManager(config, {
     return { method: 'passkey', pk: recordId, acc: account.handle, gen: account.gen ?? 0, at: now() };
   }
 
+  /** They got in, so they are in the team: from now on, leaving it takes their passkeys away. */
+  async function markAdmitted({ account }) {
+    if (account.admitted) return;
+    await change((doc) => {
+      const current = doc.accounts.find((a) => a.handle === account.handle);
+      if (!current || current.admitted) return null;
+      current.admitted = true;
+      return doc;
+    });
+  }
+
+  /**
+   * Someone who was in the team isn't any more, and it wasn't done in Manage team: what they sign in with goes, so that
+   * being added again starts from nothing. A passkey made before its owner was ever added waits for that instead.
+   */
+  async function leftTeam(rawEmail) {
+    const email = normalEmail(rawEmail);
+    let removed = null;
+    await change((doc) => {
+      removed = null;
+      const account = byEmail(doc, email);
+      if (!account?.admitted && !doc.invites.some((i) => i.inTeam && i.email === email)) return null;
+      removed = forgetIn(doc, email);
+      return doc;
+    });
+    if (removed !== null) log('passkeys-dropped', { email, removed, reason: 'left_team' });
+  }
+
   // ---------- someone's own passkeys ----------
+
+  /** What an Admin did to this person's sign-in. The address is only theirs through the session, so never by request. */
+  const noticesFor = (doc, email) => (doc.notices || []).filter((n) => n.email === email && now() - Date.parse(n.at) < NOTICE_TTL_MS);
+  const publicNotice = ({ id, kind, by, byName, at }) => ({ id, kind, by, byName: byName || by, at });
+
+  /**
+   * To show when they come in: not the invite this very browser just used, and until they say they've seen it with the
+   * passkey they're using. So someone else with a passkey of theirs can't put it away for them.
+   */
+  async function notices(session) {
+    const doc = await load({ fresh: true });
+    const justMade = (n) => n.pk === session.pk && session.at - Date.parse(n.at) < 60_000;
+    return noticesFor(doc, normalEmail(session.email)).filter((n) => !n.seenBy.includes(session.pk) && !justMade(n)).map(publicNotice);
+  }
+
+  async function noticesSeen(session, ids) {
+    const seen = new Set((Array.isArray(ids) ? ids : []).slice(0, NOTICES_PER_PERSON).map(String));
+    await change((doc) => {
+      const { email } = actor(doc, session);
+      const fresh = (doc.notices || []).filter((n) => n.email === email && seen.has(n.id) && !n.seenBy.includes(session.pk));
+      for (const n of fresh) n.seenBy = [...n.seenBy, session.pk].slice(-PASSKEY_MAX);
+      return fresh.length ? doc : null;
+    });
+    return { ok: true };
+  }
 
   const notFound = () => passkeyError(404, 'not_found', 'That passkey is not in your list any more.');
 
   async function list(req, session) {
     const { rpId } = place(req);
+    const doc = await load({ fresh: true });
     return {
       max: PASSKEY_MAX,
-      passkeys: (accountOf(await load({ fresh: true }), session)?.passkeys || []).map((p) => ({
+      passkeys: (accountOf(doc, session)?.passkeys || []).map((p) => ({
         id: p.recordId, name: p.name, createdAt: p.createdAt, lastUsedAt: p.lastUsedAt, current: p.recordId === session.pk, worksHere: p.rpId === rpId
-      }))
+      })),
+      notices: noticesFor(doc, normalEmail(session.email)).map(publicNotice)
     };
   }
 
@@ -371,7 +486,7 @@ export function createPasskeyManager(config, {
     if (!name) throw passkeyError(400, 'name', 'Enter a name for this passkey.');
     guard().assertFresh(session);
     await change((doc) => {
-      const passkey = accountOf(doc, session)?.passkeys.find((p) => p.recordId === recordId);
+      const passkey = actor(doc, session).passkeys.find((p) => p.recordId === recordId);
       if (!passkey) throw notFound();
       passkey.name = name;
       return doc;
@@ -380,17 +495,18 @@ export function createPasskeyManager(config, {
   }
 
   /**
-   * Removes one of someone's passkeys, never the last that works at this address, and ends their sessions. Returns the
-   * cookie value this session goes on with, or null when it was made with that passkey.
+   * Removes one of someone's passkeys, never the last that works at this address, and ends their sessions and the invite
+   * links made with it. `renewed`: the cookie value this session goes on with, or null when it was made with that passkey.
    */
   async function remove(req, session, recordId) {
     const { rpId } = place(req);
     guard().requireRecent(guard().assertFresh(session)); // as for adding one: a browser left open isn't enough
     let gen = 0;
     let name = '';
+    let links = 0;
     await change((doc) => {
-      const account = accountOf(doc, session);
-      const passkey = account?.passkeys.find((p) => p.recordId === recordId);
+      const account = actor(doc, session);
+      const passkey = account.passkeys.find((p) => p.recordId === recordId);
       if (!passkey) throw notFound();
       if (passkey.rpId === rpId && account.passkeys.filter((p) => p.rpId === rpId).length < 2) {
         throw passkeyError(409, 'last_passkey', "This is your only passkey, so it can't be removed: you would be locked out. Add another one first.");
@@ -399,10 +515,13 @@ export function createPasskeyManager(config, {
       account.gen = (account.gen ?? 0) + 1;
       gen = account.gen;
       name = passkey.name;
+      const kept = doc.invites.filter((i) => i.pk !== recordId);
+      links = doc.invites.length - kept.length;
+      doc.invites = kept;
       return doc;
     });
-    await note('passkey-remove', session, `Removed the passkey "${name}"; their other sessions ended`);
-    return session.pk === recordId ? null : guard().renew(session, { gen });
+    await note('passkey-remove', session, `Removed the passkey "${name}"; their other sessions ended${links ? `, and ${links === 1 ? 'an invite link' : `${links} invite links`} made with it` : ''}`);
+    return { renewed: session.pk === recordId ? null : guard().renew(session, { gen }), links };
   }
 
   // ---------- people: Admins only (server.js) ----------
@@ -415,47 +534,71 @@ export function createPasskeyManager(config, {
     return email;
   }
 
-  /** A new one-time invite link for someone. It replaces their previous one; passkeys they have stay. */
+  /**
+   * A one-time invite link for someone without a passkey. It replaces their previous one. Someone who has a passkey needs
+   * Reset sign-in first: otherwise the link would quietly make another way in as them, next to their own.
+   */
   async function createInvite(req, session, rawEmail) {
     const { origin } = place(req);
     const email = someoneElse(session, rawEmail, 'This is your own address. Add another passkey in your profile instead.');
     const secret = crypto.randomBytes(32).toString('base64url');
     const expiresAt = iso(now() + INVITE_TTL_MS);
+    // null: IBM Cloud couldn't say just now.
+    const inTeam = await roleOf(email).then((role) => role !== 'none', () => null);
     await change((doc) => {
+      const me = actor(doc, session);
+      if (byEmail(doc, email)?.passkeys.length) throw passkeyError(409, 'has_passkey', `${email} already has a passkey. If they can’t use it any more, use Reset sign-in first, then create the link.`);
       const others = doc.invites.filter((i) => i.email !== email);
       if (others.length >= MAX_INVITES) throw passkeyError(409, 'too_many', `There are already ${MAX_INVITES} invite links waiting. Each works for 7 days.`);
-      doc.invites = [...others, { hash: sha256Hex(secret), email, createdAt: iso(now()), expiresAt, by: normalEmail(session.email) }];
+      doc.invites = [...others, { hash: sha256Hex(secret), email, createdAt: iso(now()), expiresAt, by: me.email, byName: cleanName(session.name), acc: me.handle, pk: session.pk, inTeam: inTeam === true }];
       return doc;
     });
     await note('signin-link', session, `Created an invite link for ${email}`);
     // The secret is after the "#", which browsers never send: it stays out of access logs and Referer.
-    return { email, url: `${origin}/auth/passkey#invite=${secret}`, expiresAt };
+    return { email, url: `${origin}/auth/passkey#invite=${secret}`, expiresAt, inTeam };
   }
 
-  function forget(email) {
-    let had = 0;
-    return change((doc) => {
-      had = byEmail(doc, email)?.passkeys.length || 0;
-      const pending = doc.invites.some((i) => i.email === email);
-      if (!byEmail(doc, email) && !pending) return doc;
-      doc.accounts = doc.accounts.filter((a) => a.email !== email);
-      doc.invites = doc.invites.filter((i) => i.email !== email);
-      return doc;
-    }).then(() => had);
-  }
-
-  /** Removes someone's passkeys and invite link, which ends their sessions: a session needs its passkey. */
-  async function reset(session, rawEmail) {
+  /** Removes someone's passkeys, invite link and the links they made, which ends their sessions: a session needs its passkey. */
+  async function reset(session, rawEmail, revokeKeys = async () => 0) {
     const email = someoneElse(session, rawEmail, "You can't reset your own sign-in. Remove a passkey in your profile, or ask another Admin.");
-    const removed = await forget(email);
-    await note('signin-reset', session, `Reset sign-in for ${email}: ${removed === 1 ? '1 passkey' : `${removed} passkeys`} removed, sessions ended`);
-    return { email, removed };
+    let removed = 0;
+    await change((doc) => {
+      const me = actor(doc, session);
+      removed = forgetIn(doc, email);
+      if (removed) tell(doc, email, { kind: 'reset', by: me.email, byName: cleanName(session.name) });
+      return doc;
+    });
+    const revoked = await revokeKeys(email);
+    await note('signin-reset', session, `Reset sign-in for ${email}: ${removed === 1 ? '1 passkey' : `${removed} passkeys`} removed, sessions ended${revoked ? `, ${revoked === 1 ? '1 agent key' : `${revoked} agent keys`} revoked` : ''}`);
+    return { email, removed, revoked };
   }
 
   /** Someone is removed from the team: what they signed in with goes too, so being added again starts from nothing. */
-  async function removePerson(rawEmail) {
+  async function removePerson(session, rawEmail) {
     const email = normalEmail(rawEmail);
-    return email ? forget(email) : 0;
+    if (!email) return;
+    await change((doc) => {
+      actor(doc, session);
+      forgetIn(doc, email);
+      return doc;
+    });
+  }
+
+  /** Someone isn't an Admin any more: the invite link for them and the ones they made stop working; their passkeys stay. */
+  async function dropInvites(rawEmail) {
+    const email = normalEmail(rawEmail);
+    await change((doc) => {
+      const kept = doc.invites.filter((i) => i.email !== email && i.by !== email);
+      if (kept.length === doc.invites.length) return null;
+      doc.invites = kept;
+      return doc;
+    });
+  }
+
+  /** The people with a passkey that works at this address. */
+  async function canGetIn(req) {
+    const { rpId } = place(req);
+    return new Set((await load({ fresh: true })).accounts.filter((a) => a.passkeys.some((p) => p.rpId === rpId)).map((a) => a.email));
   }
 
   /** [{ email, passkeys, inviteExpiresAt }] for Manage team. */
@@ -484,6 +627,6 @@ export function createPasskeyManager(config, {
   }
 
   return {
-    isHttps, originOf, authorize, registerStart, registerFinish, signInStart, signInFinish, sessionFor, clearCeremony, list, rename, remove, createInvite, reset, removePerson, peopleStatus, launchLinkUsed, status
+    isHttps, originOf, authorize, registerStart, registerFinish, signInStart, signInFinish, sessionFor, clearCeremony, list, rename, remove, markAdmitted, leftTeam, notices, noticesSeen, createInvite, reset, removePerson, dropInvites, canGetIn, peopleStatus, launchLinkUsed, status
   };
 }

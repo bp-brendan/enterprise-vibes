@@ -107,6 +107,7 @@ export const PEOPLE_ONLY = new Set([
   // Passkeys: someone's own, and an Admin's invite links and resets.
   'PATCH /api/me/passkeys/:id',
   'DELETE /api/me/passkeys/:id',
+  'POST /api/me/sign-in-notices/seen',
   'POST /api/team/sign-in-link',
   'POST /api/team/reset-sign-in',
   'POST /api/mcp-tokens',

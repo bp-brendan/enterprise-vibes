@@ -1,6 +1,8 @@
 import { httpError, logError } from '../errors.js';
 import { plainText, keepUpstream, upstreamError } from '../upstream.js';
 
+const PAGE_SIZE = 100; // members read of an access group
+
 const DEMO_MEMBERS = [
   { iamId: 'IBMid-6620001BF', email: 'alex@workplane.example', name: 'Alex B.', role: 'admin', status: 'ACTIVE' },
   { iamId: 'IBMid-6620002MK', email: 'maya@workplane.example', name: 'Maya K.', role: 'admin', status: 'ACTIVE' },
@@ -101,7 +103,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
 
   async function listGroupMembers(groupId) {
     if (!groupId) return [];
-    const res = await iamFetch(`${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(groupId)}/members?type=user&limit=100`);
+    const res = await iamFetch(`${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(groupId)}/members?type=user&limit=${PAGE_SIZE}`);
     if (!res.ok) {
       throw upstreamError('IAM Access Groups', res, { bodyText: await res.text().catch(() => ''), message: `IAM listGroupMembers failed (${res.status})` });
     }
@@ -202,6 +204,21 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     const match = team.members.find((m) => String(m.email || '').toLowerCase() === target);
     if (!match) return { role: 'none', iamId: '' };
     return { role: match.role === 'admin' ? 'admin' : 'user', iamId: match.iamId || '' };
+  }
+
+  /**
+   * True only when IBM Cloud is certain that this person is in neither access group. listTeam() makes do without names and
+   * addresses when User Management doesn't answer, which is fine for showing a list but can hide someone: here that, a
+   * list that may go on, or a member nobody can put an address to, means "not certain". Throws when IAM can't be asked.
+   */
+  async function isNotInTeam(email) {
+    const target = String(email || '').trim().toLowerCase();
+    if (!target || config.demoMode || !teamReady() || config.adminEmails.includes(target)) return false;
+    const groups = await Promise.all([config.usersAccessGroupId, config.adminsAccessGroupId].filter(Boolean).map(listGroupMembers));
+    const users = await listAccountUsers();
+    const emailOf = new Map(users.map((u) => [u.iamId, u.email]));
+    const emails = groups.flat().map((m) => emailOf.get(m.iam_id) || String(m.email || '').toLowerCase());
+    return groups.every((g) => g.length < PAGE_SIZE) && emails.every((e) => e && e !== target);
   }
 
   async function resolveRole(email) {
@@ -377,6 +394,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     listAccountUsers,
     resolveMembership,
     resolveMember,
+    isNotInTeam,
     iamIdFor,
     resolveRole,
     addMember,

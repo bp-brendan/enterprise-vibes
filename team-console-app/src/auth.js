@@ -256,7 +256,10 @@ export function createAuthManager(
     }
     if (!config.demoMode) {
       const { role: membership, grace: iamGrace } = await membershipWithGrace(payload.email, payload.role === 'admin' ? 'admin' : 'user');
-      if (membership === 'none') return null;
+      if (membership === 'none') {
+        await dropIfLeft(payload.email);
+        return null;
+      }
       return { ...payload, role: membership, isBrowser: true, ...(iamGrace ? { iamGrace } : {}) };
     }
     const role = await resolveMembershipForEmail(payload.email, payload.role || 'user');
@@ -736,11 +739,37 @@ export function createAuthManager(
     }
   }
 
+  /** True only when IBM Cloud says for certain that this person isn't in the team: never on an outage or half an answer. */
+  async function hasLeft(email) {
+    if (membershipUnconfigured() || config.adminEmails.includes(email) || !iamService?.isNotInTeam) return false;
+    try {
+      return await iamService.isNotInTeam(email);
+    } catch (err) {
+      logError('Asking IBM Cloud whether someone left the team', err);
+      return false;
+    }
+  }
+
+  const askedIfLeft = new Map(); // email → when: a browser that keeps trying costs one question a minute
+
+  /** Someone with a passkey was refused because they aren't in the team: if they left it, their passkeys go (passkeys.js). */
+  async function dropIfLeft(rawEmail) {
+    const email = String(rawEmail || '').toLowerCase();
+    if (!passkeyMode || now() - (askedIfLeft.get(email) ?? -Infinity) < 60_000) return;
+    if (askedIfLeft.size > 1000) askedIfLeft.clear();
+    askedIfLeft.set(email, now());
+    if (await hasLeft(email)) await passkeys.leftTeam(email).catch((err) => logError('Dropping the passkeys of someone who left', err));
+  }
+
   /** The session payload for someone who just used (or created) this passkey, or null when they aren't in the team. */
   async function signInWithPasskey(start, used) {
     const { email } = used;
     const role = await canSignIn(email);
-    if (role === 'none') return null;
+    if (role === 'none') {
+      await dropIfLeft(email);
+      return null;
+    }
+    await passkeys.markAdmitted(used);
     return { ...(await createSessionPayload(start, email, await displayNameFor(email), 'passkey', role)), ...passkeys.sessionFor(used) };
   }
 
@@ -970,6 +999,7 @@ export function createAuthManager(
     safeReturnTo,
     signInWithPasskey,
     canSignIn,
+    hasLeft,
     listMcpTokens,
     listConnectedAgents,
     createMcpToken,

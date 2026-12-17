@@ -100,6 +100,7 @@ export function activityHeadline(entry) {
       return tidy(detail.replace(/\s+to (replace|regenerate)\b.*$/i, (_, w) => (w.toLowerCase() === 'replace' ? ' (regenerated)' : '')));
     case 'signin-link':
     case 'signin-reset':
+    case 'passkey-add':
       return detail; // only Admins see these, and whose sign-in it was is the point
     case 'allowance-request':
       return tidy(detail.split('. ')[0]);

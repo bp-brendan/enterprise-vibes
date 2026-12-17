@@ -1315,7 +1315,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       for (let attempt = 0; attempt < MAX_CONFLICT_RETRIES; attempt += 1) {
         const { doc, current } = await readStrict(key, empty, valid);
         if (current && !current.etag) throw signInUnavailable(key, new Error('The file came without an ETag'));
-        const changed = mutator(doc);
+        const changed = await mutator(doc);
         if (!changed) return null;
         const next = { ...changed, updatedAt: new Date().toISOString() };
         try {

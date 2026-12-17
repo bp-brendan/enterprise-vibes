@@ -136,10 +136,10 @@ test('invite links: for one person, once, and the role is whatever the access gr
     groups.roles.delete(MEMBER);
     assert.equal(await user.me(), 401);
     const refused = await user.signIn(made.device);
-    assert.deepEqual([refused.status, refused.code], [403, 'not_in_team']);
+    assert.deepEqual([refused.status, refused.code], [401, 'refused']);
     assert.equal(refused.res.headers.getSetCookie().some((c) => c.includes('tc_session')), false);
-    groups.roles.set(MEMBER, 'user');
-    assert.equal((await user.signIn(made.device)).status, 200);
+    groups.roles.set(MEMBER, 'user'); // added again: a new link, not the old passkey
+    assert.equal((await user.signIn(made.device)).status, 401);
 
     // Replaced, expired and made-up links all get the same answer.
     const first = secretOf((await admin.json('/api/team/sign-in-link', { method: 'POST', body: { email: MEMBER } })).url);
@@ -147,7 +147,7 @@ test('invite links: for one person, once, and the role is whatever the access gr
     const says = async (invite) => { const r = await browser(srv).post('link', { invite }); return `${r.status} ${r.code} ${r.error}`; };
     const gone = await says('A'.repeat(43));
     assert.equal(await says(first), gone);
-    assert.equal((await browser(srv).post('link', { invite: next })).hasPasskey, true, 'a new link keeps the passkeys they have');
+    assert.equal((await browser(srv).post('link', { invite: next })).hasPasskey, false);
     clock.at += 7 * 24 * 3600 * 1000;
     for (const bad of [next, '', null, {}, 'short', secret]) assert.equal(await says(bad), gone);
   }, { t });
@@ -218,7 +218,7 @@ test('only Admins make invite links and reset sign-in: not members, agents, App 
     for (const p of ['sign-in-link', 'reset-sign-in']) assert.equal((await admin.json(`/api/team/${p}`, { method: 'POST', body: { email: MEMBER } })).code, 'confirm');
     assert.equal((await admin.signIn(user.device, { ask: { confirm: true } })).code, 'other_person');
     assert.equal((await admin.signIn(admin.device, { ask: { confirm: true } })).status, 200);
-    assert.equal((await admin.json('/api/team/sign-in-link', { method: 'POST', body: { email: MEMBER } })).status, 201);
+    assert.equal((await admin.json('/api/team/sign-in-link', { method: 'POST', body: { email: 'z@corp.example' } })).status, 201);
   }, { t });
 });
 
@@ -229,12 +229,13 @@ test('reset sign-in: passkeys, sessions and a waiting link are gone; being remov
     const elsewhere = browser(srv);
     await elsewhere.signIn(user.device);
     await srv.auth.createMcpToken({ label: 'k', ttlDays: 7, ownerEmail: MEMBER, ownerName: 'U', ownerRole: 'user', access: 'read' });
-    const waiting = secretOf((await admin.json('/api/team/sign-in-link', { method: 'POST', body: { email: MEMBER } })).url);
-    const seen = (await admin.json('/api/team')).signIn.find((p) => p.email === MEMBER);
-    assert.equal(seen.passkeys, 1);
-    assert.ok(Date.parse(seen.inviteExpiresAt) > Date.now());
+    const waiting = secretOf((await admin.json('/api/team/sign-in-link', { method: 'POST', body: { email: 'new@corp.example' } })).url);
+    const { signIn } = await admin.json('/api/team');
+    assert.equal(signIn.find((p) => p.email === MEMBER).passkeys, 1);
+    assert.ok(Date.parse(signIn.find((p) => p.email === 'new@corp.example').inviteExpiresAt) > Date.now());
+    assert.equal((await admin.json('/api/team/reset-sign-in', { method: 'POST', body: { email: 'new@corp.example' } })).removed, 0);
     const done = await admin.json('/api/team/reset-sign-in', { method: 'POST', body: { email: MEMBER } });
-    assert.deepEqual([done.status, done.removed, done.agentKeys], [200, 1, 1]);
+    assert.deepEqual([done.status, done.removed, done.revoked, done.agentKeys], [200, 1, 1, 0]);
     assert.deepEqual([await user.me(), await elsewhere.me(), await admin.me()], [401, 401, `admin ${ADMIN}`]);
     assert.deepEqual([(await user.signIn(user.device)).code, (await browser(srv).post('link', { invite: waiting })).code], ['refused', 'invite_gone']);
     assert.equal((await admin.json('/api/team')).signIn.some((p) => p.email === MEMBER), false);
@@ -412,9 +413,9 @@ test('Activity: Admins see links, resets and passkeys; members, agents, Ask, the
       `signin-link | ${ADMIN} | Created an invite link for ${gone}`,
       `passkey-remove | ${MEMBER} | Removed the passkey "Spare key"; their other sessions ended`,
       `passkey-add | ${MEMBER} | Added the passkey "Spare key" in their profile`,
-      `passkey-add | ${MEMBER} | Added the passkey "Passkey" with an invite link`,
+      `passkey-add | ${MEMBER} | Added the passkey "Passkey" for ${MEMBER} with the invite link from ${ADMIN}`,
       `signin-link | ${ADMIN} | Created an invite link for ${MEMBER}`,
-      `passkey-add | ${ADMIN} | Added the passkey "Passkey" with the launch link`
+      `passkey-add | ${ADMIN} | Added the passkey "Passkey" for ${ADMIN} with the launch link`
     ]);
     const doc = await stored(srv);
     const key = (owner, role) => srv.auth.createMcpToken({ label: role, ttlDays: 7, ownerEmail: owner, ownerName: role, ownerRole: role, access: 'read' });
