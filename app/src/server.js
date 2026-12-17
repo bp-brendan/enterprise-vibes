@@ -28,12 +28,16 @@ import { createWatsonxProject } from './watsonxProject.js';
 import {
   ALLOWED_EXTENSIONS,
   MAX_UPLOAD_BODY_BYTES,
+  MAX_ZIP_FILES,
   createZip,
   extractZip,
   getMimeType,
   sanitizeRelativePath
 } from './zip.js';
 
+/** `baseSha` in a save: the SHA-256 of the file it starts from, or null when there's none yet. */
+const isBaseSha = (v) => v === undefined || v === null || /^[0-9a-f]{64}$/.test(v);
+const BASE_SHA_HELP = 'baseSha must be the SHA-256 of the file you started from (hex), or null for a new file';
 const MAX_FORM_BODY = 8 * 1024;
 // /_data request bodies: one document (64 KB of fields) plus JSON overhead.
 const MAX_DATA_BODY = MAX_DOC_BYTES + 8 * 1024;
@@ -1416,6 +1420,7 @@ export function createApp(overrides = {}, deps = {}) {
         '/token-meter.js': ['token-meter.js', 'application/javascript; charset=utf-8'],
         '/ai-edits.js': ['ai-edits.js', 'application/javascript; charset=utf-8'],
         '/pick-file.js': ['pick-file.js', 'application/javascript; charset=utf-8'],
+        '/shared-parts.js': ['shared-parts.js', 'application/javascript; charset=utf-8'],
         '/revibe.js': ['revibe.js', 'application/javascript; charset=utf-8'],
         '/login.js': ['login.js', 'application/javascript; charset=utf-8'],
         '/icon.svg': ['icon.svg', 'image/svg+xml; charset=utf-8']
@@ -1613,6 +1618,11 @@ export function createApp(overrides = {}, deps = {}) {
 
     // Who is making this change, recorded with the version it creates.
     const actor = session.method === 'agent-token' ? { kind: 'agent', name: session.tokenLabel || 'Agent' } : { kind: 'owner' };
+    // The studio marks edits it applied from the AI assistant (owner only; agents are always "agent").
+    const editActor = (body) =>
+      session.isOwnerBrowser && body.via === 'ai'
+        ? { kind: 'ai', name: typeof body.model === 'string' ? body.model : 'watsonx.ai' }
+        : actor;
 
     const ownerOnly = (what) =>
       sendJson(res, 403, { error: `${what} can only be managed by the owner in the studio (agent tokens are not allowed).` });
@@ -1874,15 +1884,26 @@ export function createApp(overrides = {}, deps = {}) {
       }
       // Optional: save only if the file still has this SHA-256 (null: only if there's no such file). Without it, always save.
       const { baseSha } = body;
-      if (baseSha !== undefined && baseSha !== null && !/^[0-9a-f]{64}$/.test(baseSha)) {
-        return sendJson(res, 400, { error: 'baseSha must be the SHA-256 of the file you started from (hex), or null for a new file' });
+      if (!isBaseSha(baseSha)) return sendJson(res, 400, { error: BASE_SHA_HELP });
+      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary, { actor: editActor(body), baseSha });
+      return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
+    }
+
+    // Several files in one save and one version: all of them, or (a refused `baseSha`, the Carbon check) none.
+    if (pathname === '/api/site/files' && method === 'PUT') {
+      const body = await readJsonBody(req);
+      const list = Array.isArray(body.files) ? body.files : [];
+      if (!list.length || list.length > MAX_ZIP_FILES) return sendJson(res, 400, { error: `files must be a list of 1 to ${MAX_ZIP_FILES} { path, content, baseSha? }` });
+      const files = [];
+      for (const f of list) {
+        const filePath = String(f?.path || '').trim();
+        if (!filePath || !(typeof f.content === 'string' || f.content === null)) {
+          return sendJson(res, 400, { error: 'Each file needs a path, and string content (or null to delete it)' });
+        }
+        if (!isBaseSha(f.baseSha)) return sendJson(res, 400, { error: `${filePath}: ${BASE_SHA_HELP}` });
+        files.push({ path: filePath, content: f.content === null ? null : Buffer.from(f.content, 'utf8'), baseSha: f.baseSha });
       }
-      // The studio marks edits it applied from the AI assistant (owner only; agents are always "agent").
-      const editActor =
-        session.isOwnerBrowser && body.via === 'ai'
-          ? { kind: 'ai', name: typeof body.model === 'string' ? body.model : 'watsonx.ai' }
-          : actor;
-      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary, { actor: editActor, baseSha });
+      const manifest = await storage.updateFiles(files, body.summary, { actor: editActor(body) });
       return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
     }
 
@@ -2052,7 +2073,8 @@ export function createApp(overrides = {}, deps = {}) {
         modelId: body.modelId,
         template: typeof body.template === 'string' ? body.template : undefined,
         attachments: body.attachments,
-        problems: body.problems
+        problems: body.problems,
+        part: body.part
       });
       return sendJson(res, 200, result);
     }

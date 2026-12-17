@@ -1609,6 +1609,9 @@ input:disabled {
 .wx-msg-links .link-btn { padding: 0; justify-content: flex-start; text-align: left; }
 .wx-file-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .wx-file-choices .bx-btn { max-width: 100%; overflow-wrap: anywhere; }
+.wx-page-list { margin: 8px 0 0; padding: 0 0 0 16px; max-height: 12rem; overflow-y: auto; overflow-wrap: anywhere; }
+.wx-page-list:focus-visible { outline: 2px solid var(--cds-focus, #fff); outline-offset: 2px; }
+.wx-page-note { margin: 8px 0 0; }
 
 /* Versions: who, pin, compare */
 .version-item--pinned { border-left: 3px solid var(--cds-interactive, #0f62fe); }

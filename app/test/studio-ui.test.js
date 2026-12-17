@@ -158,7 +158,7 @@ test('studio UI: one header — brand, preview controls, Launch, Work with AI, �
   assert.match(bar, /<a id="openSiteBtn"[^>]*aria-label="Launch your site \(opens in a new tab\)"[\s\S]*?<span class="hdr-label">Launch<\/span>/);
   assert.match(css, /\.studio-body \.shell-header\.hdr-compact \.flyout-toggle \.hdr-label/);
   // Overflow: header-layout.js decides; studio.js measures with a ResizeObserver and moves whole items into ⋮.
-  assert.match(html, /<script src="\/header-layout\.js" defer><\/script>\s*<script src="\/agent-prompt\.js" defer><\/script>\s*<script src="\/token-meter\.js" defer><\/script>\s*<script src="\/ai-edits\.js" defer><\/script>\s*<script src="\/pick-file\.js" defer><\/script>\s*<script src="\/studio\.js" defer><\/script>/);
+  assert.match(html, /<script src="\/header-layout\.js" defer><\/script>\s*<script src="\/agent-prompt\.js" defer><\/script>\s*<script src="\/token-meter\.js" defer><\/script>\s*<script src="\/ai-edits\.js" defer><\/script>\s*<script src="\/pick-file\.js" defer><\/script>\s*<script src="\/shared-parts\.js" defer><\/script>\s*<script src="\/studio\.js" defer><\/script>/);
   assert.match(js, /HL\.planActions\(items, togglesBox\.clientWidth \+ 0\.5\)/);
   assert.match(js, /new ResizeObserver\(\(\) => layoutHeaderUtils\(\)\)\.observe\(shellHeader\)/);
   assert.match(js, /\[role\^="menuitem"\]/, '⋮ keyboard navigation covers menuitem and menuitemradio');

@@ -894,6 +894,120 @@ test('PUT /api/site/file: optional baseSha saves only over the file that was rea
   });
 });
 
+test('PUT /api/site/files: several files in one version, or none of them', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({ localDataDir: dir, designSystem: 'carbon', designEnforcement: 'enforce' });
+    try {
+      const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+      const put = (files, extra) => fetch(`${srv.baseUrl}/api/site/files`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ files, ...extra }) });
+      const read = async (p) => { const r = await fetch(`${srv.baseUrl}/api/site/file?path=${p}`); return r.ok ? r.text() : null; };
+      const versions = async () => (await (await fetch(`${srv.baseUrl}/api/site/versions`)).json()).versions;
+      for (const bad of [undefined, [], [{ path: 'a.txt' }], [{ path: '', content: 'x' }], [{ path: 'a.txt', content: 'x', baseSha: 'no' }], [{ path: 'a.txt', content: 'x' }, { path: './a.txt', content: 'y' }], [{ path: 'index.html', content: null }]]) {
+        assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
+      }
+      const before = (await versions()).length;
+      const saved = await put([{ path: 'a.txt', content: 'one', baseSha: null }, { path: 'team/b.txt', content: 'two', baseSha: null }], { summary: 'Both', via: 'ai', model: 'm' });
+      assert.equal(saved.status, 200);
+      const list = await versions();
+      assert.deepEqual([list.length, list[0].summary, list[0].actor], [before + 1, 'Both', { kind: 'ai', name: 'm' }]);
+      // One of them changed: neither is saved.
+      const stale = await put([{ path: 'a.txt', content: 'new', baseSha: sha('one') }, { path: 'team/b.txt', content: 'new', baseSha: sha('old') }]);
+      assert.deepEqual([stale.status, (await stale.json()).code], [409, 'file_changed']);
+      // One page fails the Carbon check: nothing is saved.
+      const refused = await put([{ path: 'a.txt', content: 'new' }, { path: 'bad.html', content: '<!doctype html><html lang="en"><head><title>x</title></head><body><button>x</button></body></html>' }]);
+      assert.equal(refused.status, 422);
+      assert.ok((await refused.json()).designReport.errors > 0);
+      assert.deepEqual([await read('a.txt'), await read('team/b.txt'), await read('bad.html')], ['one', 'two', null]);
+      // Deleted, with another change.
+      assert.equal((await put([{ path: 'a.txt', content: null, baseSha: sha('one') }, { path: 'team/b.txt', content: 'three', baseSha: sha('two') }])).status, 200);
+      assert.deepEqual([await read('a.txt'), await read('team/b.txt'), (await versions()).length], [null, 'three', before + 2]);
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+test('watsonx.ai /api/vibe with a shared part: only that piece is sent and counted, and a broken answer changes nothing', async () => {
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'mock-cr-jwt', 'utf8');
+    const asked = [];
+    let reply;
+    const start = (extra = {}) => startTestServer({
+      localDataDir: dir, trustedProfileId: 'Profile-wx', crTokenPath: crPath, watsonxEnabled: true, watsonxMock: false,
+      watsonxUrl: 'https://us-south.ml.cloud.ibm.com', watsonxProjectId: 'wx-proj-123', watsonxMonthlyTokenLimit: 300000, ...extra
+    }, {
+      fetchImpl: async (url, init) => {
+        if (url === 'https://iam.cloud.ibm.com/identity/token') return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }));
+        const { messages } = JSON.parse(init.body);
+        asked.push(messages);
+        return new Response(JSON.stringify({ choices: [{ message: { content: reply(messages) } }] })); // no usage: the app's own estimate counts
+      }
+    });
+    const nav = '<nav>\n  <a href="index.html" aria-current="page">Home</a>\n  <script>menu("long script")</script>\n</nav>';
+    const page = `<!doctype html><html lang="en"><head><title>Home</title></head><body>\n${nav}\n<main>${'<p>Long page text.</p>\n'.repeat(400)}</main></body></html>`;
+    const at = page.indexOf(nav);
+    const part = { kind: 'menu', from: at, to: at + nav.length, pages: 5, sitePages: [{ path: 'index.html', title: 'Home' }, { path: 'pricing.html', title: 'Pricing\nplans' }] };
+    const srv = await start();
+    const vibe = (body, of = srv) => fetch(`${of.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ prompt: 'Add Pricing to the menu', filePath: 'index.html', fileContent: page, part, ...body }) });
+    const used = async () => (await (await fetch(`${srv.baseUrl}/api/posture`)).json()).watsonx.usage.totalTokens;
+    const piece = (m) => /```\n([\s\S]*?)\n```/.exec(m[1].content)[1];
+    try {
+      const link = '<a href="pricing.html">Pricing</a>\n';
+      reply = (m) => `Added Pricing.\n\`\`\`html\n${piece(m).replace('</nav>', `${link}</nav>`)}\n\`\`\``;
+      const res = await (await vibe({})).json();
+      assert.equal(res.code, nav.replace('</nav>', `${link}</nav>`), 'the whole piece, with its script');
+      assert.equal(res.summary, 'Added Pricing.');
+      const sent = asked[0].map((m) => m.content).join('\n');
+      assert.doesNotMatch(sent, /Long page text|long script/);
+      assert.match(sent, /menu \(<nav>\) that 5 of its pages share[\s\S]*Pages on this site: index\.html \(Home\), pricing\.html \(Pricing plans\)[\s\S]*Requested change: Add Pricing/);
+      const small = await used();
+      assert.equal(small, res.usage.totalTokens);
+      assert.ok(small < 900, `${small} tokens`);
+      reply = (m) => `Added.\n\`\`\`html\n${piece(m)}<!-- x -->\n\`\`\``;
+      assert.equal((await vibe({ part: undefined })).status, 200);
+      assert.ok(await used() - small > 5 * small, 'a whole page costs many times as much');
+
+      // Without a code fence, and with words around it.
+      reply = (m) => `Added Pricing.\n${piece(m).replace('</nav>', `${link}</nav>`)}\nAnything else?`;
+      assert.equal((await (await vibe({})).json()).code, nav.replace('</nav>', `${link}</nav>`));
+      for (const [why, answer] of Object.entries({
+        'not closed': (m) => piece(m).replace('</nav>', ''),
+        'script gone': (m) => piece(m).replace(/<script.*?<\/script>/, ''),
+        'a whole page': (m) => `<!doctype html><html><body>${piece(m)}</body></html>`,
+        'unbalanced': (m) => piece(m).replace('</a>', '')
+      })) {
+        reply = (m) => `Done.\n\`\`\`html\n${answer(m)}\n\`\`\``;
+        const broken = await vibe({});
+        assert.equal(broken.status, 502, why);
+        assert.match((await broken.json()).error, /menu that .* isn't complete HTML .*nothing was changed/, why);
+      }
+      for (const bad of [{ ...part, from: 0 }, { ...part, to: 5 }, { ...part, kind: 'toString' }, {}]) assert.equal((await vibe({ part: bad })).status, 400, JSON.stringify(bad));
+    } finally {
+      await srv.close();
+    }
+
+    // Carbon: the piece is checked in its page, and only its own errors are sent back for repair.
+    const carbon = await start({ designSystem: 'carbon', designEnforcement: 'enforce', localDataDir: path.join(dir, 'carbon') });
+    try {
+      const html = (await (await fetch(`${carbon.baseUrl}/api/carbon/templates/shell-dashboard`)).json()).html.replace('<h1', '<button>old trouble</button><h1');
+      const header = /<cds-header-nav [\s\S]*?<\/cds-header-nav>/.exec(html)[0];
+      const from = html.indexOf(header);
+      const item = (tag) => `<${tag} href="pricing">Pricing</${tag}>`;
+      asked.length = 0;
+      reply = (m) => `Added.\n\`\`\`html\n${header.replace('</cds-header-nav>', `${item(m.length > 2 ? 'cds-header-nav-item' : 'cds-header-nav-thing')}</cds-header-nav>`)}\n\`\`\``;
+      const res = await (await vibe({ fileContent: html, part: { ...part, from, to: from + header.length } }, carbon)).json();
+      assert.deepEqual([asked.length, res.carbon.repaired, res.designReport.errors], [2, true, 0]);
+      assert.match(res.code, /<cds-header-nav-item href="pricing">/);
+      assert.match(asked[1][3].content, /line 5: .*cds-header-nav-thing/, 'counted from the start of the piece');
+      assert.doesNotMatch(asked[1][3].content, /<button>/);
+      assert.doesNotMatch(asked[0].map((m) => m.content).join(''), /old trouble/);
+    } finally {
+      await carbon.close();
+    }
+  });
+});
+
 test('a save with baseSha that is refused never goes live, also when two instances save at once (Object Storage)', async () => {
   const objects = new Map();
   const etagOf = (buf) => `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
@@ -943,6 +1057,16 @@ test('a save with baseSha that is refused never goes live, also when two instanc
   once('_meta/manifest.json', () => b.updateSingleFile('styles.css', 'css 3', '', { baseSha: sha('their css') }));
   await refused(a.updateSingleFile('new.html', 'mine', '', { baseSha: null }));
   assert.equal(live('new.html'), null);
+
+  // Several files: the second one is refused, so the first is taken back.
+  const both = (css) => a.updateFiles([{ path: 'about.html', content: 'mine', baseSha: sha('theirs') }, { path: 'styles.css', content: 'mine', baseSha: sha(css) }], '');
+  once('live/styles.css', () => b.updateSingleFile('styles.css', 'css 4', '', { baseSha: sha('css 3') }));
+  await refused(both('css 3'));
+  assert.deepEqual([live('about.html'), live('styles.css')], ['theirs', 'css 4']);
+  once('_meta/manifest.json', () => b.updateSingleFile('other.css', 'x', '', { baseSha: null }));
+  await refused(both('css 4'));
+  assert.deepEqual([live('about.html'), live('styles.css')], ['theirs', 'css 4']);
+  await b.deleteSingleFile('other.css');
 
   // A deleted file whose object stayed behind: what can be read can be saved over.
   objects.set('live/old.html', Buffer.from('left over'));

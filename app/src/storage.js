@@ -618,10 +618,10 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
   }
 
   /**
-   * Writes one live file only if it is still the object that was read (`guard.live`, null when there was none), so a
+   * Writes one live file only if it is still the object that was read (`live`, null when there was none), so a
    * refused save never goes live, also when another instance saves at the same time. Returns how to take it back.
    */
-  async function putGuarded({ path: safePath, live }, buf) {
+  async function putGuarded(safePath, live, buf) {
     const key = `live/${safePath}`;
     const mime = getMimeType(safePath);
     const { etag } = await backend.putObject(key, buf, mime, live ? { ifMatch: live.etag } : { ifNoneMatch: '*' });
@@ -670,11 +670,12 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const fileMetaList = [];
 
     // 1. Write the new live objects and the snapshot BEFORE removing anything stale.
-    //    A guarded save (meta.guard) touches one live file, conditionally and after the snapshot: see putGuarded.
+    //    A guarded save (meta.guards: path → the live object that was read) touches only those live files, conditionally
+    //    and after the snapshot: see putGuarded.
     for (const [safePath, buf] of normalized.entries()) {
       const mime = getMimeType(safePath);
       // (An index.html made up above isn't in fileMap: it is always written.)
-      if (!meta.guard || (safePath !== meta.guard.path && !fileMap.has(safePath))) await backend.putObject(`live/${safePath}`, buf, mime);
+      if (!meta.guards || (!meta.guards.has(safePath) && !fileMap.has(safePath))) await backend.putObject(`live/${safePath}`, buf, mime);
       await backend.putObject(`versions/${versionId}/files/${safePath}`, buf, mime);
       fileMetaList.push({
         path: safePath,
@@ -703,7 +704,19 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     };
 
     await writeJson(`versions/${versionId}/manifest.json`, manifest);
-    const takeBack = meta.guard ? await putGuarded(meta.guard, normalized.get(meta.guard.path)) : null;
+    const written = []; // how to take back each guarded file that went live
+    const takeBack = async () => {
+      for (const undo of written.reverse()) await undo();
+    };
+    for (const [safePath, live] of meta.guards || []) {
+      if (!normalized.has(safePath)) continue; // deleted: see 3
+      try {
+        written.push(await putGuarded(safePath, live, normalized.get(safePath)));
+      } catch (err) {
+        await takeBack(); // all of the files, or none
+        throw err;
+      }
+    }
 
     // 2. Commit the manifest (conditional on the ETag we read, where the backend supports it).
     const conditions = current.exists
@@ -712,7 +725,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     try {
       await writeJson(MANIFEST_KEY, manifest, conditions);
     } catch (err) {
-      if (takeBack && err.statusCode === 409) await takeBack();
+      if (err.statusCode === 409) await takeBack();
       throw err;
     }
 
@@ -785,31 +798,50 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return attachDesignReport(manifest, designReport);
   }
 
-  async function updateSingleFile(relPath, contentBuffer, summary, { actor, baseSha } = {}) {
+  const updateSingleFile = (relPath, contentBuffer, summary, { actor, baseSha } = {}) =>
+    updateFiles([{ path: relPath, content: contentBuffer, baseSha }], summary, { actor });
+
+  /**
+   * Saves one or more files as one version: all of them or none. `content: null` deletes a file. With a `baseSha`, a
+   * file is only replaced if it's still the one that was read (null: only if there's none).
+   */
+  async function updateFiles(list, summary, { actor } = {}) {
     assertWritable();
-    const safePath = sanitizeRelativePath(relPath);
-    const buf = Buffer.isBuffer(contentBuffer) ? contentBuffer : Buffer.from(String(contentBuffer), 'utf8');
-    const designReport = designGate.check([[safePath, buf]], { source: 'editor' });
+    const changes = new Map();
+    const shas = new Map();
+    for (const { path: relPath, content, baseSha } of list) {
+      const safePath = sanitizeRelativePath(relPath);
+      if (changes.has(safePath)) throw httpError(400, `${safePath} is in this save twice`);
+      if (content === null && safePath === 'index.html') throw httpError(400, 'Cannot delete entry file index.html');
+      changes.set(safePath, content === null || Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8'));
+      if (baseSha !== undefined) shas.set(safePath, baseSha);
+    }
+    if (!changes.size) throw httpError(400, 'Nothing to save');
+    const designReport = designGate.check([...changes].filter(([, buf]) => buf !== null), { source: 'editor' });
     await ensureInitialized();
     const manifest = await lock.run(async () => {
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
       const files = await loadLiveUnlocked(current.value);
-      let guard;
-      if (baseSha !== undefined) {
+      const guards = new Map();
+      for (const safePath of shas.size ? changes.keys() : []) {
         // The object itself, like GET /api/site/file: a deleted file's object can outlive the manifest.
         const live = await backend.getObjectWithEtag(`live/${safePath}`);
-        guard = { path: safePath, live };
-        if ((live ? crypto.createHash('sha256').update(live.body).digest('hex') : null) !== baseSha) {
+        guards.set(safePath, live);
+        if (shas.has(safePath) && (live ? crypto.createHash('sha256').update(live.body).digest('hex') : null) !== shas.get(safePath)) {
           throw Object.assign(httpError(409, `${safePath} changed since you read it, so nothing was saved. Read it again first.`), { code: 'file_changed' });
         }
       }
-      files.set(safePath, buf);
+      for (const [safePath, buf] of changes) {
+        if (buf === null) files.delete(safePath);
+        else files.set(safePath, buf);
+      }
+      const [first] = changes.keys();
       return saveUnlocked(files, {
         source: 'editor',
-        summary: summary || `Updated ${safePath}`,
+        summary: summary || (changes.size > 1 ? `Updated ${changes.size} files` : `Updated ${first}`),
         actor,
-        ...(guard ? { guard, onlyAfter: current.value.versionId } : {})
+        ...(guards.size ? { guards, onlyAfter: current.value.versionId } : {})
       });
     });
     return attachDesignReport(manifest, designReport);
@@ -1237,6 +1269,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     getAllLiveFiles,
     saveSiteFiles,
     updateSingleFile,
+    updateFiles,
     deleteSingleFile,
     listVersions,
     getVersion,

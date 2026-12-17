@@ -87,6 +87,14 @@ test('pick a file: looks go to the stylesheet only when it holds all the styles 
     assert.deepEqual(pick(m, { contents: sheet }), { path: 'contact.html' }, m);
   }
   assert.deepEqual(pick('Make the about page darker', { contents: sheet }), { path: 'about.html' }, 'a named page wins');
+  // Every page, and they share one stylesheet.
+  const all = Object.fromEntries(Object.entries(contents).map(([p, text]) => [p, p.endsWith('.html') ? page(p, '<link rel="stylesheet" href="styles.css">') : text]));
+  for (const m of ['Make every page darker', 'Use a warmer palette on the whole site', 'Bigger buttons on all pages']) {
+    assert.deepEqual(pick(m, { contents: all }), { path: 'styles.css' }, m);
+    assert.deepEqual(pick(m), { ask: pages }, `styles in the pages: ${m}`);
+    assert.deepEqual(pick(m, { contents: { ...all, 'about.html': contents['about.html'] } }), { ask: pages }, `one page with its own: ${m}`);
+  }
+  assert.deepEqual(pick('Add a dark banner to every page', { contents: all }), { ask: pages }, 'content is not in the stylesheet');
   for (const head of ['<link rel="stylesheet" href="styles.css"><style>h1{}</style>', '<link rel="stylesheet" href="/_carbon/1/x.css"><link rel="stylesheet" href="styles.css">', '<link rel="stylesheet" href="gone.css">']) {
     assert.deepEqual(pick(pills[1], { contents: linked(head) }), { path: 'contact.html' }, head);
   }

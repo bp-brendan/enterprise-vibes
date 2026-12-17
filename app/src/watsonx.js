@@ -1,3 +1,4 @@
+import '../public/shared-parts.js'; // the studio's own code for pieces that pages share: it sets globalThis.SharedParts
 import { RESPONSIVE_PROMPT_SHORT } from './responsive.js';
 import { createDesignGate, getCarbonTemplate } from './carbon/index.js';
 import { buildCarbonSystemPrompt, buildRepairPrompt, pickTemplateForPrompt, selectFamilies } from './carbon/prompt.js';
@@ -113,6 +114,66 @@ export function looksTruncated(code, currentContent, finishReason) {
   if (finishReason === 'length' || finishReason === 'max_tokens') return true;
   const closes = (t) => /<\/html\s*>\s*$/i.test(String(t || '').trim());
   return closes(currentContent) && !/<\/(?:html|body)\s*>/i.test(String(code || ''));
+}
+
+const MAX_LISTED_PAGES = 40;
+/**
+ * One piece of a page (a header, menu or footer that several pages share) as the AI gets it. `part` says where it is in
+ * `page`: `{ kind, from, to, pages, sitePages }`. Scripts, big drawings and embedded images are held back.
+ */
+function readPiece(part, page, prompt) {
+  const { check, hold, restore, LABELS } = globalThis.SharedParts;
+  const { kind, from, to } = part;
+  const html = Number.isInteger(from) && Number.isInteger(to) && from >= 0 ? page.slice(from, to) : '';
+  if (!Object.hasOwn(LABELS, kind) || check(html, html).html !== html) {
+    throw httpError(400, 'part must give the kind, and the place (from, to) of one whole element in fileContent.');
+  }
+  const { html: sent, kept } = hold(html, { drawings: !/\b(?:logo|icon|svg|drawing|symbol|image)s?\b/i.test(prompt) });
+  const name = /^<([^\s/>]+)/.exec(html)[1].toLowerCase();
+  const line = (s) => String(s ?? '').replace(/[\s`]+/g, ' ').trim().slice(0, 100);
+  const sitePages = (Array.isArray(part.sitePages) ? part.sitePages : []).slice(0, MAX_LISTED_PAGES).map((p) => `${line(p?.path)}${line(p?.title) ? ` (${line(p.title)})` : ''}`);
+  const firstLine = page.slice(0, from).split('\n').length;
+  return {
+    sent, kept, name, sitePages,
+    label: LABELS[kind],
+    pages: Math.max(2, Number(part.pages) || 2),
+    inPage: (code) => page.slice(0, from) + code + page.slice(to),
+    /** The answer, as it goes into the pages: `{ html }`, or `{ problem }` when it isn't a whole, sound piece any more. */
+    read(code) {
+      const whole = restore(code, kept);
+      return whole === null ? { problem: 'a script in it is missing or changed' } : check(html, whole);
+    },
+    /** Of a check of the page, only what's in the piece, with line numbers counted from its start. */
+    report(full, code) {
+      if (!full) return full;
+      const last = firstLine + code.split('\n').length;
+      const violations = full.violations.filter((v) => v.line >= firstLine && v.line < last).map((v) => ({ ...v, line: v.line - firstLine + 1 }));
+      const errors = violations.filter((v) => v.severity === 'error').length;
+      return { ...full, ok: errors === 0, errors, warnings: violations.length - errors, violations };
+    }
+  };
+}
+
+/** What the AI is told about a piece, instead of the instructions for a whole file. */
+function pieceInstructions(piece, targetPath) {
+  return [
+    `You get one piece of a website: the ${piece.label} (<${piece.name}>) that ${piece.pages} of its pages share, as it is in "${targetPath}". The studio copies your version into all of them.`,
+    `First say what you changed in one short sentence, with no heading or introduction. Then give the complete updated piece, from <${piece.name}> to </${piece.name}>, in a single fenced code block, with nothing else of the page.`,
+    'Change only what is asked. Keep the rest as it is: the order, the class names, the links and which item is marked as the current page.',
+    `Write links to other pages the way the piece does, as seen from "${targetPath}".`,
+    'You do not see the CSS. Reuse the class names in the piece, and add a style attribute only for a look they do not give.',
+    ...(piece.kept.length ? ['Anything with data-keep stands for longer code: leave it exactly as it is.'] : [])
+  ];
+}
+
+/** The piece in a reply without a code fence: from its start tag to its last end tag. */
+function extractPiece(reply, piece) {
+  const text = String(reply || '').trim();
+  if (text.includes('```')) return extractCodeFromReply(text, piece.sent);
+  const start = text.search(new RegExp(`<${piece.name}[\\s>]`, 'i'));
+  const end = text.toLowerCase().lastIndexOf(`</${piece.name}>`);
+  if (start < 0) return { code: piece.sent, summary: cleanSummary(text) || 'No changes returned by model.' };
+  return { code: end > start ? text.slice(start, end + piece.name.length + 3) : text.slice(start), summary: cleanSummary(text.slice(0, start)) || 'Applied the watsonx.ai code update.' };
 }
 
 export const MAX_VIBE_FILE_BYTES = 200 * 1024; // 200 KB
@@ -333,7 +394,11 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     return { contentText, usage, modelUsed, finishReason };
   }
 
-  async function generateEdit({ prompt, filePath, fileContent, modelId, template, attachments, problems }) {
+  /**
+   * Asks the AI for a new version of a file, or, with `part`, of one piece that several pages share: then only that piece
+   * is sent, `fileContent` is the page it's in (to check it in its place), and `code` in the answer is the new piece.
+   */
+  async function generateEdit({ prompt, filePath, fileContent, modelId, template, attachments, problems, part }) {
     if (!config.watsonxEnabled) {
       throw httpError(400, 'The AI assistant is turned off for this studio. The owner can turn it on in IBM Cloud Projects.');
     }
@@ -347,17 +412,21 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     }
     const targetPath = String(filePath || 'index.html').slice(0, 200);
     let content = String(fileContent || '');
+    const piece = part && typeof part === 'object' ? readPiece(part, content, trimmedPrompt) : null;
+    const page = content;
+    if (piece) content = piece.sent;
+    const what = piece ? 'piece' : 'file';
 
     // Carbon mode: ground the model in Carbon components; optionally start from a Carbon template.
     const carbonMode = designGate.system === 'carbon' && /\.html?$/i.test(targetPath);
     let templateUsed = null;
-    if (carbonMode && (template || !content.trim())) {
+    if (carbonMode && !piece && (template || !content.trim())) {
       const wanted = template ? String(template) : pickTemplateForPrompt(trimmedPrompt);
       const tpl = getCarbonTemplate(wanted);
       if (!tpl) throw httpError(400, `Unknown Carbon template "${String(template).slice(0, 40)}".`);
       content = tpl.html;
       templateUsed = tpl.name;
-    } else if (template) {
+    } else if (template && !piece) {
       throw httpError(400, 'Carbon templates are only available when the studio runs in Carbon mode (design_system = carbon).');
     }
 
@@ -372,9 +441,11 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
 
     const selectedModel = ALLOWED_MODEL_SET.has(modelId) ? modelId : (ALLOWED_MODEL_SET.has(config.watsonxModelId) ? config.watsonxModelId : DEFAULT_MODEL_ID);
 
-    const families = carbonMode ? selectFamilies(trimmedPrompt, content) : [];
+    const families = carbonMode ? selectFamilies(trimmedPrompt, content, piece ? { min: 1, max: 3 } : {}) : [];
     const systemInstruction = carbonMode
-      ? buildCarbonSystemPrompt({ targetPath, families })
+      ? buildCarbonSystemPrompt({ targetPath, families, piece: piece && pieceInstructions(piece, targetPath) })
+      : piece
+      ? ['You are Enterprise Vibes AI, an expert front-end web assistant running on IBM watsonx.ai.', ...pieceInstructions(piece, targetPath)].join(' ')
       : [
           'You are Enterprise Vibes AI, an expert front-end web assistant running on IBM watsonx.ai.',
           `The user is editing "${targetPath}".`,
@@ -388,9 +459,14 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
           .join('\n')}\n\n`
       : '';
     // The current file can be an earlier suggestion that the Carbon check refused: its errors go along.
-    const refused = carbonMode && !templateUsed ? normalizeProblems(problems) : [];
-    const refusedText = refused.length ? `This file is your last suggestion. It was not saved. ${buildRepairPrompt({ violations: refused })}\n\n` : '';
-    const userMessage = `${referenceText}Current file (${targetPath}):\n\`\`\`\n${content}\n\`\`\`\n\n${refusedText}Requested change: ${trimmedPrompt}`;
+    /** The Carbon check of an answer: of the page, or of the piece in its page. */
+    const evaluate = (code) => (piece ? piece.report(designGate.evaluate([[targetPath, piece.inPage(code)]]), code) : designGate.evaluate([[targetPath, code]]));
+    let refused = carbonMode && !templateUsed ? normalizeProblems(problems) : [];
+    if (piece && refused.length) refused = evaluate(page.slice(part.from, part.to)).violations; // those in the piece, by its own lines
+    const refusedText = refused.length ? `This ${what} is your last suggestion. It was not saved. ${buildRepairPrompt({ violations: refused }, what)}\n\n` : '';
+    const given = `${piece ? `The ${piece.label}, from ${targetPath}` : `Current file (${targetPath})`}:\n\`\`\`\n${content}\n\`\`\``;
+    const sitePagesText = piece?.sitePages.length ? `Pages on this site: ${piece.sitePages.join(', ')}\n\n` : '';
+    const userMessage = `${referenceText}${given}\n\n${sitePagesText}${refusedText}Requested change: ${trimmedPrompt}`;
     const inputEstimate = estimateTokens(systemInstruction) + estimateTokens(userMessage) + 16;
     const carbonInfo = (report, repaired) =>
       carbonMode
@@ -407,7 +483,10 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       if (config.watsonxMock || !connected()) {
         const mockBanner = `<!-- watsonx.ai mock edit: ${trimmedPrompt.replace(/-->/g, '')} -->`;
         let updated = content;
-        if (targetPath.endsWith('.html') || targetPath.endsWith('.htm')) {
+        if (piece) {
+          const end = updated.lastIndexOf('</');
+          updated = `${updated.slice(0, end)}<span style="overflow-wrap:anywhere">${mockBanner} ✨ ${escapeHtml(trimmedPrompt)}</span>${updated.slice(end)}`;
+        } else if (targetPath.endsWith('.html') || targetPath.endsWith('.htm')) {
           const footer = carbonMode
             ? `  ${mockBanner}\n  <cds-inline-notification kind="info" title="Vibe prompt applied" subtitle="${escapeHtml(trimmedPrompt)}" low-contrast></cds-inline-notification>\n</body>`
             : `  <footer style="box-sizing:border-box;max-width:100%;margin-top:2rem;padding:0.75rem 1rem;border-top:1px solid #393939;font:14px/1.4 monospace;color:#c6c6c6;overflow-wrap:anywhere;">${mockBanner} ✨ Vibe prompt applied: ${escapeHtml(trimmedPrompt)}</footer>\n</body>`;
@@ -423,13 +502,14 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         const estimatedInput = Math.ceil((trimmedPrompt.length + content.length) / 4);
         const estimatedOutput = Math.ceil(updated.length / 4);
         const usage = await storage.addTokenUsage(estimatedInput, estimatedOutput);
+        if (piece) updated = piece.read(updated).html;
         return {
           modelId: selectedModel,
           mocked: true,
           code: updated,
           summary: `Demo mode: ${selectedModel} is not connected yet, so this is a simulated edit. Connect a watsonx.ai project in IBM Cloud Projects for real AI edits.`,
           usage,
-          ...carbonInfo(carbonMode ? designGate.evaluate([[targetPath, updated]]) : null, false)
+          ...carbonInfo(carbonMode ? evaluate(updated) : null, false)
         };
       }
 
@@ -438,13 +518,20 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         { role: 'user', content: userMessage }
       ];
       const { contentText, usage, modelUsed, finishReason } = await callModelToEnd(selectedModel, messages, maxTokens);
-      const extracted = extractCodeFromReply(contentText, content);
+      const extracted = piece ? extractPiece(contentText, piece) : extractCodeFromReply(contentText, content);
       if (extracted.code !== content && looksTruncated(extracted.code, content, finishReason)) {
         throw httpError(
           502,
-          `${modelUsed} still hadn't finished the file after ${MAX_CONTINUATIONS + 1} tries, so nothing was changed. Ask for one section at a time, or try another model.`,
+          `${modelUsed} still hadn't finished the ${what} after ${MAX_CONTINUATIONS + 1} tries, so nothing was changed. Ask for one section at a time, or try another model.`,
           { expose: true }
         );
+      }
+      if (piece) {
+        const answer = piece.read(extracted.code);
+        if (answer.problem) {
+          throw httpError(502, `The ${piece.label} that ${modelUsed} sent back isn't complete HTML (${answer.problem}), so nothing was changed. Send your message again, or try another model.`, { expose: true });
+        }
+        extracted.code = answer.html;
       }
       firstReply = { messages, contentText, usage, extracted, modelUsed };
       if (!carbonMode) {
@@ -465,13 +552,13 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     let { usage } = firstReply;
     let code = extracted.code;
     let summary = extracted.summary;
-    let report = designGate.evaluate([[targetPath, code]]);
+    let report = evaluate(code);
     let repaired = false;
-    if (report && report.errors > 0 && code !== content) {
+    if (report && report.errors > 0 && code !== (piece ? page.slice(part.from, part.to) : content)) {
       const repairMessages = [
         ...messages,
         { role: 'assistant', content: contentText },
-        { role: 'user', content: buildRepairPrompt(report) }
+        { role: 'user', content: buildRepairPrompt(report, what) }
       ];
       const repairEstimate = repairMessages.reduce((n, m) => n + estimateTokens(m.content), 16);
       let repairReservation = 0;
@@ -480,8 +567,9 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         repairReservation = r.reservation;
         const second = await callModelToEnd(selectedModel, repairMessages, r.maxTokens);
         usage = second.usage;
-        const fixed = extractCodeFromReply(second.contentText, code);
-        const fixedReport = designGate.evaluate([[targetPath, fixed.code]]);
+        const fixed = piece ? extractPiece(second.contentText, piece) : extractCodeFromReply(second.contentText, code);
+        if (piece) fixed.code = (fixed.code !== piece.sent && piece.read(fixed.code).html) || code; // no repair, or a broken one: the first answer stays
+        const fixedReport = evaluate(fixed.code);
         if (fixed.code !== code && !looksTruncated(fixed.code, content, second.finishReason) && fixedReport && fixedReport.errors <= report.errors) {
           code = fixed.code;
           report = fixedReport;

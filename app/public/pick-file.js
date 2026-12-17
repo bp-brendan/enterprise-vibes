@@ -18,6 +18,7 @@
     /\b(?:like|as|than|match(?:es|ing)?)\s+(?:(?:on|in)\s+)?(?:(?:the|my|our)\s+)?["'“‘]?$/i,
     /\b(?:copy|take|use|reuse|borrow|bring)\b[^.;!?]{0,60}\bfrom\s+(?:(?:the|my|our)\s+)?["'“‘]?$/i
   ];
+  const EVERY = /\b(?:all|both|each|every)\s+(?:of\s+)?(?:(?:the|my|our)\s+)?(?:\w+\s+)?pages?\b|\b(?:whole|entire)\s+(?:web\s?)?site\b|\bacross\s+(?:the|my|our)\s+(?:web\s?)?site\b|\bsite-?wide\b/i;
   const LINK_AFTER = /^["'”’]?\s+(?:links?|buttons?|tabs?|menu items?)\b/i;
 
   function titleParts(html) {
@@ -83,7 +84,7 @@
         if (m && /^\p{Lu}/u.test(m[1])) mention(m.index + m[0].length - m[1].length, m[1].length, [...found]);
       }
     }
-    if (pages.length > 1 && /\b(?:all|both|each|every)\s+(?:of\s+)?(?:(?:the|my|our)\s+)?(?:\w+\s+)?pages?\b/i.test(message)) out.push(pages);
+    if (pages.length > 1 && EVERY.test(message)) out.push(pages);
     return out;
   }
 
@@ -103,6 +104,8 @@
     return sheets.size === 1 && paths.includes(only) ? only : null;
   }
   const LOOKS = /\b(?:colou?rs?|dark(?:er)?|light(?:er)?|background|fonts?|typeface|theme|palette|contrast|gradient|rounde[dr]|corners|shadows?|hover|spacing|padding|margins?|borders?|bigger|larger|smaller|bold(?:er)?)\b/i;
+  /** A request about looks only: no words to add, move or rewrite. */
+  const isLooks = (message) => LOOKS.test(message) && !CONTENT.test(message);
   const CONTENT = /\b(?:add|insert|write|rewrite|remove|delete|replace|rename|move|swap|create|include|put|link|says?|text|words?|wording)\b/i;
 
   /**
@@ -117,16 +120,22 @@
     const all = new Set([...sure, ...found.filter((f) => f.length > 1 && !f.some((p) => sure.includes(p))).flat()]);
     for (const f of found) if (f.length > 1 && f.every(isPage) && f.length === files.filter(isPage).length && sure.length) f.forEach((p) => all.add(p));
     if (all.size === 1) return { path: [...all][0] };
-    if (all.size) return { ask: files.filter((p) => all.has(p)) };
+    if (all.size) {
+      const ask = files.filter((p) => all.has(p));
+      // The look of all these pages, and they have one stylesheet: that's the one change.
+      const sheets = new Set(isLooks(message) && ask.every(isPage) && ask.length === files.filter(isPage).length ? ask.map((p) => ownStylesheet(p, files, contents)) : []);
+      const [sheet] = sheets;
+      return sheets.size === 1 && sheet ? { path: sheet } : { ask };
+    }
     const styles = files.filter((p) => /\.css$/i.test(p));
     const own = ownStylesheet(current, files, contents);
     if (styles.length && /\b(?:style ?sheet|css file)\b/i.test(message)) {
       if (own || styles.length === 1) return { path: own || styles[0] };
       return { ask: styles };
     }
-    if (own && LOOKS.test(message) && !CONTENT.test(message)) return { path: own, by: 'current' };
+    if (own && isLooks(message)) return { path: own, by: 'current' };
     return { path: current, by: 'current' };
   }
 
-  return { pickFile, isPage };
+  return { pickFile, isPage, isLooks };
 });

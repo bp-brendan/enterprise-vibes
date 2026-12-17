@@ -35,7 +35,7 @@
     function persist() {
       if (closed) return false;
       try {
-        if (list.length) storage.setItem(KEY, JSON.stringify(list.map(({ seen, ...s }) => s)));
+        if (list.length) storage.setItem(KEY, JSON.stringify(list.map(({ seen, tried, ...s }) => s)));
         else storage.removeItem(KEY);
         return true;
       } catch {
@@ -76,18 +76,29 @@
 
   /**
    * `readLive(path)` gives `{ text, sha }` of the file on the site now (`text` and `sha` null when it isn't there).
-   * `put(body)` is PUT /api/site/file. Both throw errors that carry the HTTP `status`, if there was an answer.
+   * `put(body)` is PUT /api/site/file, `putAll(body)` PUT /api/site/files (several files in one version: all or none).
+   * They throw errors that carry the HTTP `status`, if there was an answer.
    */
-  function createEditor({ readLive, put, wait = (ms) => new Promise((r) => { setTimeout(r, ms); }) }) {
+  function createEditor({ readLive, put, putAll, wait = (ms) => new Promise((r) => { setTimeout(r, ms); }) }) {
     /**
      * Saves `content` only if the file is still `live`. Never says more than it knows:
      * saved · changed (by someone else; `live` is what's there now) · refused (by the Carbon check) ·
      * failed (not saved, and the file is as it was) · unknown (no answer, and the site can't be read either).
      */
     async function write(filePath, content, live, extra = {}) {
+      const out = await settle([{ path: filePath, content, live }], () => put({ path: filePath, content, baseSha: live.sha, ...extra }));
+      return out.lives ? { status: out.status, live: out.lives[filePath] } : out;
+    }
+    /** The same for several files at once. `changes`: `{ path, content, live }`; null content deletes the file. */
+    const writeAll = (changes, extra = {}) =>
+      settle(changes, () => putAll({ files: changes.map(({ path, content, live }) => ({ path, content, baseSha: live.sha })), ...extra }));
+
+    const readAll = async (paths) => Object.fromEntries(await Promise.all(paths.map(async (p) => [p, await readLive(p)])));
+
+    async function settle(changes, send) {
       let error;
       try {
-        return { status: 'saved', result: await put({ path: filePath, content, baseSha: live.sha, ...extra }) };
+        return { status: 'saved', result: await send() };
       } catch (err) {
         error = err;
       }
@@ -97,17 +108,22 @@
       if (answered) return { status: 'failed', error };
       // Refused as changed, or no clear answer (it may have been saved): look at the site. A slow save gets a few seconds.
       let known = false;
+      let halfway = null;
       for (const delay of changed ? [0] : [0, 2000, 4000]) {
         if (delay) await wait(delay);
         try {
-          const now = await readLive(filePath);
-          if (same(now.text, content)) return { status: 'saved', result: null };
-          if (changed || now.sha !== live.sha) return { status: 'changed', live: now };
+          const lives = await readAll(changes.map((c) => c.path));
+          const moved = changes.filter((c) => lives[c.path].sha !== c.live.sha);
+          const saved = (c) => same(lives[c.path].text, c.content);
+          if (changes.every(saved)) return { status: 'saved', result: null };
+          if (changed || !moved.every(saved)) return { status: 'changed', lives };
+          halfway = moved.length ? lives : null; // some files are there already: the rest may still follow
           known = true;
         } catch {
           known = changed;
         }
       }
+      if (halfway) return { status: 'changed', lives: halfway };
       return { status: known ? 'failed' : 'unknown', error };
     }
 
@@ -129,10 +145,71 @@
         return { status: 'changed', live };
       }
       suggestion.before = live.text;
-      const extra = { summary: `watsonx.ai (${suggestion.modelId}): ${suggestion.summary}`, via: 'ai', model: suggestion.modelId };
-      const out = await write(filePath, code, live, extra);
+      const out = suggestion.also ? await withNewFiles(suggestion, live) : await write(filePath, code, live, marked(suggestion));
       if (out.status === 'changed') suggestion.seen = out.live;
       return { ...out, before: live.text };
+    }
+    /** How a save of an AI change is recorded in History. */
+    const marked = (s) => ({ summary: `watsonx.ai (${s.modelId}): ${s.summary}`, via: 'ai', model: s.modelId });
+
+    /** A suggestion that comes with new files (`also`: path → text), such as a new page's stylesheet: one save. */
+    async function withNewFiles(suggestion, live) {
+      const { filePath, code, also } = suggestion;
+      const changes = [{ path: filePath, content: code, live }, ...Object.entries(also).map(([path, content]) => ({ path, content, live: { text: null, sha: null } }))];
+      const out = await writeAll(changes, marked(suggestion));
+      if (out.status === 'changed' && same(out.lives[filePath].text, live.text)) {
+        const taken = Object.keys(also).find((p) => out.lives[p].text !== null);
+        return { status: 'failed', error: new Error(`${taken} was added to your site in the meantime. Reject this and ask again.`) };
+      }
+      if (out.status === 'changed') return { status: 'changed', live: out.lives[filePath] };
+      return { ...out, files: changes.map((c) => ({ path: c.path, before: c.live.text, after: c.content })) };
+    }
+
+    /**
+     * Applies one change to several files, as one save. `build(texts)` works out the new files from how they are on the
+     * site now (path → text) and gives `{ files, done, left }`; it runs again when someone else saves in between, so their
+     * work stays. The result has `files` (`{ path, before, after }`, for Undo) and `left`. Besides the statuses of `write`:
+     * nothing (no file to change; `done` says which have the change already).
+     */
+    async function applyAll(suggestion, paths, build, extra = marked(suggestion)) {
+      for (let tries = 0; tries < 3; tries += 1) {
+        let lives;
+        try {
+          lives = await readAll(paths);
+        } catch (error) {
+          return { status: 'unread', error };
+        }
+        const { files, done = [], left = [] } = build(Object.fromEntries(paths.filter((p) => lives[p].text !== null).map((p) => [p, lives[p].text])));
+        // What an earlier try put on the site, if its answer got lost.
+        const earlier = (suggestion.tried || []).filter((f) => same(lives[f.path]?.text, f.after));
+        const changes = Object.entries(files).map(([path, content]) => ({ path, content, live: lives[path] }));
+        if (!changes.length) return earlier.length ? { status: 'saved', result: null, files: earlier, left } : { status: 'nothing', done, left };
+        suggestion.tried = [...earlier, ...changes.map((c) => ({ path: c.path, before: c.live.text, after: c.content }))];
+        const out = await writeAll(changes, extra);
+        if (out.status !== 'changed') return { ...out, files: suggestion.tried, left };
+      }
+      return { status: 'changed' };
+    }
+
+    /** Puts several files back in one save. `confirmLoss(files)` decides when some of them changed since. */
+    async function undoAll(files, summary, confirmLoss) {
+      const seen = {};
+      for (let tries = 0; tries < 2; tries += 1) {
+        let lives;
+        try {
+          lives = await readAll(files.map((f) => f.path));
+        } catch (error) {
+          return { status: 'unread', error };
+        }
+        const todo = files.filter((f) => !same(lives[f.path].text, f.before));
+        if (!todo.length) return { status: 'saved', result: null };
+        const later = todo.filter((f) => !same(lives[f.path].text, f.after) && seen[f.path] !== lives[f.path].sha);
+        if (later.length && !(await confirmLoss(later.map((f) => f.path)))) return { status: 'cancelled' };
+        for (const f of later) seen[f.path] = lives[f.path].sha;
+        const out = await writeAll(todo.map((f) => ({ path: f.path, content: f.before, live: lives[f.path] })), { summary });
+        if (out.status !== 'changed') return out;
+      }
+      return { status: 'changed' };
     }
 
     /** Puts back what was there before an applied change. `confirmLoss(live)` decides when the file changed since. */
@@ -158,7 +235,7 @@
       return last; // it changed at every try: the caller says so
     }
 
-    return { write, apply, undo };
+    return { write, apply, undo, applyAll, undoAll };
   }
 
   /**

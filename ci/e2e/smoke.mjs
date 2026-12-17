@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
+import { fivePages } from './five-pages.mjs';
 import { focusProblems, newPage as openPage, setWorkplaneTheme, smallTargets, startServer } from './lib.mjs';
 
 const SHOTS = path.resolve(process.env.SCREENSHOT_DIR || 'screenshots');
@@ -1180,6 +1181,7 @@ async function clubhouse(browser) {
     }
     await clubhouseAiEdits(browser, srv);
     await clubhouseFilePick(browser, srv);
+    await clubhouseSharedParts(browser, srv);
     // Internal Tools: the same header and panel width as every edition, with People second in ⋮.
     for (const vp of VIEWPORTS) {
       const { context, page, errors } = await openPage(browser, vp, srv.base, { colorScheme: 'dark' });
@@ -1488,7 +1490,7 @@ async function clubhouseFilePick(browser, srv) {
   });
   const open = async (several) => {
     await page.goto(`${srv.base}/studio`);
-    await page.waitForFunction((more) => /to index\.html/.test(document.querySelector('#wxPrompt').placeholder) === more && document.querySelector('#versionList, #historyPanel li'), several).catch(() => fail('clubhouse file pick: studio not ready'));
+    await page.waitForFunction((more) => /to index\.html/.test(document.querySelector('#wxPrompt').placeholder) === more && document.querySelector('#versionList li'), several).catch(() => fail('clubhouse file pick: studio not ready'));
   };
   const idle = () => page.waitForFunction(() => document.querySelector('#wxForm').getAttribute('aria-busy') !== 'true', null, { timeout: 20000 });
   const ask = async (text) => { const n = asked.length; await page.locator('#wxPrompt').fill(text); await page.locator('#wxPrompt').press('Enter'); await page.waitForTimeout(200); await idle(); return asked.length > n ? asked.at(-1).filePath : null; };
@@ -1575,6 +1577,137 @@ async function clubhouseFilePick(browser, srv) {
   check('a page that is gone: said, nothing sent, the message stays', asked.length === sent && /about\.html isn't on your site any more/.test(await last()) && (await page.locator('#wxPrompt').inputValue()) === 'Shorten it more', await last());
   check('sending again changes the page in the preview', (await ask('Shorten it more')) === 'index.html');
   checkErrors(errors, 'clubhouse file pick');
+  await context.close();
+}
+
+/** A part that five pages share: asked for once, saved as one version, undone in one go. The AI's answers are made up here. */
+async function clubhouseSharedParts(browser, srv) {
+  const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 }, srv.base, { colorScheme: 'dark' });
+  await context.addCookies(JSON.parse(await fs.readFile(path.join(os.tmpdir(), 'clubhouse-state.json'), 'utf8')).cookies);
+  const check = (name, ok, got = '') => { if (!ok) fail(`clubhouse shared parts: ${name} ${JSON.stringify(got)}`); summary.push(`clubhouse shared parts: ${name}`); };
+  const file = `${srv.base}/api/site/file`;
+  const live = async (p) => { const r = await context.request.get(`${file}?path=${encodeURIComponent(p)}`); return r.ok() ? r.text() : null; };
+  const all = async () => Object.fromEntries(await Promise.all(Object.keys(PAGES).map(async (p) => [p, await live(p)])));
+  const versions = async () => (await (await context.request.get(`${srv.base}/api/site/versions`)).json()).versions;
+  const PAGES = fivePages();
+  const ITEM = /\s*<li><a href="(?:\.\.\/)?pricing\.html"[^>]*>Pricing<\/a><\/li>/;
+  const asked = [];
+  let answer;
+  let gate = null;
+  await page.route('**/api/vibe', async (r) => {
+    const body = r.request().postDataJSON();
+    asked.push(body);
+    await gate;
+    const given = body.part ? body.fileContent.slice(body.part.from, body.part.to) : body.fileContent;
+    await r.fulfill({ json: { code: answer(given), summary: 'Added Pricing.', modelId: 'ibm/granite-4-h-small', mocked: false } });
+  });
+  const pricing = (nav) => nav.replace(/(\s*<li><a href="(?:\.\.\/)?)contact/, '$1pricing.html">Pricing</a></li>$1contact');
+  const reset = async (files) => {
+    for (const f of (await (await context.request.get(`${srv.base}/api/site`)).json()).manifest.files) if (!(f.path in files) && f.path !== 'index.html') await context.request.delete(`${file}?path=${encodeURIComponent(f.path)}`);
+    const saved = await context.request.put(`${srv.base}/api/site/files`, { data: { files: Object.entries(files).map(([p, content]) => ({ path: p, content })) } });
+    if (!saved.ok()) fail(`clubhouse shared parts: no site to test with (HTTP ${saved.status()})`);
+    await page.goto(`${srv.base}/studio`);
+    await page.waitForFunction(() => /Ask for a change/.test(document.querySelector('#wxPrompt').placeholder) && document.querySelector('#versionList li'));
+    await page.locator('#wxAutoApply').setChecked(true, { force: true });
+  };
+  const idle = () => page.waitForFunction(() => document.querySelector('#wxForm').getAttribute('aria-busy') !== 'true', null, { timeout: 20000 });
+  const send = async (text) => { await page.locator('#wxPrompt').fill(text); await page.locator('#wxPrompt').press('Enter'); await page.waitForTimeout(200); await idle(); };
+  const last = () => page.locator('#wxMessages > :last-child').innerText();
+  const undone = () => page.waitForFunction(() => /Undone/.test(document.querySelector('#wxMessages > :last-child').textContent), null, { timeout: 10000 }).catch(() => {});
+  const press = async (text) => { await page.locator('.wx-file-question button', { hasText: text }).click(); await page.waitForTimeout(200); await idle(); };
+
+  await reset(PAGES);
+  answer = pricing;
+  await shot(page, 'clubhouse', { name: '1440' }, 'shared-parts-before');
+  await send('Add Pricing to the menu');
+  check('lists the pages before anything is sent', asked.length === 0 && /changes the menu on 5 pages/.test(await last()) && (await page.locator('.wx-page-list li').allInnerTexts()).sort().join() === Object.keys(PAGES).sort().join(), await last());
+  check('the message stays until then', (await page.locator('#wxPrompt').inputValue()) === 'Add Pricing to the menu');
+  await axe(page, 'clubhouse shared part question', '#aiFlyout', { name: 'dark' });
+  for (const t of await smallTargets(page, '.wx-file-question')) fail(`clubhouse shared part question: small target ${t}`);
+  await shot(page, 'clubhouse', { name: '1440' }, 'shared-parts-question');
+  await press('Cancel');
+  check('Cancel sends nothing', asked.length === 0 && !(await page.locator('.wx-file-question').count()));
+
+  const [before] = await versions(); // the newest: History keeps 15, so counting them says nothing
+  await send('Add Pricing to the menu');
+  await press('Change 5 pages');
+  const after = await all();
+  check('one request, for the menu only', asked.length === 1 && asked[0].part.kind === 'menu' && asked[0].part.to - asked[0].part.from < 700, asked.length);
+  check('every page has the new item, and nothing else changed', Object.keys(PAGES).every((p) => ITEM.test(after[p]) && after[p].replace(ITEM, '') === PAGES[p]));
+  check('links fit the folder, and the new page is marked as the current one', /href="\.\.\/pricing\.html">/.test(after['team/index.html']) && /href="pricing\.html" class="active" aria-current="page">/.test(after['pricing.html']), ITEM.exec(after['pricing.html'])?.[0]);
+  check('one version', (await versions())[1].versionId === before.versionId && (await versions())[0].actor.kind === 'ai');
+  check('says what changed, with one Undo', /^Changed the menu on 5 pages: Added Pricing\.\s+Undo$/.test(await last()), await last());
+  check('the preview shows it', await page.frameLocator('#previewFrame').locator('nav a', { hasText: 'Pricing' }).isVisible());
+  await shot(page, 'clubhouse', { name: '1440' }, 'shared-parts-after');
+  await page.locator('.wx-undo').last().click();
+  await undone();
+  check('Undo puts all five back, in one version', JSON.stringify(await all()) === JSON.stringify(PAGES) && (await versions())[2].versionId === before.versionId, await last());
+
+  // Just this page: the whole file goes, as with any other request.
+  await send('Add Pricing to the menu');
+  await press('Only index.html');
+  check('only one page, when asked', !asked.at(-1).part && asked.at(-1).filePath === 'index.html' && (await live('contact.html')) === PAGES['contact.html']);
+
+  // An agent saves while the AI works; another page has a menu of its own.
+  await reset({ ...PAGES, 'old.html': '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Old</title></head><body><nav><select aria-label="Go to"><option>Home</option></select></nav></body></html>' });
+  let release;
+  gate = new Promise((r) => { release = r; });
+  await page.locator('#wxPrompt').fill('Add Pricing to the menu');
+  await page.locator('#wxPrompt').press('Enter');
+  check('a page with another menu is named', /Left alone: old\.html \(its menu is different\)/.test(await last()), await last());
+  await page.locator('.wx-file-question button', { hasText: 'Change 5 pages' }).click();
+  await page.waitForTimeout(500);
+  await context.request.put(file, { data: { path: 'contact.html', content: PAGES['contact.html'].replace('Come by the workshop</h1>', 'By an agent</h1>').replace('>Services<', '>Repairs<') } });
+  release(); gate = null;
+  await idle();
+  const merged = await live('contact.html');
+  check('work saved meanwhile stays, with the change', /By an agent/.test(merged) && />Repairs</.test(merged) && ITEM.test(merged), await last());
+  check('and the answer says what was left alone', /Left alone: old\.html/.test(await last()), await last());
+
+  // Reviewed first; refused by the check on one page; then fixed.
+  await reset(PAGES);
+  await page.locator('#wxAutoApply').setChecked(false, { force: true });
+  await send('Add Pricing to the menu on every page');
+  await press('Change 5 pages');
+  check('a suggestion for all pages waits, with only the menu in the comparison', (await page.locator('#wxPendingFile').innerText()) === 'For the menu on 5 pages' && /1 line\(s\) added \(\+\), 0 line\(s\) removed/.test(await page.locator('#wxDiffStats').innerText()) && (await live('index.html')) === PAGES['index.html'], await page.locator('#wxPendingBox').innerText());
+  await shot(page, 'clubhouse', { name: '1440' }, 'shared-parts-review');
+  const violation = { rule: 'x', severity: 'error', message: 'Not a Carbon item', line: 40, fix: '', path: 'contact.html' };
+  await page.route('**/api/site/files', (r) => r.fulfill({ status: 422, json: { error: 'Carbon design check failed', designReport: { designSystem: 'carbon', errors: 1, warnings: 0, files: [{ path: 'contact.html', errors: 1, warnings: 0 }], violations: [violation] } } }), { times: 1 });
+  await page.locator('#wxApplyBtn').click();
+  await page.waitForFunction(() => /Not applied/.test(document.querySelector('#wxMessages > :last-child').textContent), null, { timeout: 10000 }).catch(() => {});
+  check('one page fails the check: none is saved, and it is named', /contact\.html failed the Carbon check, so no page was saved/.test(await last()) && JSON.stringify(await all()) === JSON.stringify(PAGES), await last());
+  answer = (nav) => nav.replace('>Pricing<', '>Prices<');
+  await send('Fix the errors');
+  const fixed = asked.at(-1);
+  check('the suggestion and its errors go along', fixed.part?.kind === 'menu' && fixed.problems?.length === 1 && />Pricing</.test(fixed.fileContent.slice(fixed.part.from, fixed.part.to)), fixed.part);
+  await page.locator('#wxApplyBtn').click();
+  await page.waitForFunction(() => /Changed the menu/.test(document.querySelector('#wxMessages > :last-child').textContent), null, { timeout: 10000 }).catch(() => {});
+  check('then it is on every page', Object.values(await all()).every((h) => />Prices</.test(h) && !/>Pricing</.test(h)), await last());
+
+  // One look for all pages: their copies of the styles become one file, when the person says so.
+  await reset(PAGES);
+  answer = (css) => css.replace('#0b6e4f', '#7a3b1d');
+  const n = asked.length;
+  await send('Use a warmer accent colour on every page');
+  check('offers one stylesheet, and sends nothing', asked.length === n && /copy of the same styles/.test(await last()), await last());
+  await press('Use one styles.css');
+  const styled = await all();
+  check('then the AI gets that file', asked.length === n + 1 && asked.at(-1).filePath === 'styles.css' && /#7a3b1d/.test(await live('styles.css') || ''));
+  check('and every page links it', Object.values(styled).every((h) => /<link rel="stylesheet" href="(?:\.\.\/)?styles\.css">/.test(h) && !/<style/.test(h)));
+  await send('Use a darker background on every page');
+  check('from then on a change of look goes there', asked.at(-1).filePath === 'styles.css' && asked.length === n + 2);
+
+  // A new page, from the starter: its styles get their own file.
+  await context.request.post(`${srv.base}/api/site/reset`, { data: {} });
+  await page.goto(`${srv.base}/studio`);
+  await page.waitForFunction(() => document.querySelector('#versionList li'));
+  answer = () => PAGES['index.html'];
+  await send('Make a page for a bicycle workshop');
+  check('a new page comes with styles.css', /href="styles\.css"/.test(await live('index.html')) && /\.site-header/.test(await live('styles.css') || ''), await last());
+  await page.locator('.wx-undo').last().click();
+  await undone();
+  check('and Undo takes both away', /data-ev-starter/.test(await live('index.html')) && (await live('styles.css')) === null);
+  checkErrors(errors, 'clubhouse shared parts');
   await context.close();
 }
 
