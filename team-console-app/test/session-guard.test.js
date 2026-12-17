@@ -222,6 +222,15 @@ for (const mode of ['passkey', 'app-id']) {
   });
 }
 
+test('OAuth: a body that is too large is said to be that', async (t) => {
+  await pair('app-id', async ({ a }) => {
+    for (const size of [100_000, 1_500_000, 2_500_000]) {
+      const res = await browser(a).fetch('/oauth/register', { method: 'POST', body: { client_name: 'x'.repeat(size) } });
+      assert.deepEqual([res.status, (await res.json()).error], [413, 'invalid_client_metadata'], String(size));
+    }
+  }, t);
+});
+
 test('an address the session check and the router could read differently is refused', async (t) => {
   await pair('app-id', async ({ a, signIn }) => {
     const admin = await signIn(a);

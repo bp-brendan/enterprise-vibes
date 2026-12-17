@@ -153,12 +153,12 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
     res.end();
   }
 
-  /** As text, or null when it's too large. */
+  /** As text, or null when it's too large or didn't arrive. */
   async function readText(req) {
     try {
       return (await readBody(req, MAX_FORM_BYTES)).toString('utf8');
     } catch (err) {
-      if (err.statusCode === 413) return null;
+      if (err.statusCode < 500) return null; // also a large one from nobody we know, or one that never ended
       throw err;
     }
   }
