@@ -1316,6 +1316,7 @@ async function clubhouseAiEdits(browser, srv) {
     const on = (d) => { text = d.message(); return accept ? d.accept() : d.dismiss(); };
     p.once('dialog', on);
     await act();
+    for (let i = 0; i < 50 && text === null; i += 1) await p.waitForTimeout(100); // a slow disk: the site is read first
     p.off('dialog', on);
     return text;
   };
@@ -1384,6 +1385,7 @@ async function clubhouseAiEdits(browser, srv) {
   said = await answering(page, false, async () => { await undo().click(); await page.waitForTimeout(500); });
   check('Undo for a deleted file: Cancel leaves it deleted', /was deleted from your site/.test(said || '') && (await live('about.html')) === null, said);
   said = await answering(page, true, async () => { await undo().click(); await page.waitForTimeout(800); });
+  for (let i = 0; i < 50 && (await live('about.html')) === null; i += 1) await page.waitForTimeout(100);
   check('Undo puts a deleted file back when asked', (await live('about.html') || '').includes('slow'), await last(page));
   await other.close();
 
