@@ -136,7 +136,9 @@ test('invite links: for one person, once, and the role is whatever the access gr
     groups.roles.delete(MEMBER);
     assert.equal(await user.me(), 401);
     const refused = await user.signIn(made.device);
-    assert.deepEqual([refused.status, refused.code], [401, 'refused']);
+    assert.deepEqual([refused.status, refused.code], [403, 'not_in_team']);
+    clock.at += 5 * 60 * 1000;
+    assert.equal((await user.signIn(made.device)).status, 403); // IBM Cloud says so twice: the passkey goes
     assert.equal(refused.res.headers.getSetCookie().some((c) => c.includes('tc_session')), false);
     groups.roles.set(MEMBER, 'user'); // added again: a new link, not the old passkey
     assert.equal((await user.signIn(made.device)).status, 401);
@@ -153,7 +155,7 @@ test('invite links: for one person, once, and the role is whatever the access gr
   }, { t });
 });
 
-test('an invite link gives no access by itself: the Admin hears it, and the passkey waits for the team', async (t) => {
+test('an invite link gives no access by itself: the Admin hears it, and the link waits for the team', async (t) => {
   const email = 'new@corp.example';
   await workplane(async ({ srv, groups }) => {
     const admin = await firstAdmin(srv);
@@ -161,16 +163,17 @@ test('an invite link gives no access by itself: the Admin hears it, and the pass
     assert.deepEqual([link.status, link.inTeam], [201, false]);
     const who = browser(srv);
     const made = await who.create({ invite: secretOf(link.url) });
-    assert.deepEqual([made.status, made.signedIn, made.code, await who.me()], [200, false, 'not_in_team', 401]);
+    assert.deepEqual([made.status, made.signedIn, made.code, await who.me()], [403, undefined, 'not_in_team_yet', 401]);
+    assert.deepEqual((await stored(srv)).accounts.map((a) => a.email), [ADMIN]);
     assert.equal([...who.jar.keys()].some((k) => k.includes('tc_session')), false);
     groups.roles.set(email, 'user');
-    assert.deepEqual([(await who.signIn(made.device)).status, await who.me()], [200, `user ${email}`]);
+    assert.deepEqual([(await who.create({ invite: secretOf(link.url) })).status, await who.me()], [200, `user ${email}`]);
 
     groups.down = down();
     const unsure = await admin.json('/api/team/sign-in-link', { method: 'POST', body: { email: 'other@corp.example' } });
     assert.deepEqual([unsure.status, unsure.inTeam], [201, null]);
     const other = await browser(srv).create({ invite: secretOf(unsure.url) });
-    assert.deepEqual([other.status, other.signedIn, other.code], [200, false, 'not_checked']);
+    assert.deepEqual([other.status, other.signedIn], [503, undefined]);
   }, { t });
 });
 

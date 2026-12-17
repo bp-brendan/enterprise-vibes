@@ -166,9 +166,9 @@ export function createPasskeyManager(config, {
   const ownerOf = ownerAccountOf;
 
   /** In a write: the owner's account, while the session that makes the change is still good. */
-  function actor(doc, session) {
+  async function actor(doc, session) {
     const account = ownerOf(doc);
-    if (!account || (account.gen ?? 0) !== (session?.gen ?? 0) || !account.passkeys.some((p) => p.recordId === session.pk)) {
+    if (!account || (account.gen ?? 0) !== (session?.gen ?? 0) || !account.passkeys.some((p) => p.recordId === session.pk) || !(await guard().notEnded(session))) {
       throw passkeyError(401, 'signed_out', "You've been signed out. Sign in again first.");
     }
     return account;
@@ -264,7 +264,7 @@ export function createPasskeyManager(config, {
     };
     let dropped = null;
     let gen = 0;
-    await change((doc) => {
+    await change(async (doc) => {
       dropped = null;
       markAnswered(doc, state);
       let account = who.role === 'owner' ? ownerOf(doc) : doc.accounts.find((a) => a.uid === who.uid);
@@ -276,7 +276,7 @@ export function createPasskeyManager(config, {
         if (!link || !ownerOf(doc)?.passkeys.some((p) => p.recordId === link.pk)) throw passkeyError(403, 'invite_gone', INVITE_GONE);
         doc.invites = doc.invites.filter((i) => i !== link);
       } else {
-        actor(doc, proof.session);
+        await actor(doc, proof.session);
       }
       if (account && account.handle !== state.h) throw startAgain();
       if (!account) {
@@ -397,8 +397,8 @@ export function createPasskeyManager(config, {
   async function rename(session, recordId, rawName) {
     const name = cleanName(rawName);
     if (!name) throw passkeyError(400, 'name', 'Enter a name for this passkey.');
-    await change((doc) => {
-      const passkey = actor(doc, session).passkeys.find((p) => p.recordId === recordId);
+    await change(async (doc) => {
+      const passkey = (await actor(doc, session)).passkeys.find((p) => p.recordId === recordId);
       if (!passkey) throw notFound();
       passkey.name = name;
       return doc;
@@ -415,8 +415,8 @@ export function createPasskeyManager(config, {
     const { rpId } = place(req);
     guard().requireRecent(guard().assertFresh(session)); // as for adding one: a browser left open isn't enough
     let done = null;
-    await change((doc) => {
-      const account = actor(doc, session);
+    await change(async (doc) => {
+      const account = await actor(doc, session);
       const passkey = account.passkeys.find((p) => p.recordId === recordId);
       if (!passkey) throw notFound();
       if (passkey.rpId === rpId && account.passkeys.filter((p) => p.rpId === rpId).length < 2) {
@@ -440,8 +440,8 @@ export function createPasskeyManager(config, {
     const { origin } = place(req);
     const secret = crypto.randomBytes(32).toString('base64url');
     const expiresAt = iso(now() + INVITE_TTL_MS);
-    await change((doc) => {
-      actor(doc, session);
+    await change(async (doc) => {
+      await actor(doc, session);
       // What an earlier invitation of the same address left behind never comes back to life.
       doc.accounts = doc.accounts.filter((a) => a.role === 'owner' || a.email !== email || a.uid === uid);
       doc.invites = [...doc.invites.filter((i) => i.email !== email), { hash: sha256Hex(secret), uid, email, createdAt: iso(now()), expiresAt, pk: session.pk }];

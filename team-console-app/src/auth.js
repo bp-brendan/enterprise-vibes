@@ -260,6 +260,7 @@ export function createAuthManager(
         await dropIfLeft(payload.email);
         return null;
       }
+      if (passkeyMode && !iamGrace) await passkeys.isInTeam(payload.email);
       return { ...payload, role: membership, isBrowser: true, ...(iamGrace ? { iamGrace } : {}) };
     }
     const role = await resolveMembershipForEmail(payload.email, payload.role || 'user');
@@ -752,7 +753,7 @@ export function createAuthManager(
 
   const askedIfLeft = new Map(); // email → when: a browser that keeps trying costs one question a minute
 
-  /** Someone with a passkey was refused because they aren't in the team: if they left it, their passkeys go (passkeys.js). */
+  /** Someone with a passkey was refused because they aren't in the team: if they left it, their passkeys go once that's sure (passkeys.js). */
   async function dropIfLeft(rawEmail) {
     const email = String(rawEmail || '').toLowerCase();
     if (!passkeyMode || now() - (askedIfLeft.get(email) ?? -Infinity) < 60_000) return;

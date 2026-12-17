@@ -251,6 +251,15 @@ export function createSessionGuard({
     return good(await factsFor(claims, fresh, good));
   }
 
+  /**
+   * In a write, about the session that asked for it: whether everyone, or this session, was signed out since it was
+   * checked. Always read now; its passkey is in the document being written, so the caller looks at that.
+   */
+  async function notEnded(session) {
+    const [epoch, revoked] = await Promise.all([storage?.getSessionEpoch ? storage.getSessionEpoch() : 0, storage?.getRevokedSessions ? storage.getRevokedSessions() : []]).catch((err) => { throw unreadable(err); });
+    return epochOf(session) === epoch && !(session.sid && revoked.some((r) => r.sid === session.sid));
+  }
+
   /** The same session with something about it changed, and the time it had left. */
   function renew(session, changes) {
     const claims = { ...assertFresh(session)[CLAIMS], ...changes };
@@ -285,5 +294,5 @@ export function createSessionGuard({
     return true;
   }
 
-  return { check, checkFresh, seemsSignedIn, requireRecent, assertFresh, begin, issue, stamp, stampHolds, renew, endAll, endOthers, endOne, forget, sign, open: unseal };
+  return { check, checkFresh, seemsSignedIn, requireRecent, assertFresh, begin, issue, stamp, stampHolds, notEnded, renew, endAll, endOthers, endOne, forget, sign, open: unseal };
 }
