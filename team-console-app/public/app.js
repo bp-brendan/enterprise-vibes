@@ -28,6 +28,7 @@ import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MA
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 import { renderNotificationsTab } from './notificationsPanel.js';
 import { memberCapabilities } from './memberCapabilities.js';
+import { passkeySection, signInControls } from './passkeyPanel.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -4093,7 +4094,7 @@ const COLOR_PALETTE = [
 
 const ACCENT_TOKEN = '--tc-accent-blue';
 
-/** The console logo as a PNG data URL for the App ID sign-in page ('' if the browser can't draw it). */
+/** The console logo as a PNG data URL for the sign-in page ('' if the browser can't draw it). */
 async function logoToPng(key, customUrl, size = 256) {
   let src;
   if (key === 'custom' && customUrl) {
@@ -6915,6 +6916,42 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     let avatarTargetEmail = '';
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
 
+    // Passkey sign-in, for Admins: who has a passkey or a waiting link, also people who aren't in the team.
+    const signInLinks = new Map(); // email → the link just made, shown until the drawer closes
+    const signInStatus = (email) => (state.team?.signIn || []).find((p) => p.email === email) || null;
+    let signInNews = null; // { email, text }: said once the list is redrawn
+    function signInRow(email, name) {
+      const controls = signInControls({
+        api, email, name, status: signInStatus(email), links: signInLinks,
+        changed: async (text) => {
+          signInNews = { email, text };
+          await loadTeam();
+          drawMembers();
+        }
+      });
+      if (signInNews?.email === email) {
+        const { text } = signInNews;
+        signInNews = null;
+        requestAnimationFrame(() => {
+          controls.say(text);
+          controls.buttons[0].focus();
+        });
+      }
+      return controls;
+    }
+    /** People with a passkey or a link who aren't in the access groups: they can't get in until someone adds them. */
+    function drawOutsiders(members) {
+      const inTeam = new Set(members.map((m) => String(m.email || '').toLowerCase()));
+      const others = (state.team?.signIn || []).filter((p) => !inTeam.has(p.email) && p.email !== selfEmail);
+      if (!others.length) return;
+      listWrap.appendChild(el('h3', { class: 'tc-signin-others', text: 'Not in the team' }));
+      listWrap.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'They have a passkey or a sign-in link, but no access until someone adds them to the team.' }));
+      for (const p of others) {
+        const row = signInRow(p.email, p.email);
+        listWrap.appendChild(el('div', { class: 'tc-list-box', 'data-signin-email': p.email }, [el('strong', { class: 'tc-member-name', title: p.email, text: p.email }), row.line, el('div', { class: 'tc-btn-group tc-member-actions' }, row.buttons), row.box]));
+      }
+    }
+
     /** Change the member list at once, call IAM behind it, then reload the list (or put it back). */
     function optimisticTeamEdit({ key, change, request, saved, control = null }) {
       return optimistic({
@@ -7009,6 +7046,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
           : null;
 
         const actions = el('div', { class: 'tc-btn-group tc-member-actions' });
+        const signIn = admin && byPasskey() && state.team?.signIn && !m.pending && !isSelf && ui.isEmail(memberEmail) ? signInRow(memberEmail, m.name || memberEmail) : null;
         let roleChange = null;
         if (admin && !m.pending) {
           const nextRole = m.role === 'admin' ? 'user' : 'admin';
@@ -7036,6 +7074,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
           );
           // Make user / Make admin on the left of Remove, both in the card's bottom action row.
           actions.appendChild(roleChange);
+          if (signIn) actions.append(...signIn.buttons);
           actions.appendChild(
             ui.confirmButton({
               text: 'Remove',
@@ -7069,7 +7108,8 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
                   el('div', { class: 'tc-member-email-row' }, [
                     el('span', { class: 'tc-muted-sm tc-member-email-text', title: m.email, text: m.email }),
                     copyEmailBtn
-                  ])
+                  ]),
+                  signIn?.line
                 ])
               ])
             ]),
@@ -7080,9 +7120,14 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
                 isNew ? el('span', { class: 'tc-tag tc-tag-blue', text: 'New' }) : null,
                 m.status === 'PENDING' ? el('span', { class: 'tc-state-pill tone-yellow', text: 'Pending invite' }) : null
               ])
-            ]) : null
+            ]) : null,
+            signIn?.box
           ])
         );
+      }
+      if (admin && byPasskey() && !q) {
+        if (state.team?.signIn) drawOutsiders(allMembers);
+        else listWrap.appendChild(ui.notice({ tone: 'warning', title: 'Sign-in links aren’t available right now', text: 'Workplane can’t read its sign-in records. Open this panel again in a few minutes.' }));
       }
       if (pendingFocus) {
         const target = pendingFocus;
@@ -7233,6 +7278,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: emailId, text: 'Email' }), combo.element, emailHelp]),
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-invite-group', text: 'Group' }), roleSel]),
         ui.actionRow({ start: [submitBtn, cancelAddBtn] }),
+        ...(byPasskey() ? [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Then create a sign-in link for them in People and send it to them: they use it once to create their passkey.' })] : []),
         browseLink
       );
       form.addEventListener('submit', (e) => {
@@ -7888,7 +7934,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         fontSelects.code,
         fontPreview,
         el('div', {}, [resetFontsBtn]),
-        el('span', { class: 'tc-muted-sm', text: 'Fonts preview immediately, already sized for easy reading: Workplane evens out each font’s size and weight. The App ID sign-in page uses its own font; it takes your logo and accent color.' })
+        el('span', { class: 'tc-muted-sm', text: `Fonts preview immediately, already sized for easy reading: Workplane evens out each font’s size and weight. The ${byPasskey() ? '' : 'App ID '}sign-in page uses its own font; it takes your logo and accent color.` })
       ], { open: focusSection === 'fonts' });
       buildSwatches();
 
@@ -7936,10 +7982,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const previewBox = el('div', { class: 'tc-login-preview' }, [
         previewHead,
         el('div', { class: 'tc-login-preview-body', 'aria-hidden': 'true' }, [
-          el('span', { class: 'tc-skel tc-skel-label' }),
-          el('span', { class: 'tc-skel tc-skel-field' }),
-          el('span', { class: 'tc-skel tc-skel-label' }),
-          el('span', { class: 'tc-skel tc-skel-field' }),
+          // App ID asks for an email and a password; with passkeys there is only the button.
+          ...(byPasskey() ? [] : ['tc-skel-label', 'tc-skel-field', 'tc-skel-label', 'tc-skel-field'].map((c) => el('span', { class: `tc-skel ${c}` }))),
           el('span', { class: 'tc-skel tc-skel-button' }),
           previewFootnote
         ])
@@ -7953,12 +7997,12 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         else if (brandPicker.getKey() === 'custom') Object.assign(logo, { className: 'tc-login-preview-logo is-placeholder', textContent: 'Your logo' });
         else logo.innerHTML = BRAND_ICONS[brandPicker.getKey()] || BRAND_ICONS.team;
         previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Workplane' }));
-        previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
+        previewFootnote.textContent = footnoteIn.value.trim() || (byPasskey() ? '' : 'Sign in with your team credentials.');
       }
       tabTitleIn.addEventListener('input', updatePreview);
       footnoteIn.addEventListener('input', updatePreview);
 
-      const loginAcc = settingsAccordion('Sign-in page', 'Title and footnote for your IBM Cloud App ID screen', [
+      const loginAcc = settingsAccordion('Sign-in page', byPasskey() ? 'Title and footnote for the page where people use their passkey' : 'Title and footnote for your IBM Cloud App ID screen', [
         el('span', { class: 'tc-muted-sm', text: 'Uses the logo and accent color above.' }),
         previewBox,
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sign-in page title' }), tabTitleIn]),
@@ -10572,7 +10616,11 @@ function profileOpenState() {
   try { return JSON.parse(sessionStorage.getItem(PROFILE_OPEN_KEY) || '{}') || {}; } catch { return {}; }
 }
 
-function openProfileDrawer() {
+/** Whether this Workplane signs people in with passkeys (SIGNIN_METHOD), not App ID. */
+const byPasskey = () => state.me?.signinMethod === 'passkey';
+
+/** `open`: a section to open and go to, such as 'passkeys'. */
+function openProfileDrawer({ open: openAt = '' } = {}) {
   const me = state.me || {};
   const user = me.user || {};
   const region = me.region || 'us-south';
@@ -10584,7 +10632,9 @@ function openProfileDrawer() {
         ? 'local demo mode'
         : user.method === 'saml'
           ? 'company SSO (SAML 2.0)'
-          : 'IBM Cloud App ID';
+          : user.method === 'passkey'
+            ? 'a passkey'
+            : 'IBM Cloud App ID';
 
     // Header: avatar (photo or initials) with Change under it, then the name (+ Admin tag) and email on its own line.
     // The avatar editor saves as soon as a file is picked, so nothing in this drawer can hold unsaved edits.
@@ -10616,6 +10666,7 @@ function openProfileDrawer() {
 
     // Every body section is a collapsibleSection; empty ones are left out. Open state lives in sessionStorage.
     const openState = profileOpenState();
+    if (openAt) openState[openAt] = true;
     const section = (id, title, children, defaultOpen = false) => {
       const kids = children.filter(Boolean);
       if (!kids.length) return null;
@@ -10685,6 +10736,10 @@ function openProfileDrawer() {
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Signed in with ${methodLabel}.` }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [demoRoleBtn, logoutBtn, signOutAllBtn].filter(Boolean))
     ], true);
+
+    const passkeysSection = byPasskey()
+      ? section('passkeys', 'Your passkeys', passkeySection({ api, signedOut: () => { window.location.href = me.loginUrl || '/auth/login'; } }), true)
+      : null;
 
     // Your AI allowance and agent keys: only what this person actually has.
     const usage = state.aiUsage;
@@ -10762,9 +10817,14 @@ function openProfileDrawer() {
     const aboutBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'About Workplane', onClick: openAboutDrawer });
     body.append(
       profileAvatarEditor,
-      el('div', { class: 'tc-profile-sections' }, [accountSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection].filter(Boolean)),
+      el('div', { class: 'tc-profile-sections' }, [accountSection, passkeysSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection].filter(Boolean)),
       el('div', { class: 'tc-btn-group' }, [aboutBtn])
     );
+    if (openAt) {
+      const at = $(`tc-profile-${openAt}`);
+      at?.scrollIntoView({ block: 'start' });
+      at?.querySelector('button')?.focus({ preventScroll: true });
+    }
   });
 }
 
@@ -11337,6 +11397,11 @@ function openNotificationLink(hash) {
   const proj = /^#project=([A-Za-z0-9._-]{1,100})$/.exec(hash);
   if (proj && (state.projects || []).some((p) => p.id === proj[1])) openProjectOutputsDrawer(proj[1]);
   else if (hash === '#agent-requests' && isAdmin()) openAgentRequestsDrawer();
+  else if (hash === '#passkeys' && byPasskey()) {
+    // "Add another device" on the sign-in page. Once only: the address loses it, so a reload shows Home.
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    openProfileDrawer({ open: 'passkeys' });
+  }
   else if (hash === '#notifications' && isAdmin()) openSettingsDrawer('notifications');
 }
 

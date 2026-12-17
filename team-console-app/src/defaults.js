@@ -132,6 +132,12 @@ export function buildDefaultShortcuts(config, manifest = BUNDLED_LINKS) {
   return applyCatalogLinkToShortcuts(manifest.shortcuts, config);
 }
 
+/** The default line on the sign-in page, per sign-in method. An unchanged one follows when the method changes (store.js). */
+export const SIGN_IN_FOOTNOTES = {
+  'app-id': 'Sign in with your team credentials to access your IBM Cloud workspace.',
+  passkey: 'Sign in to open your team’s IBM Cloud workspace.'
+};
+
 export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
   return {
     version: 1,
@@ -165,7 +171,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     loginUi: {
       headerColor: '#0f62fe',
       tabTitle: config.teamName || 'Workplane',
-      footnote: 'Sign in with your team credentials to access your IBM Cloud workspace.',
+      footnote: SIGN_IN_FOOTNOTES[config.passkeyMode ? 'passkey' : 'app-id'],
       logoDataUrl: ''
     },
     teamCatalogDAs: [],

@@ -4967,3 +4967,13 @@ html, body { overflow-x: clip; }
 .tc-pulse-work:empty { display: none; }
 .tc-work-group { display: block; }
 .tc-work-group > .tc-disclosure-btn { display: flex; gap: 0.65rem; align-items: flex-start; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+
+/* Passkeys: your own (profile), and sign-in links and resets (Manage team). */
+.tc-passkey-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.tc-passkey-name { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; overflow-wrap: anywhere; min-width: 0; }
+.tc-passkey-name .tc-tag { flex-shrink: 0; }
+.tc-passkey-msg { margin: 0; font-size: 0.8rem; overflow-wrap: anywhere; }
+.tc-passkey-msg.is-error { color: var(--tc-status-red-ink); }
+.tc-passkey-msg:empty { display: none; }
+.tc-signin-box { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.tc-signin-others { margin: 0.75rem 0 0; font-size: 0.9rem; font-weight: 600; }

@@ -10,7 +10,7 @@ const STUDIO = 'http://localhost:8196';
 const SITE = 'http://127.0.0.1:8197';
 const LAUNCH = 'e2e-launch-token-passkeys';
 
-async function addDevice(page, transport = 'internal') {
+export async function addDevice(page, transport = 'internal') {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {

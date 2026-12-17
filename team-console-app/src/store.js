@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ICON_PACK_IDS, ICON_PACKS } from '../public/iconPacks.js';
 import { DEFAULT_ASK_SUBTITLE, FONT_ROLES, FONTS, fontsForRole, normalizeFonts, THEME_IDS, THEMES, themeShared, themeTokens } from '../public/themes.js';
-import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks } from './defaults.js';
+import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks, SIGN_IN_FOOTNOTES } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { ephemeralPolicy } from './ephemeral.js';
@@ -912,6 +912,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     // sign-in logo and header color fill in only where the console has none set.
     const oldLogin = saved?.loginUi;
     if (oldLogin && typeof oldLogin === 'object') {
+      if (Object.values(SIGN_IN_FOOTNOTES).includes(oldLogin.footnote)) oldLogin.footnote = fallback.loginUi.footnote;
       if (!saved.brandIconChosen && !saved.customBrandIconUrl && fitsConsoleLogo(oldLogin.logoDataUrl)) {
         saved.brandIcon = 'custom';
         saved.customBrandIconUrl = oldLogin.logoDataUrl;
