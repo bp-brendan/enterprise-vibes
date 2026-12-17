@@ -14,6 +14,8 @@ function siteBaseFor(config, origin) {
   return trimOrigin(config.siteOrigin) || origin;
 }
 
+const byPasskey = (config) => config.signinMethod === 'passkey';
+
 function shareModeText(config) {
   switch (config.shareMode) {
     case 'public':
@@ -21,7 +23,7 @@ function shareModeText(config) {
     case 'private':
       return 'private — only the owner can see the site (via short-lived preview links); sharing is off';
     case 'users':
-      return 'users — the site address is for signed-in people only: the owner and colleagues the owner invited by email (they sign in with App ID); share links also work';
+      return `users — the site address is for signed-in people only: the owner and colleagues the owner invited ${byPasskey(config) ? '(they sign in with a passkey, created with a one-time invite link)' : 'by email (they sign in with App ID)'}; share links also work`;
     default:
       return 'link — the site is only reachable through revocable share links created in the studio';
   }
@@ -219,7 +221,7 @@ export function buildLlmsTxt(config, baseUrl) {
 - Up to 15 rollback snapshots are stored automatically.
 ${cspLine(config)}
 ## Connecting IBM Bob or Any AI Coding Agent
-1. Open ${origin}/studio and sign in as the deploying owner.
+1. Open ${origin}/studio and sign in as the deploying owner${byPasskey(config) ? ' with your passkey' : ''}.
 2. Open "Work with AI" → "Agent Connect" in the studio header and click "Generate prompt" to mint a revocable Bearer token (off by default) inside a ready-to-paste prompt; "Advanced" there downloads the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md) or .bob/mcp.json config.
 3. Configure IBM Bob (.bob/mcp.json) or any MCP client with "type": "streamable-http", URL ${origin}/api/mcp, and header "Authorization: Bearer <YOUR_AGENT_TOKEN>".
 

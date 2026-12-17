@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Sign In — Enterprise Vibes Clubhouse</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/studio.css" />
+  <script src="/passkey-client.js" defer></script>
+  <script src="/passkey.js" defer></script>
+</head>
+<body class="login-body">
+  <main class="login-card">
+    <div class="login-brand">
+      <img class="brand-icon" src="/icon.svg" alt="" width="22" height="22" />
+      <span class="brand-app">Enterprise Vibes Clubhouse</span>
+    </div>
+    <h1 id="pkTitle" tabindex="-1">Sign in to your studio</h1>
+    <p class="login-desc" id="pkText">
+      Use your passkey (Face ID, Touch ID, security key or device PIN). Only the studio's owner can get in.
+    </p>
+    <noscript><p class="login-desc">Signing in with a passkey needs JavaScript. Turn it on for this page, then reload it.</p></noscript>
+
+    <div class="login-actions login-actions--passkey">
+      <button id="pkBtn" class="bx-btn bx-btn--primary bx-btn--lg" type="button">Sign in with a passkey</button>
+      <a id="pkNext" class="bx-btn bx-btn--primary bx-btn--lg hidden" href="/studio">Open your studio</a>
+      <a id="pkMore" class="bx-btn bx-btn--secondary bx-btn--lg hidden" href="/studio#passkeys">Add another device</a>
+    </div>
+    <p id="pkStatus" class="login-passkey-msg" role="status"></p>
+    <p id="pkError" class="login-passkey-msg share-msg--error" role="alert"></p>
+
+    <p class="login-wait" id="pkWait">
+      <span aria-hidden="true">⏱</span>
+      The studio sleeps when nobody is using it (that is how it stays free), so the first page after a quiet
+      spell can take about 10–20 seconds to load. That's normal: just wait, you don't need to retry.
+    </p>
+
+    <div class="login-note" id="pkHelp">
+      <strong>First time here?</strong>
+      Open the <code>studio_launch_url</code> output of your deployment in IBM Cloud Projects and create your passkey.
+      The link works once, within 7 days of the deploy that issued it.
+      <br /><br />
+      <strong>Invited to use a tool?</strong>
+      Create your passkey with the invite link you were sent. After that, open the tool's own address and sign in there.
+      <br /><br />
+      <strong>Lost every device with a passkey?</strong>
+      In IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value and
+      deploy. Then open the new <code>studio_launch_url</code> and create a new passkey. If you were invited, ask the
+      person who invited you for a new link.
+    </div>
+
+    <p class="login-legal">An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.</p>
+  </main>
+</body>
+</html>

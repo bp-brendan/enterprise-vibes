@@ -458,7 +458,7 @@
             <h3 id="shareTeamTitle">Team address</h3>
             <p class="agent-help">
               Only colleagues you invite in <strong>⋮ → People</strong> (and you) can open this address, after signing in with
-              their email. Share links you create below still work for anyone who has one, without signing in.
+              <span id="shareTeamHow">their email</span>. Share links you create below still work for anyone who has one, without signing in.
             </p>
             <div class="share-url-row">
               <input id="shareTeamUrl" class="share-url-input mono" type="text" readonly aria-label="Team site address" />
@@ -589,6 +589,14 @@
             </div>
           </form>
           <p id="peopleMsg" class="share-msg" role="status" aria-live="polite"></p>
+          <!-- Passkey sign-in: the one-time invite link, shown once -->
+          <div id="peopleLinkBox" class="token-reveal-box hidden">
+            <label class="token-reveal-warn" for="peopleLinkUrl" id="peopleLinkTitle">Invite link</label>
+            <div class="share-url-row">
+              <input id="peopleLinkUrl" class="share-url-input mono" type="text" readonly autocomplete="off" />
+              <button id="copyPeopleLinkBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Copy<span class="visually-hidden"> invite link</span></button>
+            </div>
+          </div>
 
           <section class="agent-section" aria-labelledby="peopleListTitle">
             <h3 id="peopleListTitle" tabindex="-1">Invited people</h3>
@@ -721,6 +729,24 @@
     </div>
   </div>
 
+  <!-- The owner's passkeys (passkey sign-in only) -->
+  <div id="passkeyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="passkeyModalTitle" aria-describedby="passkeyIntro">
+    <div class="modal-card share-modal-card">
+      <div class="modal-header">
+        <h2 id="passkeyModalTitle" tabindex="-1">Your passkeys</h2>
+        <button class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
+      </div>
+      <p id="passkeyIntro" class="share-mode">You sign in to this studio with a passkey (Face ID, Touch ID, security key or device PIN). Add one for each device you use.</p>
+      <p id="passkeyHint" class="agent-help modal-note hidden">You have one passkey. Add a second one, on your phone or a security key for example, so that you can still get in if you lose this device.</p>
+      <div class="agent-btn-row">
+        <button id="passkeyAddBtn" class="bx-btn bx-btn--primary" type="button">Add a passkey</button>
+      </div>
+      <p id="passkeyMsg" class="share-msg" role="status" aria-live="polite"></p>
+      <ul id="passkeyList" class="token-list" aria-labelledby="passkeyModalTitle"></ul>
+      <p class="agent-help passkey-foot">Removing a passkey signs you out everywhere else. Lost every device? In IBM Cloud Projects, change <code>rotate_bootstrap_token</code> to any new value, deploy, and open the new <code>studio_launch_url</code>.</p>
+    </div>
+  </div>
+
   <!-- Carbon template picker (Carbon mode only) -->
   <div id="carbonTemplateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="carbonTemplateTitle" aria-describedby="carbonTemplateIntro">
     <div class="modal-card share-modal-card">
@@ -769,6 +795,7 @@
     </div>
   </div>
 
+  <script src="/passkey-client.js" defer></script>
   <script src="/header-layout.js" defer></script>
   <script src="/agent-prompt.js" defer></script>
   <script src="/token-meter.js" defer></script>

@@ -18,6 +18,7 @@ import { DEPLOY_KEY_PREFIX, MAX_HOOK_BODY_BYTES, createDeployManager, deployErro
 import { buildCurlSnippet, buildWorkflowYaml } from './deploy-templates.js';
 import { createMcpHandler } from './mcp.js';
 import { createOwnerManager } from './owner.js';
+import { createPasskeyManager } from './passkeys.js';
 import { createSamlStatus } from './saml.js';
 import { createShareManager } from './share.js';
 import { createSiteAuth, isValidNonceHash, sanitizeReturnPath } from './site-auth.js';
@@ -244,7 +245,7 @@ async function readFormBody(req) {
 }
 
 function isHttpsRequest(req, config) {
-  if (config.publicBaseUrl.startsWith('https://')) return true;
+  if (config.publicBaseUrl.startsWith('https://') || config.passkeyOrigin?.startsWith('https://')) return true;
   const xfProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
   return xfProto === 'https';
 }
@@ -253,6 +254,10 @@ function studioCsp(config) {
   const frameSrc = ["'self'", 'blob:', config.siteOrigin].filter(Boolean).join(' ');
   return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-src ${frameSrc}; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';`;
 }
+
+// The page that handles passkeys and their links: nothing inline, nothing from elsewhere, never in a frame.
+const PASSKEY_PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';";
+const MAX_PASSKEY_BODY = 32 * 1024;
 
 function siteCsp(config, { sandbox }) {
   let frameAncestors = "'self'";
@@ -315,6 +320,16 @@ export function createApp(overrides = {}, deps = {}) {
   }
   if (!['public', 'link', 'private', 'users'].includes(config.shareMode)) config.shareMode = 'link';
   if (!['none', 'invite'].includes(config.colleagueAccess)) config.colleagueAccess = 'none';
+  const passkeyMode = config.signinMethod === 'passkey';
+  // The address passkeys belong to: configured, or what Code Engine says this app's own is. Never a request header there.
+  config.passkeyOrigin = '';
+  if (passkeyMode && config.appRole !== 'site') {
+    try {
+      config.passkeyOrigin = new URL(config.publicBaseUrl || config.selfOrigin).origin;
+    } catch {
+      // local development: the address in the browser (passkeys.js)
+    }
+  }
   config.dataEnabled = config.dataEnabled === true;
   config.publicHostedSite = config.shareMode === 'public';
   config.appRole = config.appRole === 'site' ? 'site' : 'studio';
@@ -337,12 +352,21 @@ export function createApp(overrides = {}, deps = {}) {
   const userDirectory = deps.userDirectory || createUserDirectory(config, { storage });
   // Company SSO (SAML) discovery: only the studio handles App ID callbacks, so only it reads App ID's SAML settings.
   const samlStatus = deps.samlStatus || (config.appRole === 'studio' ? createSamlStatus(config, { iamClient, fetchImpl, cacheMs: config.samlStatusCacheMs }) : null);
-  const auth = deps.auth || createAuthManager(config, { storage, fetchImpl, userDirectory, samlStatus });
+  const passkeys = passkeyMode
+    ? createPasskeyManager(config, {
+      storage,
+      now: deps.now,
+      getOwnerEmail: () => auth.getOwnerEmail(),
+      checkLaunchLink: (token) => auth.checkBootstrapToken(token),
+      audit: logAudit
+    })
+    : null;
+  const auth = deps.auth || createAuthManager(config, { storage, fetchImpl, userDirectory, samlStatus, passkeys, ...(passkeyMode ? { now: deps.now } : {}) });
   const share = deps.share || createShareManager(config, { storage });
   const owner = deps.owner || createOwnerManager(config, { storage, auth, iamClient, fetchImpl });
   // Site-user tickets and cookies are signed with SHARE_SECRET: the only secret the site app holds.
   const siteAuth = deps.siteAuth || createSiteAuth(config);
-  const users = deps.users || createUserManager(config, { storage, directory: userDirectory, auth, iamClient, fetchImpl });
+  const users = deps.users || createUserManager(config, { storage, directory: userDirectory, auth, iamClient, passkeys, fetchImpl });
   const dataStore = config.dataEnabled ? (deps.dataStore || createDataStore(config, { iamClient, fetchImpl })) : null;
   const data = deps.data || createDataService(config, { storage, store: dataStore });
   const deploy = deps.deploy || createDeployManager(config, { storage, fetchImpl, now: deps.now });
@@ -432,6 +456,7 @@ export function createApp(overrides = {}, deps = {}) {
     const bootstrapConsumed = await auth.isBootstrapConsumed();
     const usage = await storage.getTokenUsage();
     const agentTokensActiveCount = await auth.countActiveAgentTokens();
+    const passkeyStatus = passkeyMode ? await passkeys.status(_req) : null;
     return {
       product: 'Enterprise Vibes Clubhouse',
       region: config.region,
@@ -449,7 +474,8 @@ export function createApp(overrides = {}, deps = {}) {
       },
       security: {
         appIdOidcEnabled: auth.isAppIdConfigured,
-        singleUserLocked: Boolean(await auth.getOwnerEmail()),
+        singleUserLocked: passkeyMode ? passkeyStatus.count > 0 : Boolean(await auth.getOwnerEmail()),
+        ...(passkeyMode ? { signinMethod: 'passkey', ownerPasskeys: passkeyStatus.count, passkeyHostname: passkeyStatus.hostname, userVerification: 'required' } : {}),
         bootstrapOneTimeUsed: bootstrapConsumed,
         trustedProfileId: config.trustedProfileId || null,
         trustedProfileTokenMounted: trustedProfileReady,
@@ -696,6 +722,16 @@ export function createApp(overrides = {}, deps = {}) {
   }
 
   /**
+   * With passkeys a ticket or site cookie counts only while what it was made for does: the studio's session epoch
+   * (owner) or the person's signInId on the invite list (colleague). One from the time before passkeys doesn't count.
+   */
+  async function stillSignedIn({ email, role, bound }, { fresh = false } = {}) {
+    if (!bound) return !passkeyMode;
+    if (role === 'owner') return bound.e !== undefined && bound.e === (await auth.sessionEpoch({ fresh }));
+    return Boolean(bound.u) && (await userDirectory.lookup(email, { fresh }))?.signInId === bound.u;
+  }
+
+  /**
    * The person behind a site request, from the site's own ev_site_user cookie (never the studio's).
    * Re-checked on every request: an owner cookie must still name the owner of record, and a colleague must
    * still be on the invite list (cached for at most USERS_CACHE_MS, fail-closed when unreadable).
@@ -703,7 +739,7 @@ export function createApp(overrides = {}, deps = {}) {
   async function siteCookiePrincipal(req) {
     if (!siteAuthEnabled) return null;
     const s = siteAuth.readSession(req);
-    if (!s) return null;
+    if (!s || !(await stillSignedIn(s))) return null;
     if (s.role === 'owner') {
       const ownerEmail = await auth.getOwnerEmail();
       if (ownerEmail && s.email !== ownerEmail) return null;
@@ -817,6 +853,7 @@ export function createApp(overrides = {}, deps = {}) {
       } else if (redeemed?.role === 'user') {
         allowed = config.shareMode !== 'private' && (await userDirectory.isAllowed(redeemed.email, { fresh: true }));
       }
+      if (allowed) allowed = await stillSignedIn(redeemed, { fresh: true });
       if (!redeemed || !allowed) {
         const ret = siteAuth.ticketReturnPath(rawTicket);
         // A reloaded ticket page: already signed in, so go to the tool.
@@ -827,7 +864,7 @@ export function createApp(overrides = {}, deps = {}) {
           actions: [{ href: signInPath(ret), label: 'Sign in again' }]
         }, { ...noStore, 'Set-Cookie': clearLogin });
       }
-      const cookie = siteAuth.buildSessionCookie({ email: redeemed.email, role: redeemed.role }, isHttps);
+      const cookie = siteAuth.buildSessionCookie({ email: redeemed.email, role: redeemed.role, bound: redeemed.bound }, isHttps);
       return sendRedirect(res, redeemed.ret, { ...noStore, 'Set-Cookie': [cookie, clearLogin] }, 303);
     }
     if (url.pathname === '/_auth/logout' && method === 'POST') {
@@ -984,6 +1021,7 @@ export function createApp(overrides = {}, deps = {}) {
   function bootstrapNextSteps(hasOwner) {
     const fresh = "in IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today's " +
       'date works) and deploy. Then open the new <code>studio_launch_url</code>. Your site is not affected.';
+    if (passkeyMode) return `Sign in with the passkey you created instead.<br /><br /><strong>Lost every device with a passkey?</strong> Get a new link: ${fresh}`;
     if (!hasOwner) return `Sign-in was never set up for this studio, so get a new link: ${fresh}`;
     const noPassword = 'No password yet? Use <em>Email me a link to set my password</em> on the sign-in page.';
     const signIn = {
@@ -1000,7 +1038,7 @@ export function createApp(overrides = {}, deps = {}) {
       expired: { title: 'This launch link has expired', messageHtml: `Launch links work for 7 days after they are issued. ${nextSteps}` },
       invalid: {
         title: 'Launch link not valid',
-        messageHtml: 'This launch link is not valid. Copy the <code>studio_launch_url</code> output from IBM Cloud Projects again, or sign in with App ID.'
+        messageHtml: 'This launch link is not valid. Copy the <code>studio_launch_url</code> output from IBM Cloud Projects again, or sign in with ' + (passkeyMode ? 'your passkey.' : 'App ID.')
       },
       disabled: {
         title: 'Launch link not enabled',
@@ -1072,11 +1110,15 @@ export function createApp(overrides = {}, deps = {}) {
         actions: [{ href: `${config.siteOrigin}/`, label: 'Open the tools' }]
       }, noRef);
     }
-    const session = await auth.getSession(req);
-    if (session) {
-      const ticket = siteAuth.issueTicket({ email: session.email, role: 'owner', h, ret });
-      return sendRedirect(res, `${config.siteOrigin}/_auth/ticket?t=${encodeURIComponent(ticket)}`, noRef);
+    // A colleague who created their passkey a moment ago goes straight on, also in a browser where the owner is signed in.
+    const arrived = passkeyMode ? await passkeys.readArrival(req) : null;
+    if (arrived) {
+      await users.markSignedIn(arrived.email);
+      return sendRedirect(res, ticketUrl({ email: arrived.email, role: 'user', h, ret, bound: { u: arrived.uid } }), { ...noRef, 'Set-Cookie': passkeys.clearArrival(req) });
     }
+    const session = await auth.getSession(req);
+    if (session) return sendRedirect(res, ticketUrl({ email: session.email, role: 'owner', h, ret, ...(await ownerBinding()) }), noRef);
+    if (passkeyMode) return servePasskeyPage(req, res);
     const problem = auth.isAppIdConfigured ? await auth.getOidcConfigProblem() : 'App ID sign-in is not set up for this studio.';
     if (problem) {
       return sendPage(res, 503, {
@@ -1088,6 +1130,123 @@ export function createApp(overrides = {}, deps = {}) {
     const login = await auth.createOidcLogin(req, isHttps, { site: { h, ret }, retry: url.searchParams.get('retry') === '1' });
     if (!login) return sendPage(res, 503, { title: 'Sign-in not available', messageHtml: 'Sign-in is not available right now. Please try again.' }, noRef);
     return sendRedirect(res, login.url, { 'Set-Cookie': login.cookie, ...noRef });
+  }
+
+  function ticketUrl(ticket) {
+    return `${config.siteOrigin}/_auth/ticket?t=${encodeURIComponent(siteAuth.issueTicket(ticket))}`;
+  }
+
+  async function ownerBinding() {
+    return passkeyMode ? { bound: { e: await auth.sessionEpoch({ fresh: true }) } } : {};
+  }
+
+  /** Sign-in and links, in one page (public/passkey.html). What it may do is decided by /api/auth/passkey/*. */
+  function servePasskeyPage(req, res) {
+    res.setHeader('Content-Security-Policy', PASSKEY_PAGE_CSP);
+    return serveStaticPublic(req, res, 'passkey.html', 'text/html; charset=utf-8', {
+      'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow'
+    });
+  }
+
+  /**
+   * POST /api/auth/passkey/*: the public side of passkeys. Same-origin JSON only, and a limited number a minute.
+   *   link             what a launch or invite link is for (never uses it up)
+   *   register/start   options for creating a passkey, for the holder of a link or the owner who just signed in
+   *   register/finish  saves the passkey and uses the link up
+   *   signin/start, signin/finish
+   */
+  async function handlePasskeyAuth(req, res, pathname, method) {
+    if (method !== 'POST') return sendJson(res, 405, { error: 'Use POST' }, { Allow: 'POST' });
+    if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Cross-origin request blocked' });
+    const sendCookies = (body, ...cookies) => sendJson(res, 200, body, cookies.length ? { 'Set-Cookie': cookies } : {});
+    const action = pathname.slice('/api/auth/passkey/'.length);
+    try {
+      passkeys.limit(clientIp(req));
+      const body = (await readJsonBody(req, MAX_PASSKEY_BODY)) || {};
+      // Without a link, only the signed-in owner's browser counts: never an agent token.
+      const proof = async () => (body.launch !== undefined ? { launch: body.launch }
+        : body.invite !== undefined ? { invite: body.invite } : { session: await auth.getSession(req) });
+
+      if (action === 'link') {
+        const who = await passkeys.authorize(body.launch !== undefined ? { launch: body.launch } : { invite: body.invite ?? '' });
+        return sendCookies({ ok: true, for: who.by, email: who.email || null, hasPasskey: Boolean(who.account?.passkeys.length) });
+      }
+      if (action === 'register/start') {
+        const started = await passkeys.registerStart(req, await proof());
+        return sendCookies({ options: started.options }, started.cookie);
+      }
+      if (action === 'register/finish') {
+        const made = await passkeys.registerFinish(req, await proof(), body);
+        const clear = passkeys.clearCeremony(req);
+        if (made.by === 'session') return sendCookies({ ok: true }, clear);
+        if (made.role === 'owner') {
+          return sendCookies({ ok: true, role: 'owner', next: '/studio' }, clear, auth.buildSessionCookieHeader(await auth.createPasskeySession(made.record.recordId), isHttpsRequest(req, config)));
+        }
+        // A colleague never gets a studio session: the site sends them back here for a ticket.
+        const next = toolsHref();
+        return next ? sendCookies({ ok: true, role: 'user', next }, clear, passkeys.arrivalCookie(req, made.uid)) : sendCookies({ ok: true, role: 'user', next: null }, clear);
+      }
+      if (action === 'signin/start') {
+        let site = null;
+        if (body.site) {
+          if (!siteAuthEnabled || !config.siteOrigin || !isValidNonceHash(body.site.h)) return sendJson(res, 400, { error: 'This sign-in request is not valid. Open the tool again and sign in from there.' });
+          site = { h: body.site.h, ret: body.site.ret };
+        }
+        const started = passkeys.signInStart(req, site);
+        return sendCookies({ options: started.options }, started.cookie);
+      }
+      if (action === 'signin/finish') {
+        const who = await passkeys.signInFinish(req, body);
+        const clear = passkeys.clearCeremony(req);
+        if (who.site) {
+          // Like App ID's: a sign-in for hosted tools gives a ticket for them, never a studio session.
+          const email = who.role === 'owner' ? (await auth.getOwnerEmail()) || 'owner@enterprise-vibes' : who.email;
+          if (who.role === 'user') await users.markSignedIn(email);
+          const bound = who.role === 'owner' ? await ownerBinding() : { bound: { u: who.uid } };
+          return sendCookies({ ok: true, next: ticketUrl({ email, role: who.role, h: who.site.h, ret: who.site.ret, ...bound }) }, clear);
+        }
+        if (who.role !== 'owner') {
+          return sendJson(res, 403, {
+            error: 'The studio is only for its owner. To use the tools you were invited to, open the tool link you were sent.', code: 'not_owner', toolsUrl: toolsHref() || null
+          }, { 'Set-Cookie': clear });
+        }
+        return sendCookies({ ok: true, next: '/studio' }, clear, auth.buildSessionCookieHeader(await auth.createPasskeySession(who.recordId), isHttpsRequest(req, config)));
+      }
+      return sendJson(res, 404, { error: 'Not found' });
+    } catch (err) {
+      return sendPasskeyError(res, err);
+    }
+  }
+
+  /** Refusals the page acts on carry a code; anything else (an outage too) is answered as for every API. */
+  function sendPasskeyError(res, err) {
+    if (err?.passkey) return sendJson(res, err.statusCode, { error: err.message, code: err.code });
+    if (err?.statusCode === 429) return sendJson(res, 429, { error: err.message }, { 'Retry-After': String(err.retryAfterSec || 60) });
+    throw err;
+  }
+
+  /** The owner's passkeys, managed in the studio. */
+  async function handlePasskeys(req, res, session, pathname, method) {
+    try {
+      if (pathname === '/api/passkeys' && method === 'GET') return sendJson(res, 200, await passkeys.list(req, session));
+      const id = pathname.match(/^\/api\/passkeys\/(pk_[A-Za-z0-9_-]{1,32})$/)?.[1];
+      if (id && method === 'PATCH') return sendJson(res, 200, await passkeys.rename(id, (await readJsonBody(req, 4096)).name));
+      if (id && method === 'DELETE') {
+        await passkeys.remove(req, id);
+        const keep = session.pk !== id;
+        let cookie;
+        try {
+          cookie = await auth.endOtherSessions(session, isHttpsRequest(req, config), { keep });
+        } catch (err) {
+          logError('Ending sessions after a passkey was removed failed', err);
+          return sendJson(res, 503, { error: "The passkey was removed and can't be used any more, but sessions in other browsers couldn't be ended because the studio can't reach its storage. Sign out later to end them." });
+        }
+        return sendJson(res, 200, { ok: true, signedOut: !keep }, { 'Set-Cookie': cookie });
+      }
+      return sendJson(res, 404, { error: 'API route not found' });
+    } catch (err) {
+      return sendPasskeyError(res, err);
+    }
   }
 
   /** Where colleagues sign in to the tools, or '' when the bare site address isn't open to them (share links only). */
@@ -1157,6 +1316,8 @@ export function createApp(overrides = {}, deps = {}) {
       const check = await auth.checkBootstrapToken(token);
       if (BOOTSTRAP_SPENT.has(check.code) && (await auth.getSession(req))) return sendRedirect(res, '/studio', { 'Referrer-Policy': 'no-referrer' });
       if (!check.ok) return sendBootstrapFailure(res, check);
+      // The page gets the link after a "#", so it is in no further request line, Referer or (the page clears it) history.
+      if (passkeyMode) return sendRedirect(res, `/auth/passkey#launch=${encodeURIComponent(token)}`, { 'Referrer-Policy': 'no-referrer' });
       // Do NOT consume on GET: link-preview bots and scanners would burn the one-time link.
       return sendPage(
         res,
@@ -1169,6 +1330,17 @@ export function createApp(overrides = {}, deps = {}) {
         },
         { 'Referrer-Policy': 'no-referrer' }
       );
+    }
+
+    if (passkeyMode && pathname === '/auth/passkey' && isRead) return servePasskeyPage(req, res);
+    if (passkeyMode && pathname.startsWith('/api/auth/passkey/')) return handlePasskeyAuth(req, res, pathname, method);
+    // App ID's own pages and answers have nothing to do here.
+    if (passkeyMode && (['/auth/callback', '/auth/password-email', '/auth/set-password'].includes(pathname) || (pathname === '/auth/bootstrap' && method === 'POST'))) {
+      return sendPage(res, 404, {
+        title: 'Not used here',
+        messageHtml: 'This studio signs people in with passkeys, so this page is not used.',
+        actions: [{ href: '/auth/login', label: 'Go to sign-in' }]
+      }, { 'Referrer-Policy': 'no-referrer' });
     }
 
     if (pathname === '/auth/bootstrap' && method === 'POST') {
@@ -1203,6 +1375,7 @@ export function createApp(overrides = {}, deps = {}) {
       if (await auth.getSession(req)) {
         return sendRedirect(res, '/studio');
       }
+      if (passkeyMode) return servePasskeyPage(req, res);
       return serveStaticPublic(req, res, 'login.html', 'text/html; charset=utf-8');
     }
 
@@ -1418,6 +1591,10 @@ export function createApp(overrides = {}, deps = {}) {
         session: session ? { email: session.email, method: session.method } : null,
         appIdConfigured: auth.isAppIdConfigured,
         bootstrapConfigured: auth.isBootstrapConfigured,
+        ...(passkeyMode ? { signinMethod: 'passkey', passkeys: await (async () => {
+          const { origin, supportedHere, state } = await passkeys.status(req);
+          return { origin, supportedHere, state, toolsUrl: toolsHref() || null };
+        })() } : {}),
         ownerSignin: auth.ownerSignin,
         sso: await (async () => {
           if (!auth.isAppIdConfigured || !samlStatus) return null;
@@ -1440,6 +1617,8 @@ export function createApp(overrides = {}, deps = {}) {
         '/pick-file.js': ['pick-file.js', 'application/javascript; charset=utf-8'],
         '/shared-parts.js': ['shared-parts.js', 'application/javascript; charset=utf-8'],
         '/revibe.js': ['revibe.js', 'application/javascript; charset=utf-8'],
+        '/passkey-client.js': ['passkey-client.js', 'application/javascript; charset=utf-8'],
+        '/passkey.js': ['passkey.js', 'application/javascript; charset=utf-8'],
         '/login.js': ['login.js', 'application/javascript; charset=utf-8'],
         '/icon.svg': ['icon.svg', 'image/svg+xml; charset=utf-8']
       };
@@ -1460,6 +1639,7 @@ export function createApp(overrides = {}, deps = {}) {
     if ((pathname === '/studio' || pathname === '/studio/') && isRead) {
       const session = await auth.getSession(req);
       if (!session) {
+        if (passkeyMode) return servePasskeyPage(req, res);
         return serveStaticPublic(req, res, 'login.html', 'text/html; charset=utf-8');
       }
       return serveStaticPublic(req, res, 'studio.html', 'text/html; charset=utf-8');
@@ -1779,16 +1959,23 @@ export function createApp(overrides = {}, deps = {}) {
     // ---- First-run owner claim ----
     if (pathname === '/api/owner' && method === 'GET') {
       const status = await owner.getStatus();
-      // Only prompt the signed-in owner, and only when there is an App ID sign-in to set up.
+      // Only prompt the signed-in owner, and only when there is an App ID sign-in to set up. With passkeys the address is
+      // needed only to tell people apart in hosted tools.
       return sendJson(res, 200, {
         email: status.email,
-        claimable: status.claimable && Boolean(session.isOwnerBrowser) && auth.isAppIdConfigured
+        claimable: status.claimable && Boolean(session.isOwnerBrowser) && (passkeyMode ? siteAuthEnabled && session.method === 'passkey' : auth.isAppIdConfigured),
+        ...(passkeyMode ? { signinMethod: 'passkey' } : {})
       });
     }
     if (pathname === '/api/owner/claim' && method === 'POST') {
       if (!session.isOwnerBrowser) return ownerOnly('Studio ownership');
       const body = await readJsonBody(req);
       return sendJson(res, 200, await owner.claim(body.email));
+    }
+
+    if (passkeyMode && (pathname === '/api/passkeys' || pathname.startsWith('/api/passkeys/'))) {
+      if (!session.isOwnerBrowser) return ownerOnly('Passkeys');
+      return handlePasskeys(req, res, session, pathname, method);
     }
 
     if (pathname === '/api/mcp' && method === 'GET') {
@@ -1936,10 +2123,11 @@ export function createApp(overrides = {}, deps = {}) {
       if (!session.isOwnerBrowser) return ownerOnly('The AI project');
       // Who may be offered a place in the project: the signed-in owner, with an address Google or the company vouches for,
       // or the one this deployment was set up with. Not a launch link, and not an address typed into the studio.
-      const real = session.method === 'appid-oidc' && (['google', 'saml'].includes(session.idp) || (Boolean(config.adminEmail) && session.email === config.adminEmail));
+      const real = (session.method === 'passkey' && Boolean(config.adminEmail) && session.email === config.adminEmail) || session.method === 'appid-oidc' && (['google', 'saml'].includes(session.idp) || (Boolean(config.adminEmail) && session.email === config.adminEmail));
       const person = real && session.email === (await auth.getOwnerEmail()) ? { email: session.email } : null;
       if (method === 'GET') return sendJson(res, 200, { project: await watsonxProject.status(person) });
       if (method === 'POST') {
+        if (!person && passkeyMode) return sendJson(res, 403, { error: 'Set admin_email to your IBM Cloud email in IBM Cloud Projects and deploy, then sign in with your passkey and try again.' });
         if (!person) return sendJson(res, 403, { error: 'Sign in to the studio as its owner first (with Google, if you typed your address into the studio yourself).' });
         return sendJson(res, 200, await watsonxProject.addMe(person));
       }
@@ -1988,11 +2176,11 @@ export function createApp(overrides = {}, deps = {}) {
       if (pathname === '/api/users' && method === 'GET') return sendJson(res, 200, await users.list());
       if (pathname === '/api/users' && method === 'POST') {
         const body = await readJsonBody(req, 4096);
-        return sendJson(res, 201, await users.invite(body.email));
+        return sendJson(res, 201, await users.invite(body.email, req));
       }
       if (pathname === '/api/users/resend' && method === 'POST') {
         const body = await readJsonBody(req, 4096);
-        return sendJson(res, 200, await users.resend(body.email));
+        return sendJson(res, 200, await users.resend(body.email, req));
       }
       if (pathname === '/api/users' && method === 'DELETE') {
         return sendJson(res, 200, await users.remove(url.searchParams.get('email') || ''));
@@ -2191,5 +2379,5 @@ export function createApp(overrides = {}, deps = {}) {
     });
   });
 
-  return { server, config, storage, auth, iamClient, watsonx, share, owner, deploy };
+  return { server, config, storage, auth, iamClient, watsonx, share, owner, deploy, passkeys };
 }

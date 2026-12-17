@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
 import { asOutage } from './outage.js';
@@ -21,19 +22,25 @@ import { generateStrongPassword, normalizeEmail, resolveManagementBase } from '.
  *      studio created (see auth.js); everyone else must have a verified email.
  * Remove: the entry is dropped from the list first (access ends), then the App ID user the studio created is
  * deleted with DELETE cloud_directory/remove/{id} (best effort; a pre-existing App ID user is never deleted).
+ *
+ * With SIGNIN_METHOD=passkey App ID is not involved: an invite is a one-time link the owner sends (passkeys.js), and each
+ * person has a random signInId here. Their passkeys and tool sessions carry it, so removing someone ends all of them,
+ * and inviting the same address again starts from nothing.
  */
 
 export const USERS_CACHE_MS = 30 * 1000;
 export const MAX_USERS = 200;
 
-function publicUser(u) {
+const newSignInId = () => `person_${crypto.randomBytes(12).toString('base64url')}`;
+
+function publicUser(u, passkeyInfo = null) {
   return {
     email: u.email,
     status: u.status === 'active' ? 'active' : 'invited',
     invitedAt: u.invitedAt || null,
     lastSignInAt: u.lastSignInAt || null,
     lastInviteSentAt: u.lastInviteSentAt || null,
-    appIdAccount: u.appIdUserId ? 'created' : u.createdByStudio === false ? 'existing' : 'none'
+    ...(passkeyInfo || { appIdAccount: u.appIdUserId ? 'created' : u.createdByStudio === false ? 'existing' : 'none' })
   };
 }
 
@@ -86,9 +93,10 @@ export function createUserDirectory(config, { storage, now = () => Date.now(), t
   return { lookup, isAllowed, invalidate, load };
 }
 
-export function createUserManager(config, { storage, directory, auth, iamClient, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
+export function createUserManager(config, { storage, directory, auth, iamClient, passkeys = null, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
+  const passkeyMode = config.signinMethod === 'passkey';
   const enabled = config.colleagueAccess === 'invite';
-  const managementBase = resolveManagementBase(config.appIdManagementUrl, config.appIdTenantId);
+  const managementBase = passkeyMode ? '' : resolveManagementBase(config.appIdManagementUrl, config.appIdTenantId);
   const appIdReady = Boolean(managementBase && iamClient);
   const lock = createMutex();
 
@@ -182,6 +190,16 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
 
   async function list() {
     const users = enabled ? await storage.getUsers() : [];
+    if (passkeyMode) {
+      const status = enabled && passkeys ? await passkeys.peopleStatus() : new Map();
+      return {
+        enabled,
+        signinMethod: 'passkey',
+        maxUsers: MAX_USERS,
+        cacheSeconds: Math.round(USERS_CACHE_MS / 1000),
+        users: users.map((u) => publicUser(u, status.get(u.signInId) || { passkeys: 0, inviteExpiresAt: null })).sort((a, b) => a.email.localeCompare(b.email))
+      };
+    }
     return {
       enabled,
       appIdManaged: appIdReady,
@@ -191,8 +209,45 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
     };
   }
 
-  async function invite(rawEmail) {
+  const INVITE_NOTE = 'It works once, for 7 days, and is shown only now. Send it to them yourself: no email goes out.';
+
+  async function inviteWithPasskey(rawEmail, req) {
+    const email = normalizeEmail(rawEmail);
+    if (!email) throw httpError(400, 'Enter a valid email address.');
+    const ownerEmail = await auth.getOwnerEmail();
+    if (!ownerEmail) throw httpError(409, 'Add your own email address first, so your tools can tell you and your colleagues apart. Use "Add your email" at the top of the studio.');
+    if (email === ownerEmail) throw httpError(400, "That's your own email: as the owner you already have access.");
+    const record = { email, status: 'invited', invitedAt: new Date(now()).toISOString(), lastSignInAt: null, lastInviteSentAt: null, signInId: newSignInId() };
+    await storage.updateUsers((users) => {
+      if (users.some((u) => normalizeEmail(u.email) === email)) throw httpError(409, `${email} is already invited. Use "New link" if they need another one.`);
+      if (users.length >= MAX_USERS) throw httpError(400, `You can invite up to ${MAX_USERS} people. Remove someone first.`);
+      return [...users, record];
+    });
+    directory?.invalidate();
+    const link = await passkeys.createInvite(req, { uid: record.signInId, email });
+    return { ok: true, user: publicUser(record, { passkeys: 0, inviteExpiresAt: link.expiresAt }), inviteUrl: link.url, expiresAt: link.expiresAt, message: `Here is the invite link for ${email}. ${INVITE_NOTE}` };
+  }
+
+  /** Another link for someone on the list: a lost link, one more device, or someone who signed in with App ID before. */
+  async function newInviteLink(rawEmail, req) {
+    const email = normalizeEmail(rawEmail);
+    let person = null;
+    await storage.updateUsers((users) => {
+      const idx = email ? users.findIndex((u) => normalizeEmail(u.email) === email) : -1;
+      if (idx === -1) throw httpError(404, 'That person is not on your invite list.');
+      person = users[idx];
+      if (person.signInId) return null;
+      person = users[idx] = { ...person, signInId: newSignInId() };
+      return users;
+    });
+    directory?.invalidate();
+    const link = await passkeys.createInvite(req, { uid: person.signInId, email });
+    return { ok: true, inviteUrl: link.url, expiresAt: link.expiresAt, message: `Here is a new link for ${email}; the one before it stopped working. ${INVITE_NOTE}` };
+  }
+
+  async function invite(rawEmail, req) {
     assertEnabled();
+    if (passkeyMode) return inviteWithPasskey(rawEmail, req);
     const email = normalizeEmail(rawEmail);
     if (!email) throw httpError(400, 'Enter a valid email address.');
     if (email === (await auth.getOwnerEmail())) throw httpError(400, "That's your own email: as the owner you already have access.");
@@ -254,8 +309,9 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
     });
   }
 
-  async function resend(rawEmail) {
+  async function resend(rawEmail, req) {
     assertEnabled();
+    if (passkeyMode) return newInviteLink(rawEmail, req);
     const email = normalizeEmail(rawEmail);
     const users = await storage.getUsers();
     const rec = email ? users.find((u) => normalizeEmail(u.email) === email) : null;
@@ -284,6 +340,11 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
     });
     directory?.invalidate();
     if (!removed) throw httpError(404, 'That person is not on your invite list.');
+    if (passkeyMode) {
+      // Already shut out: no passkey counts without its signInId on the list. This only clears what is left of it.
+      await passkeys.forgetPerson(email).catch((err) => logError("Clearing a removed person's passkeys failed (they can't be used)", err));
+      return { ok: true, email, message: `${email} was removed. Their passkeys stopped working, and tools they have open close to them within ${Math.round(USERS_CACHE_MS / 1000)} seconds.` };
+    }
     let appIdDeleted = false;
     if (appIdReady && removed.createdByStudio === true && removed.appIdUserId) {
       appIdDeleted = await deleteAppIdUser(removed.appIdUserId);

@@ -37,6 +37,9 @@ export const DESIGN_ENFORCEMENTS = ['off', 'report', 'enforce'];
 // owner_signin in Terraform: which App ID providers may sign the owner in.
 export const OWNER_SIGNIN_MODES = ['password', 'google', 'both'];
 
+// signin_method in Terraform: who signs people in. 'app-id' = IBM Cloud App ID; 'passkey' = this app, with passkeys.
+export const SIGNIN_METHODS = ['app-id', 'passkey'];
+
 function oneOf(value, allowed, fallback) {
   const v = String(value ?? '').trim().toLowerCase();
   return allowed.includes(v) ? v : fallback;
@@ -86,6 +89,12 @@ export function loadConfig(env = process.env) {
         ? normalizeOrigin(`https://${env.STUDIO_APP_NAME}.${env.CE_SUBDOMAIN}.${env.CE_DOMAIN}`)
         : ''),
     shareMode,
+    signinMethod: oneOf(env.SIGNIN_METHOD, SIGNIN_METHODS, 'app-id'),
+    // This app's own address on Code Engine, from the values it injects. Passkeys are tied to it when PUBLIC_BASE_URL
+    // is not set, so that the address never comes from a request header there.
+    selfOrigin: env.CE_APP && env.CE_SUBDOMAIN && env.CE_DOMAIN
+      ? normalizeOrigin(`https://${env.CE_APP}.${env.CE_SUBDOMAIN}.${env.CE_DOMAIN}`)
+      : '',
     port: parseIntOr(env.PORT, 8080),
     publicBaseUrl: (env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
     storageMode,

@@ -6,6 +6,10 @@ import { sanitizeReturnPath } from './return-path.js';
 
 const COOKIE_NAME = 'ev_session';
 const OIDC_COOKIE_NAME = 'ev_oidc';
+// Passkey sessions on HTTPS: the browser then refuses a cookie of this name set by any other host, such as the site's.
+const HOST_COOKIE_NAME = `__Host-${COOKIE_NAME}`;
+// Shown for an owner who has not given an email address (the launch link only).
+const OWNER_PLACEHOLDER = 'owner@enterprise-vibes';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const OIDC_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const CLOCK_SKEW_MS = 60 * 1000;
@@ -116,13 +120,16 @@ export function launchLinkExpired(issuedAt, nowMs = Date.now()) {
   return nowMs - issued >= LAUNCH_LINK_TTL_MS;
 }
 
-export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now(), userDirectory = null, samlStatus = null } = {}) {
+export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now(), userDirectory = null, samlStatus = null, passkeys = null } = {}) {
+  // SIGNIN_METHOD=passkey: App ID is off whatever else is set, and only sessions made with a passkey count.
+  const passkeyMode = config.signinMethod === 'passkey';
   const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
 
-  const isAppIdConfigured = Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
+  const isAppIdConfigured = !passkeyMode && Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
   const isBootstrapConfigured = Boolean(config.bootstrapToken);
   // Local-dev auto sign-in: only with local storage, no auth configured, studio role, loopback callers.
   const isLocalDevAutoMode =
+    !passkeyMode &&
     !isAppIdConfigured &&
     !isBootstrapConfigured &&
     config.storageMode === 'local' &&
@@ -184,8 +191,8 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   // ---------- session epoch (logout invalidates outstanding cookies) ----------
   let epochCache = null; // { value, at }
 
-  async function getEpoch() {
-    if (epochCache && now() - epochCache.at < EPOCH_CACHE_MS) return epochCache.value;
+  async function getEpoch({ fresh = false } = {}) {
+    if (!fresh && epochCache && now() - epochCache.at < EPOCH_CACHE_MS) return epochCache.value;
     const value = storage?.getSessionEpoch ? await storage.getSessionEpoch() : 0;
     epochCache = { value, at: now() };
     return value;
@@ -199,18 +206,23 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
 
   async function verifySessionCookie(req) {
     const cookies = parseCookies(req.headers.cookie || '');
-    const payload = verifyValue('session', cookies[COOKIE_NAME]);
-    if (!payload) return null;
+    const payload = verifyValue('session', cookies[passkeyMode && passkeys?.isHttps(req) ? HOST_COOKIE_NAME : COOKIE_NAME]);
+    if (!payload || passkeyMode !== (payload.method === 'passkey')) return null;
     let epoch;
+    let email;
     try {
       epoch = await getEpoch();
+      if (passkeyMode) {
+        if (!(await passkeys?.ownerHasPasskey(payload.pk))) return null;
+        email = (await getOwnerEmail()) || OWNER_PLACEHOLDER; // a label that may change: the passkey is what counts
+      }
     } catch (err) {
       // Still refused, but not as "signed out": the cookie can't be checked while the session record is unreadable.
       logError('Session epoch read failed', err);
       throw asOutage(err, 'the studio') || httpError(503, "Your sign-in can't be checked right now because the studio can't read its storage. Try again in a few minutes.", { expose: true });
     }
     if ((payload.ep ?? 0) !== epoch) return null;
-    return payload;
+    return passkeyMode ? { ...payload, email } : payload;
   }
 
   function localDevSession(req) {
@@ -232,13 +244,31 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     return { email, method, ...(idp ? { idp } : {}), ep: await getEpoch() };
   }
 
+  const sessionCookieName = (isHttps) => (passkeyMode && isHttps ? HOST_COOKIE_NAME : COOKIE_NAME);
+
   function buildSessionCookieHeader(sessionPayload, isHttps) {
     const value = signValue('session', { ...sessionPayload, exp: now() + SESSION_TTL_MS });
-    return cookieAttrs(COOKIE_NAME, value, { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), isHttps });
+    return cookieAttrs(sessionCookieName(isHttps), value, { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), isHttps });
   }
 
   function buildClearCookieHeader(isHttps) {
-    return cookieAttrs(COOKIE_NAME, '', { maxAgeSec: 0, isHttps });
+    return cookieAttrs(sessionCookieName(isHttps), '', { maxAgeSec: 0, isHttps });
+  }
+
+  /** The studio session for the owner who just used this passkey. */
+  async function createPasskeySession(recordId) {
+    return { ...passkeys.sessionFor(recordId), ep: await getEpoch({ fresh: true }) };
+  }
+
+  /**
+   * Ends every session of the owner, here and on the site, except the one that asks: its cookie, with the time it has
+   * left, when it may go on.
+   */
+  async function endOtherSessions(session, isHttps, { keep }) {
+    await logout();
+    if (!keep) return buildClearCookieHeader(isHttps);
+    const { method, pk, at, exp } = session;
+    return cookieAttrs(sessionCookieName(isHttps), signValue('session', { method, pk, at, ep: await getEpoch(), exp }), { maxAgeSec: Math.max(0, Math.floor((exp - now()) / 1000)), isHttps });
   }
 
   // ---------- one-time bootstrap launch URL ----------
@@ -252,6 +282,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
 
   async function isBootstrapConsumed() {
     if (!storage?.isBootstrapConsumed) return false;
+    if (passkeyMode && isBootstrapConfigured && passkeys?.enabled && (await passkeys.launchLinkUsed(bootstrapTokenHash))) return true;
     return storage.isBootstrapConsumed(bootstrapTokenHash, bootstrapOpts);
   }
 
@@ -272,6 +303,8 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   }
 
   async function handleBootstrap(token) {
+    // With passkeys the link lets its holder create one (passkeys.js); by itself it never signs anyone in.
+    if (passkeyMode) return { ok: false, status: 404, code: 'disabled', reason: 'The launch link opens the page that creates your passkey.' };
     const check = await checkBootstrapToken(token);
     if (!check.ok) return check;
     const email = (await getOwnerEmail()) || 'deployer@ibm-cloud';
@@ -284,6 +317,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
 
   function getBaseUrl(req) {
     if (config.publicBaseUrl) return config.publicBaseUrl;
+    if (config.passkeyOrigin) return config.passkeyOrigin;
     const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim().toLowerCase() === 'https' ? 'https' : 'http';
     const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${config.port}`).split(',')[0].trim();
     const host = /^[A-Za-z0-9.\-:[\]]+$/.test(rawHost) ? rawHost : `localhost:${config.port}`;
@@ -727,6 +761,10 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   }
 
   return {
+    passkeyMode,
+    sessionEpoch: getEpoch,
+    createPasskeySession,
+    endOtherSessions,
     isAppIdConfigured,
     isBootstrapConfigured,
     ownerSignin,
