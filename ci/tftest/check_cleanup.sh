@@ -79,6 +79,7 @@ module "cleanup" {
   managed          = var.managed
   name             = "app-watsonx"
   known_project_id = var.known
+  app_profile_id   = var.profile
   cos_crn          = local.cos
   dataplatform_api = "https://wx.example"
   dataplatform_ui  = "https://wx-ui.example"
@@ -130,6 +131,18 @@ fresh; tf apply; echo 'POST asset/search 200 {"results":[{}],"total_rows":7}' > 
 fresh; tf apply; echo 'GET /v2/jobs 200 {"results":[{}],"total_rows":1}' > "$FAKE/answers"; undeploy "the owner's jobs" 'stays: it holds work.*jobs: 1' 0 1
 fresh; tf apply; echo 'GET /v2/jobs 403 {}' > "$FAKE/answers"; undeploy "jobs can't be read" "stays: whether it holds work.*couldn't be checked \(jobs: HTTP 403\)" 0 1
 fresh; tf apply; echo 'POST asset/search 200 {}' > "$FAKE/answers"; undeploy "assets make no sense" "stays: whether it holds work.*couldn't be checked" 0 1
+# Who else is a member: another deployment can use this project (existing_watsonx_ai_project_id there).
+members() { echo "GET /members 200 {\"members\":[{\"id\":\"Profile-1\",\"type\":\"profile\"}$1]}" > "$FAKE/answers"; }
+fresh; tf apply; members ',{"id":"Profile-2","type":"profile"}'; undeploy "another app uses it" 'stays: another app .*: 1\)' 0 1
+fresh; tf apply; members ',{"id":"iam-ServiceId-9"}'; undeploy "a service ID uses it" 'stays: another app' 0 1
+fresh; tf apply; members ',{"role":"admin"}'; undeploy "a member without an ID" 'stays: another app' 0 1
+fresh; tf apply; members ',{"id":"IBMid-1","type":"user"},{"id":"IBMid-2"}'; undeploy "people are members" 'is deleted\.$' 1 0
+fresh; tf apply; members ',{"id":"iam-ServiceId-7","type":"service"}'
+(payload=$(printf '{"iam_id":"iam-ServiceId-7"}' | base64 | tr -d '=\n' | tr '+/' '-_'); export IC_IAM_TOKEN="Bearer head.$payload.sig"; undeploy "the undeploying identity is a member" 'is deleted\.$' 1 0)
+fresh; tf apply; echo 'GET /members 403 {}' > "$FAKE/answers"; undeploy "members can't be read" "stays: whether another app uses it couldn't be checked .*403" 0 1
+fresh; tf apply; echo 'GET /members 200 {"members":[]}' > "$FAKE/answers"; undeploy "no members at all" "stays: whether another app uses it couldn't be checked" 0 1
+fresh; tf apply; echo 'GET /v2/projects? 200' > "$FAKE/answers"; undeploy "an empty list answer" "stays: watsonx's list of projects couldn't be read" 0 1
+fresh; tf apply; echo 'POST asset/search 200 {"results":[]}' > "$FAKE/answers"; undeploy "assets without a total" "stays: whether it holds work.*couldn't be checked" 0 1
 fresh; echo 'old-name cos-1' > "$FAKE/projects/$OLD"; tf apply -var known=$OLD; undeploy "an earlier release's project" 'is deleted\.$' 1 0 -var known=$OLD
 fresh; echo 'old-name cos-1' > "$FAKE/projects/$OLD"; tf apply -var known=$OLD; echo "GET /v2/projects/$OLD 403 {}" > "$FAKE/answers"; undeploy "an earlier release's project, another identity" 'stays: .*HTTP 403' 0 1 -var known=$OLD
 fresh; echo 'theirs cos-1' > "$FAKE/projects/$OLD"; tf apply -var managed=false; undeploy "the owner's own project" 'no watsonx.ai project of its own' 0 1 -var managed=false

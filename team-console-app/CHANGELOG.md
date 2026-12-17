@@ -4,7 +4,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
-- **An undeploy tries to delete the AI project behind Ask too, and never fails because of it.** watsonx may refuse, for a reason we don't know; then it stays, costs nothing by itself, and the undeploy's log says how to delete it. It also stays if it holds work of your own. [When it stays](../docs/undeploy.md#the-ai-project). To be sure, delete it first in **Customize → AI → Team AI assistant**.
+- **An undeploy tries to delete the AI project behind Ask too, and never fails because of it.** watsonx may refuse, for a reason we don't know; then it stays, costs nothing by itself, and the undeploy's log says how to delete it. It also stays if it holds work of your own or another app uses it. [When it stays](../docs/undeploy.md#the-ai-project). To be sure, delete it first in **Customize → AI → Team AI assistant**.
 
 ## v2.9.0
 

@@ -50,11 +50,12 @@ Before it removes anything the project may need, the undeploy tries to delete th
 
 - **watsonx refuses.** It has before, with `Cannot delete the project due to failure retrieving active jobs and runtimes`. We don't know why, so it may happen again.
 - **It holds work of your own:** any asset or job, or when that can't be checked. The app keeps nothing in it.
+- **Another app or service is a member of it,** or when that can't be checked. Another deployment can use this project through `existing_watsonx_ai_project_id`. People don't count.
 - **Someone else undeploys.** The undeploy acts as the identity that runs it, and only an Admin of the project may delete it: whoever deployed first, or with IBM Cloud Projects the same trusted profile or API key.
 - **The undeploy has no credential a script can use.** IBM Cloud Schematics sets one [before a plan or apply](https://cloud.ibm.com/docs/schematics?topic=schematics-workspaces-faq); IBM doesn't say so for an undeploy. With Terraform on your own computer, set `TF_VAR_ibmcloud_api_key` or `IC_API_KEY` in the environment; a key in a `.tfvars` file isn't seen.
 - **Several projects could be it:** then none is deleted.
 
-A project you supplied (`existing_watsonx_ai_project_id`) is never deleted. Neither is the app's own project once you've turned the AI off or switched to your own project: delete it yourself. Updates and `renew_ai_project` never delete one. A deployment made before this was added gets it with its next update; until then, an undeploy leaves the project.
+A project you supplied (`existing_watsonx_ai_project_id`) is never deleted. Neither is the app's own project once you've turned the AI off or switched to your own project: delete it yourself. Updates and `renew_ai_project` never delete one; with Terraform on your own computer, `destroy -target` or `-replace` on these resources can. A deployment made before this was added gets it with its next update; until then, an undeploy leaves the project.
 
 ## Delete an AI project the studio can't delete
 

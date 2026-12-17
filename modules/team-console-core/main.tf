@@ -408,6 +408,7 @@ module "watsonx_project_cleanup" {
   managed          = local.create_watsonx_ai
   name             = local.watsonx_project_name
   known_project_id = local.watsonx_known_project_id
+  app_profile_id   = ibm_iam_trusted_profile.console.id
   cos_crn          = local.cos_crn
   dataplatform_api = local.dataplatform_api
   dataplatform_ui  = local.dataplatform_ui

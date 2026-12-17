@@ -28,3 +28,8 @@ variable "dataplatform_ui" {
   type        = string
   description = "The region's watsonx address for people."
 }
+
+variable "app_profile_id" {
+  type        = string
+  description = "The app's trusted profile. A project that has another app's identity as a member is in use, and stays."
+}

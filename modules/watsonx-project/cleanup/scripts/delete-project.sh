@@ -73,7 +73,7 @@ if [ -n "${KNOWN_PROJECT_ID:-}" ]; then
     *) stays "watsonx didn't say whether it's there (HTTP $code)" ;;
   esac
 fi
-bookmark='' page=0
+bookmark='' page=0 # jq prints "read" first: an empty answer, which some versions accept, doesn't
 while :; do
   page=$((page + 1))
   [ "$page" -le 10 ] || stays "there are too many projects to be sure which one it is"
@@ -81,10 +81,12 @@ while :; do
   [ "$code" = 200 ] || stays "watsonx didn't list this identity's projects (HTTP $code)"
   # shellcheck disable=SC2016 # jq's variables
   "$jq" -er --arg name "$PROJECT_NAME" --arg storage "$STORAGE_GUID" \
-    '[.resources[] | select(.entity.name == $name and .entity.storage.guid == $storage) | .metadata.guid] | join("\n")' "$body" >> "$tmp/ids" 2> /dev/null \
-    || stays "watsonx's list of projects couldn't be read"
-  bookmark=$("$jq" -r '.bookmark // empty | @uri' "$body" 2> /dev/null)
-  [ -n "$bookmark" ] || break
+    'if (.resources | type) == "array" then "read", (.resources[] | select(.entity.name == $name and .entity.storage.guid == $storage) | .metadata.guid // error) else error end' "$body" > "$tmp/page" 2> /dev/null \
+    && [ "$(head -n 1 "$tmp/page")" = read ] || stays "watsonx's list of projects couldn't be read"
+  tail -n +2 "$tmp/page" >> "$tmp/ids"
+  next=$("$jq" -r 'if .resources == [] then empty else .bookmark // empty | @uri end' "$body" 2> /dev/null)
+  if [ -z "$next" ] || [ "$next" = "$bookmark" ]; then break; fi
+  bookmark=$next
 done
 ids=$(grep . "$tmp/ids" | sort -u)
 case "$(printf '%s' "$ids" | grep -c .)" in
@@ -95,7 +97,17 @@ esac
 plain "$id" || stays "watsonx gave an ID that can't be one"
 
 # Is anyone's own work in it? The app keeps nothing there, so any asset or job is the owner's. `asset` is every type.
-count() { [ "$code" = 200 ] && "$jq" -er 'if (.results | type) == "array" then [.total_rows // 0, (.results | length)] | max else error end' "$body" 2> /dev/null; }
+count() { [ "$code" = 200 ] && "$jq" -er 'if (.results | type) == "array" and (.total_rows | type) == "number" and (has("errors") | not) then [.total_rows, (.results | length)] | max else error end' "$body" 2> /dev/null; }
+# Does another app use it? AI calls leave nothing in a project, but the app has to be a member. People don't count: the app
+# makes its owner an Admin. The undeploying identity does neither; its ID is in its token.
+self=$("$jq" -rn --arg t "$token" '$t | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson | .iam_id // ""' 2> /dev/null)
+ask GET "/v2/projects/$id/members"
+# shellcheck disable=SC2016 # jq's variables
+others=$([ "$code" = 200 ] && "$jq" -er --arg app "${APP_PROFILE_ID:-}" --arg self "${self#iam-}" \
+  'if (.members | type) == "array" and .members != [] then [.members[] | (.id // "" | ltrimstr("iam-")) as $m | select(.type != "user" and ($m | startswith("IBMid-") | not) and ($m == "" or ($m != $app and $m != $self)))] | length else error end' "$body" 2> /dev/null) || others=''
+[ -n "$others" ] || stays "whether another app uses it couldn't be checked (members: HTTP $code)"
+[ "$others" = 0 ] || stays "another app or service may be using it (members that aren't people or this app: $others)"
+
 ask POST "/v2/asset_types/asset/search?project_id=$id" '{"query":"*:*","limit":1}'
 assets=$(count) || stays "whether it holds work of yours couldn't be checked (assets: HTTP $code)"
 [ "$assets" = 0 ] || stays "it holds work that isn't the app's (assets: $assets)"
