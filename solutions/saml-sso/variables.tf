@@ -7,7 +7,12 @@ variable "ibmcloud_api_key" {
 
 variable "appid_tenant_id" {
   type        = string
-  description = "GUID (tenant ID) of the Enterprise Vibes Clubhouse App ID instance: its appid_tenant_id output. Filled in automatically when deployed as part of the Enterprise Vibes Clubhouse project."
+  description = "GUID (tenant ID) of the Enterprise Vibes Clubhouse App ID instance: its appid_tenant_id output. Filled in automatically when deployed as part of the Enterprise Vibes Clubhouse project. Empty when that Clubhouse uses passkeys: set its signin_method input to app-id and deploy it first."
+
+  validation {
+    condition     = trimspace(var.appid_tenant_id) != ""
+    error_message = "There is no App ID instance to configure: the Enterprise Vibes Clubhouse signs people in with passkeys. Set its signin_method input to app-id, deploy it, then deploy this add-on."
+  }
 }
 
 variable "region" {

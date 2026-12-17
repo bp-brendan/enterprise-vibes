@@ -16,6 +16,7 @@ module "team_console_core" {
   existing_appid_instance_crn     = var.existing_appid_instance_crn
   existing_watsonx_ai_project_id  = var.existing_watsonx_ai_project_id
   existing_watsonx_ai_runtime_crn = var.existing_watsonx_ai_runtime_crn
+  signin_method                   = var.signin_method
   owner_signin                    = var.owner_signin
   sso_display_name                = var.sso_display_name
   sso_idp_metadata_xml            = var.sso_idp_metadata_xml
