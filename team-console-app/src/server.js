@@ -1927,10 +1927,6 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (origin && !config.demoMode && origin !== auth.getBaseUrl(req)) {
           return sendJson(res, 403, { error: 'Cross-origin browser requests to /mcp are forbidden.' });
         }
-        // Without a key the caller is a signed-in browser: only our own page may use that session.
-        if (!req.headers.authorization && !req.headers['x-api-key'] && !config.demoMode && !fromOwnPage(req, auth.getBaseUrl(req))) {
-          return sendJson(res, 403, { error: 'Cross-origin browser requests to /mcp are forbidden.' });
-        }
         // Orchestrate's "API Key" connection type sends the key in a header instead of Authorization: Bearer.
         const apiKeyHeader = String(req.headers['x-api-key'] || '').trim();
         if (!req.headers.authorization && /^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(apiKeyHeader)) req.headers.authorization = `Bearer ${apiKeyHeader}`;
@@ -1939,6 +1935,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // MCP authorization: point the client at the Protected Resource Metadata so it can sign in with OAuth.
           const challenge = await oauthServer.challenge(auth.getBaseUrl(req), { invalidToken: /^bearer\s+\S/i.test(String(req.headers.authorization || '')) });
           return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' }, { 'WWW-Authenticate': challenge });
+        }
+        // Signed in by cookie, not by key: only our own page may use that session.
+        if (session.isBrowser && !config.demoMode && !fromOwnPage(req, auth.getBaseUrl(req))) {
+          return sendJson(res, 403, { error: 'Cross-origin browser requests to /mcp are forbidden.' });
         }
         if (method === 'DELETE') {
           const sid = String(req.headers['mcp-session-id'] || '').trim().slice(0, 64);

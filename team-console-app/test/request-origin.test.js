@@ -22,10 +22,10 @@ function changingRoutes() {
   const found = [...source.matchAll(/pathname === '([^']+)' && method === '(POST|PUT|PATCH|DELETE)'/g)].map((m) => [m[2], m[1]]);
   return [
     ...found,
-    ['POST', '/api/projects/p1/configs/c1/deploy'],
-    ['POST', '/api/projects/p1/configs/c1/approve'],
-    ['POST', '/api/mcp/tokens/mcp_1/regenerate'],
-    ['DELETE', '/api/mcp/tokens/mcp_1'],
+    ['POST', '/api/projects/p1/deploy'],
+    ['POST', '/api/agent-requests/r1/approve'],
+    ['POST', '/api/mcp-tokens/t1/regenerate'],
+    ['DELETE', '/api/mcp-tokens/t1'],
     ['POST', '/api/added-tomorrow']
   ].filter(([, p]) => !CROSS_ORIGIN_ROUTES.has(p) && !p.startsWith('/oauth/'));
 }
@@ -73,8 +73,10 @@ test('the exceptions stay few, with a reason each, and each still guards itself'
   try {
     const post = (path) => fetch(srv.baseUrl + path, { method: 'POST', headers: { Cookie: cookie, Origin: SIBLING, 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal((await post('/mcp')).status, 403);
-    const sameSite = await fetch(`${srv.baseUrl}/mcp`, { method: 'POST', headers: { Cookie: cookie, 'Sec-Fetch-Site': 'same-site', 'Content-Type': 'application/json' }, body: '{}' });
-    assert.equal(sameSite.status, 403);
+    for (const extra of [{}, { 'X-API-Key': 'junk' }]) {
+      const sameSite = await fetch(`${srv.baseUrl}/mcp`, { method: 'POST', headers: { Cookie: cookie, 'Sec-Fetch-Site': 'same-site', 'Content-Type': 'application/json', ...extra }, body: '{}' });
+      assert.equal(sameSite.status, 403);
+    }
     assert.equal((await post('/launch')).status, 403);
     assert.ok([401, 503].includes((await post('/hooks/github')).status));
   } finally {
