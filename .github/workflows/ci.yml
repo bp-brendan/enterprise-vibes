@@ -297,6 +297,10 @@ jobs:
           python3 ci/tftest/flavor_tests.py "$DIR"
           cd "$DIR" && terraform test -test-directory=tftest-ci
           if [ -d tftest-upgrade ]; then bash ../../ci/tftest/check_upgrade.sh; fi
+      # Real applies and destroys against a fake watsonx: an undeploy never fails on the AI project, an update never deletes it.
+      - name: AI project and undeploys (fake watsonx)
+        if: matrix.dir == 'solutions/quickstart'
+        run: bash ci/tftest/check_cleanup.sh
       # solutions/devsecops-addon uses no providers, so it has no lock file; starter templates ship as tarballs without one.
       - name: Generate multi-platform provider lock file
         if: matrix.dir != 'solutions/devsecops-addon' && !startsWith(matrix.dir, 'starter-templates/')

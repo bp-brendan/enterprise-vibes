@@ -909,7 +909,7 @@
     els.wxForm.setAttribute('aria-disabled', disabled ? 'true' : 'false');
   }
 
-  /** The watsonx.ai project behind the assistant: what's wrong with it, if anything, and deleting it before an undeploy. */
+  /** The watsonx.ai project behind the assistant: what's wrong with it, if anything, and deleting it. */
   async function refreshAiProject() {
     const { project: p } = await apiJson('/api/ai-project');
     els.aiProjectBox.classList.toggle('hidden', !p);
@@ -936,7 +936,7 @@
   }
 
   async function deleteAiProject() {
-    if (!window.confirm('Delete the AI project?\n\nDo this before you undeploy, if you want nothing left behind. The AI assistant is then off, until you change the hidden input renew_ai_project and deploy. Your site is not affected.')) return;
+    if (!window.confirm('Delete the AI project?\n\nEverything in it goes too, also work of your own. An undeploy tries to delete it as well, but watsonx may refuse then. The AI assistant is then off, until you change the hidden input renew_ai_project and deploy. Your site is not affected.')) return;
     els.aiProjectDeleteBtn.disabled = true;
     els.aiProjectMsg.textContent = 'Deleting… this can take a minute.';
     try {

@@ -165,7 +165,7 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
         youAreAdmin,
         canAddYou,
         canDelete: appIsAdmin,
-        message: 'The AI assistant works through this watsonx.ai project. It stays when you undeploy, unless you delete it first. It costs nothing by itself.',
+        message: 'The AI assistant works through this watsonx.ai project. An undeploy tries to delete it too, unless it holds work of your own. watsonx may refuse: then it stays, and costs nothing by itself.',
         ...(canAddYou ? { offer: `You aren't an Admin of it. ${appName[0].toUpperCase()}${appName.slice(1)} can add ${person.email}, so you can open and delete it in watsonx.` } : {}),
         ...(youAreAdmin || canAddYou ? {} : { joinSteps: `To open this project in watsonx, be an Admin of it. ${joinSteps}` }),
         ...(appIsAdmin ? {} : { deleteNote: `An earlier release made this project, so ${appName} may use it but not delete it. Delete it in watsonx, as an Admin of the project.` }),
@@ -206,7 +206,7 @@ export function createWatsonxProject(config, { iamClient, load, save, fetchImpl 
     if (!res.ok && res.status !== 404 && (await members(projectId)).status !== 404) {
       logError(`watsonx didn't delete the AI project (${res.status}${res.trace ? `, transaction ${res.trace}` : ''})`, new Error('project not deleted'));
       const why = res.status ? `watsonx refused to delete the AI project (status ${res.status}${res.trace ? `, transaction ID ${res.trace}` : ''}).` : "watsonx didn't answer in time, so the AI project may still be there. Look again in a few minutes.";
-      throw httpError(502, `${why} You can undeploy all the same: the project just stays, and costs nothing by itself. To delete it, open it in watsonx as an Admin of the project. ${joinSteps}`, { expose: true });
+      throw httpError(502, `${why} You can undeploy all the same: the undeploy tries once more, and if watsonx refuses again the project stays and costs nothing by itself. To delete it, open it in watsonx as an Admin of the project. ${joinSteps}`, { expose: true });
     }
     found = '';
     missingUntil = now() + RECHECK_MS;
