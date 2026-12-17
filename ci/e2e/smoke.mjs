@@ -1736,7 +1736,7 @@ async function clubhouseSharedParts(browser, srv) {
   answer = (nav) => pricing(nav).replace(/\s*<li><a href="[^"]*services\.html".*?<\/li>/, '');
   await send('Add Pricing to the menu');
   await press('Change 5 pages');
-  check('a lost link is not saved by itself, and named', /Not saved yet: it also removes or changes the link "Services"/.test(await last()) && JSON.stringify(await all()) === JSON.stringify(PAGES), await last());
+  check('a lost link is not saved by itself, and named', /Not saved yet\. This also removes or changes the link "Services"/.test(await last()) && /the link "Services"/.test(await page.locator('#wxPendingNotice').innerText()) && JSON.stringify(await all()) === JSON.stringify(PAGES), await last());
   await shot(page, 'clubhouse', { name: '1440' }, 'shared-parts-lost-link');
   await page.locator('#wxApplyBtn').click();
   await page.waitForFunction(() => /Changed the menu/.test(document.querySelector('#wxMessages > :last-child').textContent), null, { timeout: 10000 }).catch(() => {});

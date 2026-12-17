@@ -1414,8 +1414,9 @@
     const gone = s.seen && s.seen.text === null;
     els.wxPendingFile.textContent = s.part || !onlyFile(s.filePath) ? `For ${labelOf(s)}` : '';
     els.wxPendingSummary.textContent = s.summary || '';
-    els.wxPendingNotice.textContent = s.notice && s.seen ? s.notice : '';
-    els.wxPendingNotice.classList.toggle('hidden', !(s.notice && s.seen));
+    const notice = (s.seen && s.notice) || s.caution || '';
+    els.wxPendingNotice.textContent = notice;
+    els.wxPendingNotice.classList.toggle('hidden', !notice);
     els.wxApplyBtn.textContent = gone ? 'Put it back' : s.seen ? 'Replace it anyway' : 'Apply & Deploy';
     renderWxDesignReport(s.refused || s.designReport, s.carbon);
     renderDiff(s.seen ? s.seen.text || '' : s.base, s.code);
@@ -1677,9 +1678,10 @@
         return;
       }
       const suggestion = { ...result, summary, filePath: `part:${part.kind}`, base: part.html, part: { kind: part.kind, label: part.label, sample: part.sample, pages: part.pages, among: plan.among }, asked: [refused?.asked, prompt].filter(Boolean).join('\n') };
-      keepSuggestion(suggestion);
       // It goes to every page: what nobody asked for isn't saved before the person has seen it.
       const unasked = window.SharedParts.unasked(part.html, result.code, suggestion.asked);
+      if (unasked.length) suggestion.caution = `This also removes or changes ${listOf(unasked)}, which you didn't ask for.`;
+      keepSuggestion(suggestion);
       if (autoApply && !result.mocked && !unasked.length) {
         waiting.textContent = `Saving the change to ${what}…`;
         if (await applySuggestion(suggestion, { auto: true })) {
@@ -1687,7 +1689,7 @@
           return;
         }
       }
-      waiting.replaceWith(appendWxMessage(`Suggested for ${what}: ${summary}${unasked.length ? `\nNot saved yet: it also removes or changes ${listOf(unasked)}, which you didn't ask for. Look at the lines below, then choose Apply & Deploy or Reject.` : ''}`, 'assistant'));
+      waiting.replaceWith(appendWxMessage(`Suggested for ${what}: ${summary}${unasked.length ? `\nNot saved yet. ${suggestion.caution} Choose Apply & Deploy or Reject.` : ''}`, 'assistant'));
       renderSuggestions(suggestion);
       els.wxPendingBox.scrollIntoView?.({ block: 'end' });
     } catch (err) {
