@@ -201,6 +201,22 @@ async function headerAndAsk(browser, base) {
     if ((await active(page)).id !== 'tc-hero-input') fail('ask: focus did not return to the Ask field');
     else ok('ask: Enter opens the answer, Escape returns focus');
   } catch { fail('ask: Enter did not open the answer drawer'); }
+  // With nothing typed, Ask opens the chat ready to type and sends nothing.
+  await page.locator('#tc-hero-input').fill('');
+  const sentBefore = await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/api\/chat$/.test(r.name)).length);
+  await page.locator('.tc-hero-submit').focus();
+  await page.keyboard.press('Enter');
+  try {
+    await page.locator('#tc-drawer .tc-chat-composer-input').waitFor({ state: 'visible', timeout: 4000 });
+    await page.waitForTimeout(500);
+    const typing = await page.evaluate(() => document.activeElement?.classList.contains('tc-chat-composer-input'));
+    const sentAfter = await page.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/api\/chat$/.test(r.name)).length);
+    if (!typing) fail('ask: the empty Ask button opened the chat, but not ready to type');
+    else if (sentAfter !== sentBefore) fail('ask: the empty Ask button sent a question');
+    else ok('ask: with nothing typed, Ask opens the chat ready to type');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(350);
+  } catch { fail('ask: with nothing typed, Ask did not open the chat'); }
   checkErrors(errors, 'header and ask');
   await context.close();
 }

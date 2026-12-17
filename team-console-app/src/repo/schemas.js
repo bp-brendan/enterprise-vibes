@@ -1,5 +1,7 @@
 import { AGENT_ACTION_KEYS, AGENT_ACTIONS, AGENT_MODES } from '../agentActions.js';
 import { ACTIVITY_TYPE_IDS } from '../../public/activityTypes.js';
+import { PHRASE_FORMS, phraseProblems } from '../../public/cardPhrases.js';
+import { CARD_LIMITS, CARD_NAME_PATTERN, CARD_SOURCE_IDS, CARD_STATE_IDS, CARD_TYPE_IDS, cardProblems, isCardName, RULE_OPS } from '../../public/cardTypes.js';
 import { ICON_PACK_IDS } from '../../public/iconPacks.js';
 import { FONT_ROLES, fontsForRole, THEME_IDS } from '../../public/themes.js';
 import { NOTIFICATION_CHANNEL_IDS, NOTIFICATION_EVENT_IDS } from '../../public/notificationEvents.js';
@@ -55,14 +57,61 @@ const ICON_ID = { type: 'string', pattern: '^[a-f0-9]{32}$' };
 
 /**
  * Change categories a team can require pull requests for (console.json `governance.prRequiredFor`).
- * The first four are governed by default; the rest are everyday edits that commit in the background.
+ * The first five are governed by default; the rest are everyday edits that commit in the background.
  */
-export const GOVERNANCE_CATEGORIES = ['catalog', 'skills-content', 'rollback', 'project-config', 'look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'ai'];
-export const DEFAULT_PR_REQUIRED_FOR = ['catalog', 'skills-content', 'rollback', 'project-config'];
+export const GOVERNANCE_CATEGORIES = ['catalog', 'skills-content', 'cards-content', 'rollback', 'project-config', 'look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'cards-toggle', 'ai'];
+export const DEFAULT_PR_REQUIRED_FOR = ['catalog', 'skills-content', 'cards-content', 'rollback', 'project-config'];
 /** Use-case tags for apps (the filter chips in the apps panel). */
 export const APP_CATEGORIES = ['developer', 'ai-data', 'infra-ops', 'security', 'finops', 'admin', 'partner'];
 
-export const EVERYDAY_CATEGORIES = ['look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'ai'];
+export const EVERYDAY_CATEGORIES = ['look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'cards-toggle', 'ai'];
+
+/* ---------- Cards (cards/<name>.json): the shape here, what fits together in cardProblems (public/cardTypes.js) ---------- */
+export const MAX_CARD_BYTES = 8 * 1024;
+// One line of plain text: no control or direction-changing characters.
+const plainText = (maxLength) => ({ type: 'string', minLength: 1, maxLength, pattern: '^[^\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2069\\ufeff]+$' });
+const cardFilters = { type: 'object', maxProperties: 5, propertyNames: { pattern: '^[A-Za-z]{1,24}$' }, additionalProperties: { anyOf: [{ type: 'boolean' }, plainText(CARD_LIMITS.value)] } };
+const cardWhere = { ...cardFilters, additionalProperties: { anyOf: [...cardFilters.additionalProperties.anyOf, { type: 'array', minItems: 1, maxItems: 8, items: plainText(CARD_LIMITS.value) }] } };
+const cardWindow = { type: 'object', additionalProperties: false, required: ['days'], properties: { days: { type: 'integer', minimum: 1, maximum: CARD_LIMITS.days } } };
+// A state's word is fixed text, so it can't hold a number that looks like a count.
+const cardState = { state: { enum: CARD_STATE_IDS }, word: { ...plainText(CARD_LIMITS.word), pattern: plainText(1).pattern.replace('[^', '[^0-9') } };
+const cardField = { type: 'string', pattern: '^[A-Za-z]{1,24}$' };
+export const CARD_SCHEMA = {
+  $id: 'workplane/card.json',
+  type: 'object',
+  additionalProperties: false,
+  required: ['title', 'type', 'source'],
+  properties: {
+    $schema: { type: 'string', maxLength: 300 },
+    title: plainText(CARD_LIMITS.title),
+    type: { enum: CARD_TYPE_IDS },
+    source: { enum: CARD_SOURCE_IDS },
+    where: cardWhere,
+    within: cardWindow,
+    fields: { type: 'array', maxItems: 6, items: cardField },
+    measure: cardField,
+    group: cardField,
+    style: { enum: ['bar', 'line'] },
+    sort: { type: 'object', additionalProperties: false, required: ['by'], properties: { by: cardField, direction: { enum: ['asc', 'desc'] } } },
+    limit: { type: 'integer', minimum: 1, maximum: CARD_LIMITS.rows },
+    states: {
+      type: 'array',
+      maxItems: CARD_LIMITS.rules,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['when', 'state'],
+        properties: { when: { type: 'object', additionalProperties: false, properties: Object.fromEntries(Object.keys(RULE_OPS).map((op) => [op, { type: 'number' }])) }, ...cardState }
+      }
+    },
+    otherwise: { type: 'object', additionalProperties: false, required: ['state'], properties: cardState },
+    phrase: { type: 'object', additionalProperties: false, properties: Object.fromEntries(PHRASE_FORMS.map((f) => [f, plainText(CARD_LIMITS.phrase)])) },
+    empty: plainText(CARD_LIMITS.empty),
+    visibility: { enum: ['everyone', 'admins'] },
+    enabled: { type: 'boolean' }
+  }
+};
+export const cardPinsSchema = { type: 'array', maxItems: CARD_LIMITS.pins, items: { type: 'object', additionalProperties: false, required: ['card'], properties: { card: { type: 'string', pattern: CARD_NAME_PATTERN }, where: cardFilters, within: cardWindow } } };
 const tokenMap = { type: 'object', propertyNames: { pattern: TOKEN_KEY_PATTERN }, additionalProperties: { type: 'string', pattern: TOKEN_VALUE_PATTERN }, maxProperties: 60 };
 
 export const CONSOLE_SCHEMA = {
@@ -211,8 +260,8 @@ export const CONSOLE_SCHEMA = {
       type: 'object',
       additionalProperties: false,
       properties: {
-        order: { type: 'array', maxItems: 10, items: { enum: ['ask', 'glance', 'apps', 'projects', 'shortcuts'] } },
-        hidden: { type: 'array', maxItems: 10, items: { enum: ['ask', 'glance', 'apps', 'projects', 'shortcuts'] } }
+        order: { type: 'array', maxItems: 10, items: { enum: ['ask', 'glance', 'cards', 'apps', 'projects', 'shortcuts'] } },
+        hidden: { type: 'array', maxItems: 10, items: { enum: ['ask', 'glance', 'cards', 'apps', 'projects', 'shortcuts'] } }
       }
     },
     statusPulse: {
@@ -270,6 +319,15 @@ export const CONSOLE_SCHEMA = {
         hiddenTypes: { type: 'array', maxItems: ACTIVITY_TYPE_IDS.length, items: { enum: ACTIVITY_TYPE_IDS } }
       }
     },
+    // Cards on Home and in Ask: the feature's switch, and the cards every teammate sees on Home. Each card is its own file.
+    cards: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        teamPins: cardPinsSchema
+      }
+    },
     governance: {
       type: 'object',
       additionalProperties: false,
@@ -317,6 +375,8 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
     ['activity.adminsOnly', 'activityAdminsOnly', 'Activity: Admins only'],
     ['activity.hiddenTypes', 'activityHiddenTypes', 'Activity: types hidden from members'],
+    ['cards.enabled', 'cards.enabled', 'Cards'],
+    ['cards.teamPins', 'cards.teamPins', 'Chips on everyone’s Home'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['assistant.attachments', 'aiAttachments', 'Ask attachments'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
@@ -475,8 +535,10 @@ export const SKILL_FRONTMATTER_SCHEMA = {
     show_in_chat_box: { type: 'boolean' },
     visibility: { enum: ['all', 'admin'] },
     starter: { type: 'boolean' },
-    fallback_mode: { enum: ['event_list', 'raw_cleanup', 'hide'] },
-    // Reserved for a later home-page card; accepted and ignored for now.
+    fallback_mode: { enum: ['event_list', 'raw_cleanup', 'card_form', 'hide'] },
+    // Cards Ask shows above the skill's answer: up to four names, such as "failed-deploys, needs-attention".
+    cards: { type: 'string', maxLength: 200, pattern: '^[a-z0-9-]+(?:\\s*,\\s*[a-z0-9-]+){0,3}$' },
+    // An older name that was reserved and never did anything; still accepted so existing files stay valid.
     home_card: { type: 'string', maxLength: 80 },
     // Named inputs an agent fills in when it runs the skill as an MCP prompt (prompts/get arguments).
     inputs: {
@@ -517,7 +579,7 @@ export const SKILL_FRONTMATTER_SCHEMA = {
 };
 
 /** Frontmatter keys that only shape Workplane's UI; agents reading a skill over MCP never see them. */
-export const SKILL_UI_KEYS = ['button_label', 'show_in_chat_box', 'visibility', 'starter', 'fallback_mode', 'home_card'];
+export const SKILL_UI_KEYS = ['button_label', 'show_in_chat_box', 'visibility', 'starter', 'fallback_mode', 'cards', 'home_card'];
 
 function typeOf(v) {
   if (v === null) return 'null';
@@ -583,7 +645,7 @@ export function validate(schema, value, path = '') {
       if (schema.propertyNames) {
         errors.push(...validate({ type: 'string', ...schema.propertyNames }, key, childPath).map((e) => ({ ...e, message: `key ${e.message}` })));
       }
-      if (schema.properties && key in schema.properties) {
+      if (schema.properties && Object.hasOwn(schema.properties, key)) {
         errors.push(...validate(schema.properties[key], value[key], childPath));
       } else if (schema.additionalProperties === false) {
         errors.push({ path: childPath, message: 'is not allowed' });
@@ -719,14 +781,17 @@ export function skillUiMeta(content) {
   const fm = parseFrontmatter(content) || {};
   // Required named inputs: the skill button asks for them before running (Ask shows the first as a question).
   const inputs = skillInputs(fm).filter((it) => it.required && it.name !== 'step');
+  // Cards Ask shows above its answer. One that's missing, off or not for this person is simply left out.
+  const cards = typeof fm.cards === 'string' ? [...new Set(fm.cards.split(',').map((n) => n.trim()).filter(isCardName))].slice(0, 4) : [];
   const label = typeof fm.button_label === 'string' ? fm.button_label.trim().slice(0, 40) : '';
   return {
     buttonLabel: label,
     showInChatBox: fm.show_in_chat_box !== false,
     visibility: fm.visibility === 'admin' ? 'admin' : 'all',
     starter: fm.starter === true,
-    fallbackMode: ['event_list', 'raw_cleanup', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide',
+    fallbackMode: ['event_list', 'raw_cleanup', 'card_form', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide',
     steps: skillSteps(fm),
+    ...(cards.length ? { cards } : {}),
     ...(inputs.length ? { inputs } : {})
   };
 }
@@ -767,3 +832,25 @@ export function validateJsonFile(file, text, schema) {
   const errors = validate(schema, parsed).map((e) => ({ file, ...e }));
   return { value: parsed, errors };
 }
+
+/** Problems with a card that is already parsed JSON: its shape first, then what fits together. */
+export function cardErrors(card) {
+  const errors = validate(CARD_SCHEMA, card);
+  return errors.length ? errors : [...cardProblems(card), ...phraseProblems(card)];
+}
+
+/** Validate one cards/<name>.json. Returns { card, enabled, errors }; `card` has no `enabled` or `$schema`. */
+export function validateCardFile(name, text) {
+  const file = `cards/${name}.json`;
+  const fail = (message) => ({ card: null, enabled: true, errors: [{ file, path: '/', message }] });
+  if (!isCardName(name)) return fail('file name must be 1 to 48 lowercase letters, digits or hyphens');
+  if (Buffer.byteLength(String(text ?? ''), 'utf8') > MAX_CARD_BYTES) return fail('is larger than 8 KB');
+  const { value, errors } = validateJsonFile(file, text, CARD_SCHEMA);
+  const all = errors.length ? errors : [...cardProblems(value), ...phraseProblems(value)].map((e) => ({ file, ...e }));
+  if (all.length) return { card: null, enabled: true, errors: all };
+  const { enabled, $schema: _schema, ...card } = value;
+  return { card, enabled: enabled !== false, errors: [] };
+}
+
+/** A card as its file holds it. */
+export const cardFileText = (card, enabled = true) => `${JSON.stringify({ ...card, enabled: Boolean(enabled) }, null, 2)}\n`;

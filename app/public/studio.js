@@ -10,9 +10,14 @@
   const state = {
     manifest: null,
     contents: {},
-    activePath: 'index.html',
-    dirty: false,
-    pendingVibe: null,
+    previewPage: 'index.html', // the page the preview shows, and the AI changes unless a message names another file
+    pageKnown: true, // false after a link in the preview went somewhere the studio can't tell
+    previewLoading: false, // the studio itself sent the preview to previewPage, and it isn't there yet
+    helloId: null, // the question the preview may answer, once
+    leftPage: null, // the page it showed before it had to move while a message was being written
+    shownSuggestion: null, // the suggestion in the review box
+    generating: false,
+    applying: false,
     posture: null,
     agentGuide: null,
     previewUrl: null,
@@ -34,7 +39,6 @@
     chooseFileBtn: $('chooseFileBtn'),
     workingWithAiBtn: $('workingWithAiBtn'),
     fileInput: $('fileInput'),
-    fileList: $('fileList'),
     versionList: $('versionList'),
     versionModal: $('versionModal'),
     versionModalTitle: $('versionModalTitle'),
@@ -44,38 +48,27 @@
     versionDiffStats: $('versionDiffStats'),
     versionRestoreFileBtn: $('versionRestoreFileBtn'),
     versionRestoreAllBtn: $('versionRestoreAllBtn'),
-    tabFiles: $('tabFiles'),
-    tabVersions: $('tabVersions'),
-    filesPane: $('filesPane'),
-    versionsPane: $('versionsPane'),
-    newFileName: $('newFileName'),
-    addFileBtn: $('addFileBtn'),
-    activeFileLabel: $('activeFileLabel'),
-    activeFileSelect: $('activeFileSelect'),
     uploadProgress: $('uploadProgress'),
     uploadProgressTitle: $('uploadProgressTitle'),
     uploadProgressList: $('uploadProgressList'),
-    dirtyBadge: $('dirtyBadge'),
     statusMsg: $('statusMsg'),
-    codeEditor: $('codeEditor'),
-    centerSplit: $('centerSplit'),
-    uploadToggle: $('uploadToggle'),
+    uploadFlyout: $('uploadFlyout'),
     uploadPanel: $('uploadPanel'),
-    codeToggle: $('codeToggle'),
-    shareToggle: $('shareToggle'),
+    uploadItem: $('uploadItem'),
+    historyPanel: $('historyPanel'),
+    historyItem: $('historyItem'),
     sharePanel: $('sharePanel'),
-    codeFlyout: $('codeFlyout'),
+    shareItem: $('shareItem'),
+    exportPanel: $('exportPanel'),
+    exportItem: $('exportItem'),
     aiFlyout: $('aiFlyout'),
     peopleFlyout: $('peopleFlyout'),
     exportZipDataNote: $('exportZipDataNote'),
     aiToggle: $('aiToggle'),
-    historyPanel: $('historyPanel'),
-    codePanel: $('codePanel'),
     aiPanel: $('aiPanel'),
     viewportTablet: $('viewportTablet'),
     moreMenuBtn: $('moreMenuBtn'),
     moreMenu: $('moreMenu'),
-    saveBtn: $('saveBtn'),
     previewStage: $('previewStage'),
     previewFrame: $('previewFrame'),
     viewportDesktop: $('viewportDesktop'),
@@ -134,12 +127,22 @@
     shareMsg: $('shareMsg'),
     wxModelSelect: $('wxModelSelect'),
     wxModeTag: $('wxModeTag'),
-    tokenMeterText: $('tokenMeterText'),
-    tokenMeterFill: $('tokenMeterFill'),
+    wxTokens: $('wxTokens'),
+    wxTokenPill: $('wxTokenPill'),
+    wxTokenPop: $('wxTokenPop'),
+    wxTokenLight: $('wxTokenLight'),
+    wxTokenLeft: $('wxTokenLeft'),
+    wxTokenResets: $('wxTokenResets'),
+    wxTokenStatus: $('wxTokenStatus'),
+    wxTokenResetText: $('wxTokenResetText'),
+    wxTokenNumbers: $('wxTokenNumbers'),
     wxDisabledNotice: $('wxDisabledNotice'),
     wxMessages: $('wxMessages'),
     wxPendingBox: $('wxPendingBox'),
     wxPendingFile: $('wxPendingFile'),
+    wxPendingNotice: $('wxPendingNotice'),
+    wxChips: $('wxChips'),
+    wxPendingMore: $('wxPendingMore'),
     wxPendingSummary: $('wxPendingSummary'),
     wxDiffStats: $('wxDiffStats'),
     wxDiff: $('wxDiff'),
@@ -172,14 +175,12 @@
     carbonTemplateFile: $('carbonTemplateFile'),
     carbonTemplateCreateBtn: $('carbonTemplateCreateBtn'),
     carbonTemplateMsg: $('carbonTemplateMsg'),
-    viewportTablet: $('viewportTablet'),
-    moreMenuBtn: $('moreMenuBtn'),
     shareModeTag: $('shareModeTag'),
     shareTeamBox: $('shareTeamBox'),
     shareTeamUrl: $('shareTeamUrl'),
     copyShareTeamUrlBtn: $('copyShareTeamUrlBtn'),
-    peopleBtn: $('peopleToggle'),
-    peopleToggleLabel: $('peopleToggleLabel'),
+    peopleItem: $('peopleItem'),
+    peopleItemLabel: $('peopleItemLabel'),
     peopleTab: $('peopleTab'),
     dataTab: $('dataTab'),
     peoplePanel: $('peoplePanel'),
@@ -256,7 +257,6 @@
     } catch {
       /* storage unavailable */
     }
-    state.dirty = false; // don't block the redirect with the unsaved-changes prompt
     window.location.href = '/auth/login';
     return true;
   }
@@ -281,7 +281,9 @@
     return [500, 502, 503, 504].includes(res.status) && !(typeof data?.error === 'string' && data.error.trim());
   }
 
-  async function apiJson(url, options = {}) {
+  const readJson = (res) => res.json().catch(() => ({}));
+
+  async function apiJson(url, options = {}, readBody = readJson) {
     const method = String(options.method || 'GET').toUpperCase();
     const canRetry = method === 'GET' || method === 'HEAD';
     let res;
@@ -296,10 +298,10 @@
             ...(options.headers || {})
           }
         });
+        data = await (res.ok ? readBody : readJson)(res);
       } catch {
         throw new Error("Couldn't reach the studio. Check your connection and try again.");
       }
-      data = await res.json().catch(() => ({}));
       if (!canRetry || attempt >= WAKE_RETRY_DELAYS_MS.length || !isPlatformWakeError(res, data)) break;
       await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_DELAYS_MS[attempt]));
     }
@@ -342,30 +344,6 @@
       })
       .catch((err) => setStatus(err.message, true));
   }
-
-  // ---------------------------------------------------------------------------
-  // Dirty state guards
-  // ---------------------------------------------------------------------------
-
-  function setDirty(dirty) {
-    state.dirty = dirty;
-    els.dirtyBadge.classList.toggle('hidden', !dirty);
-  }
-
-  function dirtyWarning() {
-    return state.dirty ? `\n\nYou also have unsaved changes in ${state.activePath} that will be lost.` : '';
-  }
-
-  function confirmDiscard() {
-    if (!state.dirty) return true;
-    return window.confirm(`You have unsaved changes in ${state.activePath}. Discard them?`);
-  }
-
-  window.addEventListener('beforeunload', (e) => {
-    if (!state.dirty) return;
-    e.preventDefault();
-    e.returnValue = '';
-  });
 
   // ---------------------------------------------------------------------------
   // Owner preview (short-lived /s/<previewToken>/ URL)
@@ -415,6 +393,9 @@
 
   function cacheBusted(url) {
     const u = new URL(url, window.location.href);
+    if (state.previewPage !== 'index.html') {
+      u.pathname = `${u.pathname.replace(/\/$/, '')}/${state.previewPage.split('/').map(encodeURIComponent).join('/')}`;
+    }
     u.searchParams.set('t', String(Date.now()));
     return u.toString();
   }
@@ -443,6 +424,9 @@
     // Set the sandbox before src: flags apply to the next navigation.
     const sandbox = previewSandboxFor(state.previewUrl);
     if (els.previewFrame.getAttribute('sandbox') !== sandbox) els.previewFrame.setAttribute('sandbox', sandbox);
+    state.previewLoading = true;
+    state.helloId = null;
+    setPageKnown(state.pageKnown || !writing()); // the other page may have been the one a message is about
     els.previewFrame.src = cacheBusted(state.previewUrl);
   }
 
@@ -459,7 +443,7 @@
     refreshPreviewUrl(true)
       .then((url) => {
         const w = window.open(url, '_blank', 'noopener,noreferrer');
-        if (!w) setStatus('Preview link refreshed. Press "Open" again to open it.');
+        if (!w) setStatus('Preview link refreshed. Press "Launch" again to open it.');
       })
       .catch((err) => setStatus(err.message, true));
   });
@@ -535,96 +519,37 @@
   // Files + versions
   // ---------------------------------------------------------------------------
 
-  async function deleteFile(filePath) {
-    const ok = window.confirm(
-      `Delete ${filePath} from your live site?\n\nThis takes effect right away. You can bring it back by restoring an earlier snapshot from Versions.` +
-        (state.activePath === filePath ? dirtyWarning() : '')
-    );
-    if (!ok) return;
-    try {
-      await apiJson(`/api/site/file?path=${encodeURIComponent(filePath)}`, { method: 'DELETE' });
-      if (state.activePath === filePath) {
-        state.activePath = 'index.html';
-        setDirty(false);
-      }
-      await refreshWorkspace();
-      reloadPreview();
-      setStatus(`Deleted ${filePath}`);
-    } catch (err) {
-      setStatus(err.message, true);
-    }
+  const fileMeta = (filePath) => state.manifest?.files.find((f) => f.path === filePath);
+  /** The text of a file as it is on the site, with plain line breaks: what the AI is given and compared with. */
+  const fileText = (filePath) => String(state.contents[filePath] ?? '').replace(/\r\n?/g, '\n');
+
+  /** The files the AI can change, and how messages name one: with a single file there's nothing to tell apart. */
+  const editableFiles = () => (state.manifest?.files || []).filter((f) => f.editable).map((f) => f.path);
+  const severalFiles = () => editableFiles().length > 1;
+  const onlyFile = (filePath) => { const all = editableFiles(); return all.length === 1 && all[0] === filePath; };
+  const nameOf = (filePath) => (onlyFile(filePath) ? 'your page' : filePath);
+  const NameOf = (filePath) => (onlyFile(filePath) ? 'Your page' : filePath);
+
+  function renderPromptHint() {
+    els.wxPrompt.placeholder = severalFiles() && state.pageKnown ? `Ask for a change to ${state.previewPage}…` : 'Ask for a change…';
+  }
+  const writing = () => Boolean(els.wxPrompt.value.trim());
+  function setPageKnown(known) {
+    state.pageKnown = known;
+    renderPromptHint();
   }
 
-  function renderFileMenu(files) {
-    if (!els.activeFileSelect) return; // no file menu: edits happen in the preview, the AI and the Code panel
-    els.activeFileSelect.replaceChildren();
-    for (const file of files) {
-      const opt = document.createElement('option');
-      opt.value = file.path;
-      opt.textContent = file.editable ? file.path : `${file.path} (binary)`;
-      els.activeFileSelect.appendChild(opt);
-    }
-    els.activeFileSelect.value = state.activePath;
+  /** The page the preview shows next. When it has to move while a message is being written, Send says so first. */
+  function showPage(filePath) {
+    if (filePath === state.leftPage) state.leftPage = null;
+    else if (writing() && state.previewPage !== filePath) state.leftPage ||= state.previewPage;
+    state.previewPage = filePath;
+    renderPromptHint();
   }
-
-  function renderFiles() {
-    els.fileList.replaceChildren();
-    const files = state.manifest?.files || [];
-    renderFileMenu(files);
-    for (const file of files) {
-      const li = document.createElement('li');
-      li.className = `file-item ${file.path === state.activePath ? 'active' : ''}`;
-
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'file-open';
-      if (file.path === state.activePath) openBtn.setAttribute('aria-current', 'true');
-
-      const nameDiv = document.createElement('span');
-      nameDiv.className = 'file-name';
-      nameDiv.textContent = file.path;
-
-      const metaDiv = document.createElement('span');
-      metaDiv.className = 'file-meta';
-      metaDiv.textContent = `${file.size} B${file.editable ? '' : ' · binary'}${file.path === state.activePath ? ' · open' : ''}`;
-
-      openBtn.append(nameDiv, metaDiv);
-      openBtn.addEventListener('click', () => selectFile(file.path));
-      li.appendChild(openBtn);
-
-      if (file.path !== 'index.html') {
-        const del = document.createElement('button');
-        del.className = 'file-del';
-        del.type = 'button';
-        del.title = `Delete ${file.path}`;
-        del.setAttribute('aria-label', `Delete ${file.path}`);
-        del.textContent = '✕';
-        del.addEventListener('click', () => deleteFile(file.path));
-        li.appendChild(del);
-      }
-
-      els.fileList.appendChild(li);
-    }
-  }
-
-  function showFile(filePath) {
-    state.activePath = filePath;
-    els.activeFileLabel.textContent = filePath;
-    const fileMeta = state.manifest?.files.find((f) => f.path === filePath);
-    if (fileMeta && fileMeta.editable) {
-      els.codeEditor.disabled = false;
-      els.codeEditor.value = state.contents[filePath] ?? '';
-    } else {
-      els.codeEditor.disabled = true;
-      els.codeEditor.value = `/* Binary asset (${filePath}) — can't be edited here; it appears in the preview. */`;
-    }
-    setDirty(false);
-    renderFiles();
-  }
-
-  els.activeFileSelect?.addEventListener('change', () => {
-    const wanted = els.activeFileSelect.value;
-    if (!selectFile(wanted)) els.activeFileSelect.value = state.activePath;
+  els.wxPrompt.addEventListener('input', () => {
+    if (writing()) return;
+    state.leftPage = null;
+    if (!state.pageKnown) sayHello();
   });
 
   // Upload progress: shown only while an upload runs and briefly after, then dismissed.
@@ -651,35 +576,51 @@
     }
   }
 
-  // User-initiated file switch: guard unsaved edits.
-  function selectFile(filePath) {
-    if (filePath === state.activePath) return true;
-    if (!confirmDiscard()) return false;
-    showFile(filePath);
-    return true;
-  }
-
   async function refreshWorkspace() {
     const data = await apiJson('/api/site');
     state.manifest = data.manifest;
     state.contents = data.contents || {};
-    if (!state.manifest.files.some((f) => f.path === state.activePath)) {
-      state.activePath = 'index.html';
-    }
-    showFile(state.activePath);
+    if (!fileMeta(state.previewPage)) showPage('index.html');
+    renderPromptHint();
     await refreshVersions();
   }
+
+  /** A file as it is on the site right now, with the hash that a save is checked against. */
+  async function readLive(filePath) {
+    try {
+      return await apiJson(`/api/site/file?path=${encodeURIComponent(filePath)}`, {}, async (res) => ({ text: await res.text(), sha: res.headers.get('X-Content-SHA256') }));
+    } catch (err) {
+      if (err.status === 404) return { text: null, sha: null };
+      throw err;
+    }
+  }
+
+  const editor = window.AiEdits.createEditor({
+    readLive,
+    put: (body) => apiJson('/api/site/file', { method: 'PUT', body: JSON.stringify(body) }),
+    putAll: (body) => apiJson('/api/site/files', { method: 'PUT', body: JSON.stringify(body) })
+  });
+  let tabStorage = null;
+  let allTabs = null;
+  try {
+    tabStorage = window.sessionStorage;
+    allTabs = window.localStorage;
+  } catch {
+    // blocked: suggestions then last only as long as the page
+  }
+  const suggestions = window.AiEdits.createSuggestions(tabStorage, allTabs);
+  window.addEventListener('storage', (e) => {
+    if (suggestions.signedOutElsewhere(e.key)) renderSuggestions();
+  });
 
   async function restoreVersion(ver) {
     const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
     const ok = window.confirm(
-      `Restore the snapshot from ${when}?\n\nThis replaces your whole live site with that version. Your current site is kept as a snapshot, so you can switch back.` +
-        dirtyWarning()
+      `Restore the snapshot from ${when}?\n\nThis replaces your whole live site with that version. Your current site is kept as a snapshot, so you can switch back.`
     );
     if (!ok) return false;
     try {
       await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, { method: 'POST', body: '{}' });
-      setDirty(false);
       await refreshWorkspace();
       reloadPreview();
       setStatus(`Restored the version from ${when}`);
@@ -693,8 +634,7 @@
   async function restoreVersionFile(ver, filePath) {
     const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
     const ok = window.confirm(
-      `Restore ${filePath} as it was on ${when}?\n\nOnly this file changes; the rest of your site stays as it is. The current site is kept in Versions.` +
-        (state.dirty && state.activePath === filePath ? dirtyWarning() : '')
+      `Restore ${filePath} as it was on ${when}?\n\nOnly this file changes; the rest of your site stays as it is. The current site is kept in History.`
     );
     if (!ok) return false;
     try {
@@ -702,7 +642,6 @@
         method: 'POST',
         body: JSON.stringify({ path: filePath })
       });
-      if (state.activePath === filePath) setDirty(false);
       await refreshWorkspace();
       reloadPreview();
       setStatus(`Restored ${filePath} from ${when}`);
@@ -844,6 +783,8 @@
   async function refreshVersions() {
     const data = await apiJson('/api/site/versions');
     const versions = data.versions || [];
+    // The repo the site was last deployed from, if its last whole-site save was a deploy.
+    state.deployedFrom = versions.find((v) => v.source !== 'editor')?.deploy?.repo || null;
     els.versionList.replaceChildren();
     versions.forEach((ver, idx) => {
       const older = versions[idx + 1] || null;
@@ -904,20 +845,52 @@
   // Posture + watsonx availability
   // ---------------------------------------------------------------------------
 
-  function updateTokenMeter(watsonxInfo) {
-    const limit = watsonxInfo?.monthlyTokenLimit || 300000;
-    const used = watsonxInfo?.usage?.totalTokens || 0;
-    const pct = Math.min(100, Math.round((used / limit) * 100));
-    els.tokenMeterText.textContent = `${used.toLocaleString()} / ${limit.toLocaleString()}`;
-    els.tokenMeterFill.style.width = `${pct}%`;
-    showTokenLimit(used >= limit);
+  // The monthly AI allowance: a small pill that says how much is left; the numbers and the reset date are a click away.
+  function updateTokenMeter(wx) {
+    const m = window.TokenMeter.describe({
+      used: wx?.usage?.totalTokens,
+      limit: wx?.monthlyTokenLimit,
+      month: wx?.usage?.month,
+      blocked: state.wxAccountUsedUp
+    });
+    const resets = new Date(`${m.resets}T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' });
+    els.wxTokens.classList.toggle('hidden', wx?.enabled === false);
+    els.wxTokenLight.className = `wx-token-light is-${m.tone}`;
+    els.wxTokenLeft.textContent = m.left;
+    els.wxTokenResets.textContent = `, resets ${resets}`;
+    els.wxTokenStatus.textContent = m.status;
+    els.wxTokenResetText.textContent = `Resets ${resets} (UTC)`;
+    els.wxTokenNumbers.textContent = m.numbers;
+    showTokenLimit(m.usedUp);
   }
+
+  function setTokenPop(open) {
+    els.wxTokenPop.hidden = !open;
+    els.wxTokenPill.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  const tokenPopOpen = () => !els.wxTokenPop.hidden;
+  els.wxTokenPill.addEventListener('click', () => setTokenPop(!tokenPopOpen()));
+  // Capture: Escape closes the details first, and the panel only on the next press.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !tokenPopOpen()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setTokenPop(false);
+    els.wxTokenPill.focus();
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (tokenPopOpen() && !els.wxTokens.contains(e.target)) setTokenPop(false);
+  });
+  els.wxTokens.addEventListener('focusout', (e) => {
+    if (e.relatedTarget && !els.wxTokens.contains(e.relatedTarget)) setTokenPop(false);
+  });
+  window.addEventListener('blur', () => setTokenPop(false)); // a click in the preview goes to its own window
 
   // Out of free tokens: say so, and point to connecting the owner's own coding agent instead.
   function showTokenLimit(show) {
     state.wxLimitReached = Boolean(show);
     els.wxLimitNotice.classList.toggle('hidden', !show);
-    els.wxSendBtn.disabled = Boolean(show) || state.wxDisabled;
+    els.wxSendBtn.disabled = Boolean(show) || state.wxDisabled || state.generating;
     for (const chip of document.querySelectorAll('.chip-btn')) chip.disabled = Boolean(show) || state.wxDisabled;
   }
 
@@ -927,12 +900,12 @@
     els.wxDisabledNotice.classList.toggle('hidden', !disabled);
     if (disabled) {
       els.wxDisabledNotice.textContent =
-        'ⓘ The AI assistant is turned off for this deployment, so it can\'t suggest changes. You can still edit, save and share your site. To turn it on, set enable_watsonx_ai to true in IBM Cloud Projects, then validate and deploy.';
+        'ⓘ The AI assistant is turned off for this deployment, so it can\'t suggest changes. You can still upload and share your site, or connect your own agent. To turn it on, set enable_watsonx_ai to true in IBM Cloud Projects, then validate and deploy.';
     }
     for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
       el.disabled = Boolean(disabled);
     }
-    if (state.wxLimitReached) showTokenLimit(true);
+    showTokenLimit(state.wxLimitReached);
     els.wxForm.setAttribute('aria-disabled', disabled ? 'true' : 'false');
   }
 
@@ -1009,12 +982,11 @@
   function applyInternalTools(posture) {
     const inviteEnabled = Boolean(posture?.colleagues?.inviteEnabled);
     const dataEnabled = Boolean(posture?.data?.enabled);
-    // People and Data share one header button and panel; each sub-view shows only when its feature is on.
-    els.peopleBtn.classList.toggle('hidden', !inviteEnabled && !dataEnabled);
-    els.peopleToggleLabel.textContent = inviteEnabled ? 'People' : 'Data';
-    els.peopleBtn.setAttribute('aria-label', els.peopleToggleLabel.textContent);
-    els.peopleBtn.querySelector('.util-icon-people').classList.toggle('hidden', !inviteEnabled);
-    els.peopleBtn.querySelector('.util-icon-data').classList.toggle('hidden', inviteEnabled);
+    // People and Data share one item in ⋮ and one panel; each sub-view shows only when its feature is on.
+    els.peopleItem.classList.toggle('hidden', !inviteEnabled && !dataEnabled);
+    els.peopleItemLabel.textContent = inviteEnabled ? 'People' : 'Data';
+    els.peopleItem.querySelector('.util-icon-people').classList.toggle('hidden', !inviteEnabled);
+    els.peopleItem.querySelector('.util-icon-data').classList.toggle('hidden', inviteEnabled);
     els.peopleTab.classList.toggle('hidden', !inviteEnabled);
     els.dataTab.classList.toggle('hidden', !dataEnabled);
     els.peopleFlyout.querySelector('.subview-tabs').classList.toggle('hidden', !(inviteEnabled && dataEnabled));
@@ -1062,6 +1034,7 @@
         els.wxModelSelect.appendChild(opt);
       }
     }
+    state.wxAccountUsedUp = false;
     updateTokenMeter(wx);
     applyWatsonxAvailability(wx);
     applyDesignMode(posture);
@@ -1111,43 +1084,52 @@
   // Save + upload
   // ---------------------------------------------------------------------------
 
-  async function saveFile(filePath, content, summary, { via, model } = {}) {
-    let result;
-    try {
-      result = await apiJson('/api/site/file', {
-        method: 'PUT',
-        body: JSON.stringify({
-          path: filePath,
-          content,
-          summary: summary || `Edited ${filePath}`,
-          ...(via ? { via, model } : {})
-        })
-      });
-    } catch (err) {
-      if (err.status === 422 && err.data?.designReport) {
-        renderDesignReport(err.data.designReport, { rejected: true });
-        throw new Error(`Not saved: ${filePath} failed the Carbon check. Fix the errors listed above the editor, then save again.`);
-      }
-      throw err;
+  /** Shows a saved file. `result` is the server's answer, or null when it got lost and the site itself was checked. */
+  const afterSave = (filePath, content, result, onReport) => afterSaves([{ path: filePath, after: content }], result, onReport);
+  /** The same for several files saved at once. `after` null: the file is gone. */
+  async function afterSaves(files, result, onReport, what = files[0].path) {
+    // It's live now: a failed refresh after this must not read as a failed save.
+    if (result?.manifest) state.manifest = result.manifest;
+    for (const f of files) {
+      if (f.after === null) delete state.contents[f.path];
+      else state.contents[f.path] = f.after;
     }
-    setDirty(false);
-    state.activePath = filePath;
-    await refreshWorkspace();
+    const pages = files.filter((f) => window.PickFile.isPage(f.path) && f.after !== null).map((f) => f.path);
+    if (pages.length && !pages.includes(state.previewPage)) showPage(pages[0]); // show a page that changed
+    await refreshWorkspace().catch(() => {});
     reloadPreview();
-    let message = `Saved and deployed ${filePath}`;
+    let message = onlyFile(what) ? 'Saved and deployed' : `Saved and deployed ${what}`;
     if (result?.designReport) {
-      renderDesignReport(result.designReport);
+      onReport?.(result.designReport);
       message += ` · ${designCountsText(result.designReport)}`;
-    } else {
-      hideDesignReport();
     }
+    if (result?.notLive) message = result.notLive;
     setStatus(message);
     return message;
   }
 
-  async function saveActiveFile(summary) {
-    if (els.codeEditor.disabled) return;
-    await saveFile(state.activePath, els.codeEditor.value, summary);
+  /** What we know about a save that didn't go through, in plain words. `several`: how the files are called together. */
+  function saveProblem(filePath, out, several = null) {
+    if (several) {
+      if (out.status === 'unread') return `The studio couldn't read your pages from your site, so nothing was changed. ${out.error.message}`;
+      if (out.status === 'unknown') return `We don't know whether ${several} was saved, and can't check right now. ${out.error.message}`;
+      return `Your site is unchanged. ${out.error.message}`;
+    }
+    if (out.status === 'unread') return `The studio couldn't read ${nameOf(filePath)} from your site, so nothing was changed. ${out.error.message}`;
+    if (out.status === 'unknown') return `We don't know whether ${nameOf(filePath)} was saved, and can't check right now. ${out.error.message}`;
+    return `${onlyFile(filePath) ? 'Your page' : `${filePath} on your site`} is unchanged. ${out.error.message}`;
+  }
+
+  /** "about.html changed on your site…": how many lines, and the latest save. Refreshes the studio's copy first. */
+  async function describeChange(filePath, from, live) {
+    await refreshWorkspace().catch(() => {});
+    reloadPreview();
+    const m = state.manifest;
+    const who = actorText(m?.actor);
+    const latest = m ? ` The latest save on your site: "${m.summary}"${who ? ` (${who})` : ''}, ${new Date(m.updatedAt).toLocaleString()}.` : '';
+    if (live.text === null) return `${NameOf(filePath)} was deleted from your site.${latest}`;
+    const d = lineDiff(from, live.text);
+    return `${NameOf(filePath)} changed on your site: ${d.added} line(s) added, ${d.removed} removed.${latest}`;
   }
 
   function replacesWholeSite(name) {
@@ -1199,15 +1181,12 @@
             ? `${main.name} replaces your WHOLE site with the files in this ZIP. Every current file is removed.`
             : `${main.name} replaces your WHOLE site: every current file (CSS, scripts, images, other pages) is removed and it becomes index.html.`) +
           (extras.length ? ` The other ${extras.length} file${extras.length === 1 ? ' is' : 's are'} added next to it.` : '') +
-          ' Your current site is kept as a snapshot in Versions, so you can restore it.' +
-          dirtyWarning()
+          ' Your current site is kept as a snapshot in History, so you can restore it.'
       );
       if (!ok) {
         setStatus('Upload cancelled');
         return;
       }
-    } else if (!main && state.dirty && files.some((f) => f.name === state.activePath) && !confirmDiscard()) {
-      return;
     }
 
     const label = files.length === 1 ? files[0].name : `${files.length} files`;
@@ -1246,31 +1225,21 @@
       }
       if (err.status === 422 && err.data?.designReport) {
         renderDesignReport(err.data.designReport, { rejected: true });
-        throw new Error(`Not uploaded: a file failed the Carbon check. See the list above the editor.`);
+        throw new Error('Not uploaded: a file failed the Carbon check. Upload lists what to fix.');
       }
       throw err;
     }
 
-    if (main) {
-      state.activePath = 'index.html';
-      setDirty(false);
-    }
-    if (state.dirty) {
-      // Keep the user's unsaved editor text while refreshing the file list.
-      const keep = els.codeEditor.value;
-      await refreshWorkspace();
-      els.codeEditor.value = keep;
-      setDirty(true);
-    } else {
-      await refreshWorkspace();
-    }
+    if (main) showPage('index.html');
+    await refreshWorkspace();
     reloadPreview();
     showUploadProgress('done', `Hosted ${hosted.length} file${hosted.length === 1 ? '' : 's'}`, hosted);
     const dataNote = mainResult?.dataBackupFound && typeof mainResult.dataNote === 'string' ? ` · ${mainResult.dataNote}` : '';
     const skipped = (skippedZips.length ? ` · skipped ${skippedZips.map((f) => f.name).join(', ')} (one .zip at a time)` : '') + dataNote;
+    renderDesignReport(mainResult?.designReport);
     if (mainResult?.designReport) {
-      renderDesignReport(mainResult.designReport);
-      setStatus(`Hosted ${label} · ${designCountsText(mainResult.designReport)}${skipped}`);
+      const more = !els.designReportBox.classList.contains('hidden') && openFlyoutName !== 'upload' ? ' (listed in Upload)' : '';
+      setStatus(`Hosted ${label} · ${designCountsText(mainResult.designReport)}${more}${skipped}`);
     } else {
       setStatus(`Hosted ${label}${skipped}`);
     }
@@ -1350,7 +1319,7 @@
     const diff = lineDiff(oldText, newText);
     box.replaceChildren();
     if (diff.tooLarge) {
-      stats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). ${box === els.wxDiff ? 'Review it in the editor after applying, or restore from Versions if needed.' : ''}`;
+      stats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). ${box === els.wxDiff ? 'Check it in the preview after applying; Undo or History brings the old file back.' : ''}`;
       box.classList.add('hidden');
       return;
     }
@@ -1388,7 +1357,7 @@
       if (rendered >= DIFF_MAX_RENDERED_LINES) {
         const s = document.createElement('span');
         s.className = 'diff-line diff-skip';
-        s.textContent = `  … diff truncated${box === els.wxDiff ? '; apply to see the full file in the editor' : ''} …\n`;
+        s.textContent = `  … diff truncated …\n`;
         frag.appendChild(s);
         skipped = 0;
         break;
@@ -1423,7 +1392,7 @@
   }
 
   // "Apply changes automatically" (on by default, remembered in this browser). Every save keeps a snapshot in
-  // Versions, and each applied change offers Undo.
+  // History, and each applied change offers Undo.
   const AUTO_APPLY_KEY = 'ev.autoApply';
   try {
     els.wxAutoApply.checked = localStorage.getItem(AUTO_APPLY_KEY) !== '0';
@@ -1438,16 +1407,49 @@
     }
   });
 
-  function clearPending() {
-    state.pendingVibe = null;
-    els.wxPendingBox.classList.add('hidden');
-    els.wxDesignReport.classList.add('hidden');
-    els.wxDesignReport.replaceChildren();
-    els.wxDiff.replaceChildren();
-    els.wxDiffStats.textContent = '';
+  /** The review box: one suggestion at a time, against what's on the site if that changed. Others wait beside it. */
+  function renderSuggestions(show) {
+    const list = suggestions.list();
+    if (show) state.shownSuggestion = show;
+    if (!list.includes(state.shownSuggestion)) state.shownSuggestion = list.at(-1) || null;
+    const s = state.shownSuggestion;
+    els.wxPendingBox.classList.toggle('hidden', !s);
+    if (!s) return;
+    const gone = s.seen && s.seen.text === null;
+    els.wxPendingFile.textContent = s.part || !onlyFile(s.filePath) ? `For ${labelOf(s)}` : '';
+    els.wxPendingSummary.textContent = s.summary || '';
+    const notice = (s.seen && s.notice) || s.caution || '';
+    els.wxPendingNotice.textContent = notice;
+    els.wxPendingNotice.classList.toggle('hidden', !notice);
+    els.wxApplyBtn.textContent = gone ? 'Put it back' : s.seen ? 'Replace it anyway' : 'Apply & Deploy';
+    renderWxDesignReport(s.refused || s.designReport, s.carbon);
+    renderDiff(s.seen ? s.seen.text || '' : s.base, s.code);
+    const others = list.filter((o) => o !== s);
+    els.wxPendingMore.classList.toggle('hidden', !others.length);
+    els.wxPendingMore.replaceChildren(
+      ...(others.length ? [document.createTextNode('Also waiting: ')] : []),
+      ...others.map((o) => {
+        const btn = makeButton(labelOf(o), 'link-btn mono', `Show the suggestion for ${labelOf(o)}`);
+        btn.addEventListener('click', () => {
+          renderSuggestions(o);
+          els.wxPendingBox.focus();
+        });
+        return btn;
+      })
+    );
+  }
+
+  /** What a suggestion changes: a file, or a part on several pages ("the menu on 5 pages"). */
+  const labelOf = (s) => (s.part ? `the ${s.part.label} on ${s.part.pages.length} pages` : [s.filePath, ...Object.keys(s.also || {})].join(' and '));
+
+  function keepSuggestion(s) {
+    if (!suggestions.put(s)) {
+      appendWxMessage("Your browser couldn't store this suggestion, so it's gone if you reload the page or have to sign in again.", 'assistant');
+    }
   }
 
   function setGenerating(busy) {
+    state.generating = busy;
     els.wxSendBtn.disabled = busy || state.wxDisabled || state.wxLimitReached;
     els.wxSendBtn.setAttribute('aria-label', busy ? 'Generating…' : 'Generate with watsonx.ai');
     els.wxSendBtn.classList.toggle('is-busy', busy);
@@ -1455,155 +1457,610 @@
     els.wxMessages.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
 
-  els.wxForm.addEventListener('submit', async (e) => {
+  const canAsk = () => !(state.wxDisabled || state.wxLimitReached || state.generating || state.applying);
+
+  /** Everything a request uses is fixed here: nothing that happens while the AI works can move it to another file. */
+  const newRequest = (prompt) => ({
+    prompt,
+    attachments: [...state.attachments],
+    modelId: els.wxModelSelect.value,
+    template: state.design.system === 'carbon' ? els.wxTemplateSelect.value : '',
+    autoApply: els.wxAutoApply.checked
+  });
+
+  els.wxForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (state.wxDisabled) return;
     const prompt = els.wxPrompt.value.trim();
-    if (!prompt) return;
-    if (els.codeEditor.disabled) {
-      appendWxMessage('Open a text file (HTML, CSS, JS…) first: the assistant edits the file that is open in the editor.', 'error');
+    if (!prompt || !canAsk()) return;
+    const request = newRequest(prompt);
+    removeFileQuestion();
+    const left = state.leftPage;
+    state.leftPage = null;
+    const files = editableFiles().filter((f) => !request.template || window.PickFile.isPage(f));
+    const picked = window.PickFile.pickFile(prompt, { files, contents: state.contents, current: state.previewPage });
+    // A change to a shared part that the Carbon check refused goes to every page: only "Fix the errors" goes on with it.
+    const refusedPart = picked.by === 'current' && state.shownSuggestion?.refused && state.shownSuggestion.part;
+    if (refusedPart && window.PickFile.isFix(prompt) && window.SharedParts.named(prompt, window.SharedParts.find(state.contents), state.contents).every((p) => p.kind === refusedPart.kind)) {
+      fixPart(request, state.shownSuggestion);
       return;
     }
+    if (!request.template && askAboutParts(request, files, picked)) return;
+    if (picked.ask) {
+      // Pressing a button sends what's in the message box then: it may have been changed since.
+      askWhichFile('The AI changes one file at a time. Which one should it change now?', picked.ask, (filePath) => sendRequest({ ...request, prompt: els.wxPrompt.value.trim() || prompt }, filePath));
+      return;
+    }
+    const refused = picked.by === 'current' && state.shownSuggestion?.refused && files.includes(state.shownSuggestion.filePath) ? state.shownSuggestion.filePath : null;
+    const pages = files.filter(window.PickFile.isPage);
+    if (picked.by === 'current' && !refused && !state.pageKnown && pages.length > 1) {
+      askWhichFile("The studio can't tell which page the preview shows. Which one should the AI change?", pages, (page) => {
+        const now = els.wxPrompt.value.trim() || prompt;
+        const next = window.PickFile.pickFile(now, { files, contents: state.contents, current: page });
+        sendRequest({ ...request, prompt: now }, next.by === 'current' ? next.path : page); // a look goes to that page's stylesheet
+      });
+      return;
+    }
+    if (left && picked.by === 'current') {
+      const now = severalFiles() ? ` Send again to change ${state.previewPage}, or name another file.` : ' Send again to change the page you see now.';
+      appendWxMessage(`${fileMeta(left) ? `The preview moved from ${left} to ${state.previewPage}` : `${left} isn't on your site any more`}, so nothing was sent.${now}`, 'error');
+      return;
+    }
+    sendRequest(request, refused || picked.path);
+  });
 
-    const filePath = state.activePath;
-    const baseContent = els.codeEditor.value;
-    const template = state.design.system === 'carbon' ? els.wxTemplateSelect.value : '';
-    const autoApply = els.wxAutoApply.checked;
-    if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
-      return;
+  /** A question in the chat with a button per file. Only one is open at a time, and nothing is sent before a choice. */
+  function removeFileQuestion() {
+    els.wxMessages.querySelector('.wx-file-question')?.remove();
+  }
+  function askWhichFile(question, files, choose, { focus = false, first = [] } = {}) {
+    askInChat(question, [...first, ...files.map((f) => ({ text: f, label: `Change ${f}`, mono: true, act: () => choose(f) }))], { focus, name: 'Files' });
+  }
+  /** `choices`: `{ text, label, act, kind, mono }`. `extra`: elements between the question and the buttons. */
+  function askInChat(question, choices, { focus = false, name = 'Choices', extra = [] } = {}) {
+    removeFileQuestion();
+    const msg = appendWxMessage(question, 'assistant');
+    msg.classList.add('wx-file-question');
+    const row = document.createElement('div');
+    row.className = 'wx-file-choices';
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', name);
+    for (const c of choices) {
+      const btn = makeButton(c.text, `bx-btn bx-btn--${c.kind || 'secondary'} bx-btn--sm${c.mono ? ' mono' : ''}`, c.label);
+      btn.addEventListener('click', () => {
+        if (!canAsk()) return;
+        removeFileQuestion();
+        els.wxPrompt.focus();
+        c.act();
+      });
+      row.appendChild(btn);
     }
-    appendWxMessage(state.attachments.length ? `${prompt}\n📎 ${state.attachments.map((a) => a.name).join(', ')}` : prompt, 'user');
-    els.wxPrompt.value = '';
+    msg.append(...extra, row);
+    els.wxMessages.scrollTop = els.wxMessages.scrollHeight;
+    if (focus) row.querySelector('button')?.focus();
+  }
+
+  // ---- A header, menu or footer that pages share: asked for once, then copied into every page ----
+
+  const pagesOf = (n) => `${n} page${n === 1 ? '' : 's'}`;
+  const listOf = (paths) => (paths.length > 6 ? `${paths.slice(0, 5).join(', ')} and ${paths.length - 5} more` : paths.join(', '));
+  /** Pages that keep their own version, and why. Empty when there are none. */
+  function leftAloneText(label, left) {
+    const by = (why) => left.filter((l) => l.why === why).map((l) => l.path);
+    const [without, different] = [by('without'), by('different')];
+    return [
+      without.length ? `${listOf(without)} (no ${label})` : '',
+      different.length ? `${listOf(different)} (${different.length === 1 ? 'its' : 'their'} ${label} is different)` : ''
+    ].filter(Boolean).join(', ');
+  }
+
+  /**
+   * A message about a part that several pages share, or about all pages: asks before anything is sent, with the pages that
+   * would change. False when it's about one page: that goes straight on.
+   */
+  function askAboutParts(request, files, picked) {
+    const pages = files.filter(window.PickFile.isPage);
+    const among = picked.ask || null;
+    // One page, one page named, or the look of a page that has its own stylesheet.
+    if (pages.length < 2 || (picked.path && (picked.by !== 'current' || !window.PickFile.isPage(picked.path))) || among?.some((f) => !pages.includes(f))) return false;
+    const { prompt } = request;
+    const parts = window.SharedParts.find(state.contents, { current: state.previewPage, among });
+    const hits = window.SharedParts.named(prompt, parts, state.contents);
+    // The question is about this message: after a new one, the answer is worked out again.
+    const still = (act) => () => {
+      const now = els.wxPrompt.value.trim();
+      if (now && now !== prompt) els.wxForm.requestSubmit();
+      else act();
+    };
+    const partChoices = (list) => list.map((p) => ({ text: `The ${p.label} on ${pagesOf(p.pages.length)}`, act: still(() => confirmPart(request, p, among, still)) }));
+    if (hits.length === 1) {
+      confirmPart(request, hits[0], among, still);
+      return true;
+    }
+    if (hits.length > 1) {
+      askInChat('The AI changes one part at a time. Which one should it change now?', partChoices(hits));
+      return true;
+    }
+    if (among?.length !== pages.length) return false;
+    const eachFile = (first, question) => askWhichFile(question, among, (f) => sendRequest({ ...request, prompt: els.wxPrompt.value.trim() || prompt }, f), { first });
+    if (window.PickFile.isLooks(prompt)) {
+      if (state.design.system === 'carbon' || !window.SharedParts.moveStyles(state.contents, pages)) return false;
+      eachFile([{ text: 'Use one styles.css', kind: 'primary', act: still(() => moveStyles(request, pages)) }],
+        `Your ${pagesOf(pages.length)} each have their own copy of the same styles: move them to one styles.css, so that a change of look is one change?`);
+      return true;
+    }
+    const shared = Object.values(parts).filter((p) => p.kind !== 'header' || p.html !== parts.menu?.html);
+    if (!shared.length) return false;
+    eachFile(partChoices(shared), 'Where should this go? A part that your pages share changes on all of them at once. Otherwise the AI changes one file at a time.');
+    return true;
+  }
+
+  /** Which pages change, before any tokens are used. */
+  function confirmPart(request, part, among, still) {
+    const n = part.pages.length;
+    const list = document.createElement('ul');
+    list.className = 'wx-page-list mono';
+    list.setAttribute('aria-label', 'Pages that change');
+    if (n > 8) list.tabIndex = 0; // it scrolls
+    for (const p of part.pages) {
+      const li = document.createElement('li');
+      li.textContent = p;
+      list.appendChild(li);
+    }
+    const left = leftAloneText(part.label, [...part.without.map((path) => ({ path, why: 'without' })), ...part.different.map((path) => ({ path, why: 'different' }))]);
+    const notes = [
+      left ? `Left alone: ${left}.` : '',
+      state.deployedFrom ? `This site is deployed from ${state.deployedFrom}: the next deploy overwrites changes made here.` : ''
+    ].filter(Boolean).map((text) => {
+      const p = document.createElement('p');
+      p.className = 'wx-page-note';
+      p.textContent = text;
+      return p;
+    });
+    // Just one: the page in the preview, or one of the few that the message can mean ("the footer on the about page").
+    const single = part.pages.filter((p) => (p === state.previewPage && state.pageKnown) || (among && among.length <= 4 && part.pages.length < editableFiles().filter(window.PickFile.isPage).length));
+    askInChat(`This changes the ${part.label} on ${pagesOf(n)}:`, [
+      { text: `Change ${pagesOf(n)}`, kind: 'primary', act: still(() => sendPart(request, { kind: part.kind, label: part.label, pages: part.pages, among })) },
+      ...single.map((p) => ({ text: `Only ${p}`, label: `Change only ${p}`, act: still(() => sendRequest(request, p)) })),
+      { text: 'Cancel', kind: 'ghost', act: () => {} }
+    ], { extra: [list, ...notes] });
+  }
+
+  const titleOf = (html) => /<title[^>]*>([^<]*)<\/title>/i.exec(html || '')?.[1].trim() || '';
+
+  /**
+   * Asks the AI for a new version of a part and puts it in every page. `plan`: `{ kind, label, pages, among }`, what the
+   * person agreed to. `refused`: a suggestion for this part that the Carbon check refused, to go on from.
+   */
+  async function sendPart(request, plan, refused = null) {
+    const { prompt, attachments, modelId, autoApply } = request;
+    const what = `the ${plan.label} on ${pagesOf(plan.pages.length)}`;
     setGenerating(true);
-    const waiting = appendWxMessage(`Generating a change to ${filePath}…`, 'pending');
-
+    const waiting = appendWxMessage(`Generating a change to ${what}…`, 'pending');
     try {
-      const result = await apiJson('/api/vibe', {
+      const paths = plan.among || editableFiles().filter(window.PickFile.isPage);
+      const live = await Promise.all(paths.map(async (p) => [p, window.AiEdits.plain((await readLive(p)).text)]));
+      const texts = Object.fromEntries(live.filter(([, text]) => text !== null));
+      const part = window.SharedParts.find(texts, { current: refused ? plan.sample : state.previewPage, among: plan.among })[plan.kind];
+      if (!part || part.pages.join('\n') !== plan.pages.join('\n')) {
+        await refreshWorkspace().catch(() => {});
+        reloadPreview();
+        appendWxMessage(`Your pages changed on your site since, so nothing was sent. Send again to see which ones would change now.`, 'error');
+        return;
+      }
+      const page = texts[part.sample];
+      const resumed = refused && refused.base === part.html && refused.part.sample === part.sample;
+      if (refused && !resumed) {
+        appendWxMessage(`The ${part.label} changed on your site since this suggestion, so nothing was sent. Reject the suggestion and ask again.`, 'error');
+        return;
+      }
+      const now = resumed ? refused.code : part.html;
+      const mine = appendWxMessage(attachments.length ? `${prompt}\n📎 ${attachments.map((a) => a.name).join(', ')}` : prompt, 'user');
+      els.wxMessages.insertBefore(mine, waiting);
+      if (els.wxPrompt.value.trim() === prompt) els.wxPrompt.value = '';
+      const { usage, ...result } = await apiJson('/api/vibe', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt,
+          modelId,
+          filePath: part.sample,
+          // The whole page, for the checks on the server. Only the part goes to the AI.
+          fileContent: page.slice(0, part.from) + now + page.slice(part.to),
+          part: {
+            kind: part.kind, from: part.from, to: part.from + now.length, pages: part.pages.length,
+            sitePages: Object.entries(state.contents).filter(([p]) => window.PickFile.isPage(p)).map(([path, html]) => ({ path, title: titleOf(html) }))
+          },
+          ...(resumed ? { problems: refused.refused.violations } : {}),
+          ...(attachments.length ? { attachments: attachments.map(({ name, content }) => ({ name, content })) } : {})
+        })
+      });
+      state.attachments = state.attachments.filter((a) => !attachments.includes(a));
+      renderAttachments();
+      showUsage(usage);
+      const summary = result.summary || 'Edit generated.';
+      if (result.code === now) {
+        appendWxMessage(`${summary} No change to apply to ${what}. Try describing the change differently.`, 'assistant');
+        return;
+      }
+      const suggestion = { ...result, summary, filePath: `part:${part.kind}`, base: part.html, part: { kind: part.kind, label: part.label, sample: part.sample, pages: part.pages, among: plan.among }, asked: [refused?.asked, prompt].filter(Boolean).join('\n') };
+      // It goes to every page: what nobody asked for isn't saved before the person has seen it.
+      const { lost, added } = window.SharedParts.unasked(part.html, result.code, suggestion.asked);
+      if (lost.length || added.length) suggestion.caution = `Check this first: it ${[lost.length ? `removes or changes ${listOf(lost)}` : '', added.length ? `adds ${listOf(added)}` : ''].filter(Boolean).join(', and ')}.`;
+      keepSuggestion(suggestion);
+      if (autoApply && !result.mocked && !suggestion.caution) {
+        waiting.textContent = `Saving the change to ${what}…`;
+        if (await applySuggestion(suggestion, { auto: true })) {
+          waiting.replaceWith(appliedPartMessage(suggestion));
+          return;
+        }
+      }
+      waiting.replaceWith(appendWxMessage(`Suggested for ${what}: ${summary}${suggestion.caution ? `\nNot saved yet. ${suggestion.caution} Choose Apply & Deploy or Reject.` : ''}`, 'assistant'));
+      renderSuggestions(suggestion);
+      els.wxPendingBox.scrollIntoView?.({ block: 'end' });
+    } catch (err) {
+      showAiError(err);
+    } finally {
+      waiting.remove();
+      setGenerating(false);
+    }
+  }
+
+  /** Goes on with a refused change to a part, unless the errors are in the pages themselves: the AI can't help there. */
+  function fixPart(request, s) {
+    if (s.blocked?.length) appendWxMessage(`Nothing was sent: ${blockedText(s)}`, 'error');
+    else sendPart(request, s.part, s);
+  }
+  const blockedText = (s) => {
+    const [first, ...more] = s.blocked;
+    const where = first.inside ? `in its own ${s.part.label}` : `outside the ${s.part.label}`;
+    return `${first.path} has a Carbon error ${where}, on line ${first.line}: ${first.message.replace(/[.\s]+$/, '')}.${more.length ? ` There ${more.length === 1 ? 'is 1 more' : `are ${more.length} more`}, in ${listOf([...new Set(more.map((b) => b.path))])}.` : ''} Fix that page first, then choose Apply & Deploy.`;
+  };
+
+  /** "Changed the menu on 4 pages…", with what was left alone and one Undo for all of them. */
+  function appliedPartMessage(s) {
+    const left = leftAloneText(s.part.label, s.applied.left || []);
+    const msg = appendWxMessage(`Changed the ${s.part.label} on ${pagesOf(s.applied.files.length)}: ${s.summary}${left ? `\nLeft alone: ${left}.` : ''}`, 'applied');
+    appendUndo(msg, s);
+    return msg;
+  }
+
+  /** Moves the styles every page has a copy of into styles.css (no AI), then sends the request to that file. */
+  async function moveStyles(request, pages) {
+    const { SHEET, moveStyles: move } = window.SharedParts;
+    const s = { summary: `Moved the styles of ${pagesOf(pages.length)} into ${SHEET}`, filePath: SHEET };
+    let moved = false;
+    setGenerating(true);
+    try {
+      const out = await editor.applyAll(s, [...pages, SHEET], (texts) => ({ files: move(texts, pages) || {} }), { summary: s.summary });
+      if (out.status === 'saved') {
+        s.applied = { files: out.files };
+        await afterSaves(out.files, out.result, (report) => appendWxReport(SHEET, report), SHEET);
+        appendUndo(appendWxMessage(`${s.summary}. The pages look the same.`, 'applied'), s);
+        moved = true;
+      } else if (out.error) appendWxMessage(`Not moved. ${saveProblem(SHEET, out, 'this')}`, 'error');
+      else appendWxMessage('Not moved: your pages changed on your site since. Send again to see what to do now.', 'error');
+    } finally {
+      setGenerating(false);
+    }
+    if (moved) await sendRequest(request, SHEET);
+  }
+
+  /** Sends a request for one file. `said` is what the conversation shows for it, if not the request itself. */
+  async function sendRequest(request, filePath, said = null) {
+    const { prompt, attachments, modelId, template, autoApply } = request;
+    const known = fileText(filePath);
+    setGenerating(true);
+    const waiting = appendWxMessage(severalFiles() ? `Generating a change to ${filePath}…` : 'Generating a change…', 'pending');
+    try {
+      // The AI gets the file as it is on the site now, not this tab's copy.
+      const live = await readLive(filePath);
+      if (live.text === null) {
+        appendWxMessage(`${filePath} isn't on your site any more, so nothing was sent. Name another file, or send again to change the page in the preview.`, 'error');
+        await refreshWorkspace().catch(() => {});
+        state.leftPage = null; // said just now
+        reloadPreview();
+        return;
+      }
+      if (!window.AiEdits.same(live.text, known)) {
+        const what = await describeChange(filePath, known, live);
+        if (!window.confirm(`${what}\n\nOK: the AI works from this newest version.\nCancel: nothing is sent. Your message stays, and the preview shows the newest version.`)) return;
+      }
+      const base = window.AiEdits.plain(live.text);
+      if (template && base.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${nameOf(filePath)} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
+        return;
+      }
+      const { fileContent, problems, resumed } = template ? { fileContent: base } : window.AiEdits.requestContent(live, suggestions.get(filePath));
+      const mine = appendWxMessage(said || (attachments.length ? `${prompt}\n📎 ${attachments.map((a) => a.name).join(', ')}` : prompt), 'user');
+      els.wxMessages.insertBefore(mine, waiting);
+      if (resumed) waiting.textContent = `Sending the last suggestion for ${nameOf(filePath)} and its Carbon errors with your message…`;
+      if (els.wxPrompt.value.trim() === prompt) els.wxPrompt.value = '';
+      if (window.PickFile.isPage(filePath) && (filePath !== state.previewPage || !state.pageKnown)) {
+        // The preview shows the page that's about to change.
+        showPage(filePath);
+        reloadPreview();
+      }
+      const { usage, ...result } = await apiJson('/api/vibe', {
         method: 'POST',
         body: JSON.stringify({
           prompt,
           filePath,
-          fileContent: baseContent,
-          modelId: els.wxModelSelect.value,
-          ...(state.attachments.length ? { attachments: state.attachments.map(({ name, content }) => ({ name, content })) } : {}),
+          fileContent,
+          modelId,
+          ...(problems ? { problems: problems.violations } : {}),
+          ...(attachments.length ? { attachments: attachments.map(({ name, content }) => ({ name, content })) } : {}),
           ...(template ? { template } : {})
         })
       });
-      waiting.remove();
-      clearAttachments();
-      if (template) els.wxTemplateSelect.value = '';
-      state.pendingVibe = { ...result, filePath, baseContent };
-      appendWxMessage(result.summary || 'Edit generated.', 'assistant');
-      if (state.posture && result.usage) {
-        state.posture.watsonx.usage = result.usage;
-        updateTokenMeter(state.posture.watsonx);
-      }
-      if (result.code === baseContent) {
-        state.pendingVibe = null;
-        appendWxMessage('No change to apply. Try describing the change differently.', 'assistant');
+      state.attachments = state.attachments.filter((a) => !attachments.includes(a));
+      renderAttachments();
+      if (template && els.wxTemplateSelect.value === template) els.wxTemplateSelect.value = '';
+      showUsage(usage);
+      const summary = result.summary || 'Edit generated.';
+      if (result.code === fileContent || result.code === base) {
+        waiting.remove();
+        const msg = appendWxMessage(`${summary} No change to apply${severalFiles() ? ` to ${filePath}` : ''}. Try describing the change differently.`, 'assistant');
+        offerAnotherFile(msg, request, filePath);
         return;
       }
+      const suggestion = { ...result, summary, filePath, base: live.text, ...(template ? {} : withStylesheet(filePath, base, result.code)) };
+      keepSuggestion(suggestion); // kept before it's applied, so a sign-in in between can't lose it
       if (autoApply && !result.mocked) {
-        const pending = state.pendingVibe;
-        if (await applyPending(pending, { auto: true })) {
-          appendUndo(pending);
+        waiting.textContent = `Saving the change${severalFiles() ? ` to ${filePath}` : ''}…`;
+        if (await applySuggestion(suggestion, { auto: true })) {
+          const msg = appendWxMessage(severalFiles() ? `Changed ${filePath}: ${summary}` : summary, 'applied');
+          waiting.replaceWith(msg); // before anything that saving it added to the conversation
+          appendUndo(msg, suggestion);
+          offerAnotherFile(msg, request, filePath, suggestion);
           return;
         }
-        // Not applied (for example the Carbon check refused it): show it for review instead.
-        state.pendingVibe = pending;
       }
-      renderWxDesignReport(result.designReport, result.carbon);
-      els.wxPendingFile.textContent = `For ${filePath}`;
-      els.wxPendingSummary.textContent = result.summary || '';
-      renderDiff(baseContent, result.code);
-      els.wxPendingBox.classList.remove('hidden');
+      const msg = appendWxMessage(severalFiles() ? `Suggested for ${filePath}: ${summary}` : summary, 'assistant');
+      waiting.replaceWith(msg);
+      offerAnotherFile(msg, request, filePath, suggestion);
+      renderSuggestions(suggestion);
       els.wxPendingBox.scrollIntoView?.({ block: 'end' });
     } catch (err) {
+      showAiError(err);
+    } finally {
       waiting.remove();
-      appendWxMessage(err.message, 'error');
-      if (/allowance .* is used up/i.test(err.message)) showTokenLimit(true);
-    } finally {
       setGenerating(false);
-    }
-  });
-
-  /** Saves a watsonx.ai edit and deploys it. Returns true when it was saved. */
-  async function applyPending(pending, { auto = false } = {}) {
-    if (!pending) return false;
-    const target = pending.filePath;
-    const meta = state.manifest?.files.find((f) => f.path === target);
-    if (!meta || !meta.editable) {
-      appendWxMessage(`Can't apply: ${target} no longer exists in your site. Ask again.`, 'error');
-      return false;
-    }
-    if (state.activePath !== target) {
-      if (!selectFile(target)) return false; // user kept their unsaved work elsewhere
-      setStatus(`Switched to ${target} to apply the change`);
-    }
-    const current = els.codeEditor.value;
-    if (current !== pending.baseContent) {
-      if (auto) {
-        appendWxMessage(`${target} changed while watsonx.ai was working, so the change was not applied automatically. Review it below.`, 'assistant');
-        return false;
-      }
-      const ok = window.confirm(
-        `${target} has changed since watsonx.ai wrote this suggestion.\n\nApplying it will overwrite those newer changes. Apply anyway?`
-      );
-      if (!ok) return false;
-    }
-    const summary = `watsonx.ai (${pending.modelId}): ${pending.summary}`;
-    els.wxApplyBtn.disabled = true;
-    try {
-      els.codeEditor.value = pending.code;
-      setDirty(true);
-      const saved = await saveFile(target, pending.code, summary, { via: 'ai', model: pending.modelId });
-      const tplMeta = pending.carbon?.template ? (state.carbonTemplates || []).find((t) => t.name === pending.carbon.template) : null;
-      const dataNote = await ensureTemplateCollection(tplMeta?.data);
-      if (dataNote) setStatus(`${saved}. ${dataNote}`);
-      clearPending();
-      return true;
-    } catch (err) {
-      // Put the editor back so a refused change doesn't linger as unsaved text.
-      els.codeEditor.value = current;
-      setDirty(current !== (state.contents[target] ?? current));
-      setStatus(err.message, true);
-      if (auto) appendWxMessage(err.message, 'error');
-      return false;
-    } finally {
-      els.wxApplyBtn.disabled = false;
     }
   }
 
-  /** "Applied to x · Undo": puts the file back as it was before this change (saved as a new version). */
-  function appendUndo(pending) {
-    const msg = appendWxMessage(`Applied to ${pending.filePath} and deployed. `, 'applied');
-    const undo = document.createElement('button');
-    undo.type = 'button';
-    undo.className = 'link-btn wx-undo';
-    undo.textContent = 'Undo';
-    undo.addEventListener('click', async () => {
-      undo.disabled = true;
-      const target = pending.filePath;
-      if (state.activePath !== target && !selectFile(target)) {
-        undo.disabled = false;
+  function showUsage(usage) {
+    if (!state.posture || !usage) return;
+    state.posture.watsonx.usage = usage;
+    updateTokenMeter(state.posture.watsonx);
+  }
+  function showAiError(err) {
+    appendWxMessage(err.message, 'error');
+    if (/allowance .* is used up/i.test(err.message)) {
+      state.wxAccountUsedUp = true;
+      updateTokenMeter(state.posture?.watsonx);
+    }
+  }
+
+  /**
+   * A new page (in place of the starter or an empty file) gets its styles in styles.css, so the pages made after it can
+   * share them. Not with Carbon, which brings its own, or when the site has a styles.css.
+   */
+  function withStylesheet(filePath, before, code) {
+    const { SHEET, moveStyles: move } = window.SharedParts;
+    const isNew = window.PickFile.isPage(filePath) && (!before.trim() || /data-ev-starter/.test(before)) && !/data-ev-starter/.test(code);
+    if (!isNew || state.design.system === 'carbon' || fileMeta(SHEET)) return {};
+    const files = move({ [filePath]: code });
+    return files ? { code: files[filePath], also: { [SHEET]: files[SHEET] } } : {};
+  }
+
+  /** On an answer, when the site has several files: take the change back (or drop the suggestion) and ask which file. */
+  function offerAnotherFile(msg, request, filePath, suggestion = null) {
+    if (!severalFiles()) return;
+    const btn = makeButton('Change another file instead', 'link-btn wx-other-file');
+    btn.addEventListener('click', async () => {
+      if (!canAsk()) {
+        setStatus(state.wxLimitReached ? "You've used this month's free AI tokens." : 'Wait until the AI is done.', true);
         return;
       }
-      if (els.codeEditor.value !== pending.code &&
-          !window.confirm(`${target} has changed since this edit. Undo anyway? Later changes to ${target} would be lost (they stay in Versions).`)) {
-        undo.disabled = false;
+      const others = () => editableFiles().filter((f) => f !== filePath && (!request.template || window.PickFile.isPage(f)));
+      if (!others().length) {
+        setStatus('There is no other file to change.', true);
         return;
       }
-      try {
-        els.codeEditor.value = pending.baseContent;
-        setDirty(true);
-        await saveFile(target, pending.baseContent, `Undid watsonx.ai change: ${pending.summary}`);
-        undo.replaceWith(document.createTextNode('Undone.'));
-      } catch (err) {
-        setStatus(err.message, true);
-        undo.disabled = false;
+      btn.disabled = true;
+      if (suggestion?.applied && !suggestion.undone) {
+        if (!(await undoChange(suggestion))) {
+          btn.disabled = false;
+          return;
+        }
+      } else if (suggestion) {
+        suggestions.remove(suggestion);
+        renderSuggestions();
       }
+      btn.remove();
+      askWhichFile('Which file should it change instead?', others(), (next) => sendRequest(request, next, `Change ${next} instead`), { focus: true });
     });
-    msg.appendChild(undo);
+    addMessageLink(msg, btn);
+  }
+
+  /**
+   * Saves a suggestion and deploys it. Returns true when it's live. Whatever
+   * goes wrong, the suggestion stays in the review box.
+   */
+  async function applySuggestion(s, { auto = false } = {}) {
+    if (!s || state.applying) return false;
+    if (s.part) return applyPart(s, auto);
+    const target = s.filePath;
+    state.applying = true;
+    els.wxApplyBtn.disabled = true;
+    els.wxRejectBtn.disabled = true;
+    try {
+      const out = await editor.apply(s);
+      if (out.status === 'saved') {
+        suggestions.remove(s);
+        s.applied = { before: out.before, files: out.files };
+        const saved = await afterSaves(out.files || [{ path: target, after: s.code }], out.result, (report) => appendWxReport(target, report), target);
+        if (!out.result && !auto) appendWxMessage(`${NameOf(target)}: we checked your site, and this change is live.`, 'assistant');
+        const tplMeta = s.carbon?.template ? (state.carbonTemplates || []).find((t) => t.name === s.carbon.template) : null;
+        const dataNote = await ensureTemplateCollection(tplMeta?.data);
+        if (dataNote) setStatus(`${saved}. ${dataNote}`);
+        return true;
+      }
+      if (out.status === 'changed') {
+        const what = await describeChange(target, s.base, out.live);
+        s.notice = `${what} ${
+          out.live.text === null ? 'Put it back adds the file again, with this suggestion.' : 'The lines below show what applying would replace.'
+        } Or reject this and ask again: the AI then works from your site as it is now.`;
+        setStatus(`Not applied: ${nameOf(target)} ${out.live.text === null ? 'was deleted from' : 'changed on'} your site.`, true);
+        appendWxMessage(`Not applied: ${what} Choose what to do below.`, 'assistant');
+        return false;
+      }
+      if (out.status === 'refused') {
+        s.refused = out.report;
+        setStatus('Not applied: the Carbon check refused it.', true);
+        appendWxMessage(
+          `Not applied: your site is unchanged. ${NameOf(target)} failed the Carbon check, so it wasn't saved. Send another message, such as "Fix the errors": the suggestion and its errors go with it.`,
+          'error'
+        );
+        return false;
+      }
+      const problem = saveProblem(target, out);
+      setStatus(`Not applied. ${problem}`, true);
+      appendWxMessage(
+        `${out.status === 'unknown' ? '' : 'Not applied. '}${problem} The suggestion is kept below. Choose ${els.wxApplyBtn.textContent} to try again${out.status === 'unknown' ? ': it looks at your site first' : ''}.`,
+        'error'
+      );
+      return false;
+    } finally {
+      suggestions.persist();
+      state.applying = false;
+      els.wxApplyBtn.disabled = false;
+      els.wxRejectBtn.disabled = false;
+      renderSuggestions();
+    }
+  }
+
+  /** The same for a part: worked out again for the pages as they are now, and saved to all of them at once. */
+  async function applyPart(s, auto) {
+    const { kind, label, sample, among } = s.part;
+    const what = labelOf(s);
+    state.applying = true;
+    els.wxApplyBtn.disabled = true;
+    els.wxRejectBtn.disabled = true;
+    try {
+      const paths = among || editableFiles().filter(window.PickFile.isPage);
+      const out = await editor.applyAll(s, paths, (texts) => window.SharedParts.apply({ kind, sample, base: s.base, code: s.code }, texts));
+      if (out.status === 'saved') {
+        suggestions.remove(s);
+        s.applied = { files: out.files, left: out.left };
+        await afterSaves(out.files, out.result, (report) => appendWxReport(what, report), `the ${label} on ${pagesOf(out.files.length)}`);
+        if (!auto) appliedPartMessage(s);
+        return true;
+      }
+      if (out.status === 'refused') {
+        s.refused = out.report;
+        setStatus('Not applied: the Carbon check refused it.', true);
+        s.blocked = window.SharedParts.ownErrors(s.part, out.files, out.report.violations);
+        const where = listOf(out.report.files.filter((f) => f.errors > 0).map((f) => f.path));
+        const msg = appendWxMessage(
+          `Not applied: your site is unchanged. With this change, ${where} failed the Carbon check, so no page was saved. ${s.blocked.length ? blockedText(s) : 'Fix the errors sends the suggestion and its errors to the AI again.'}`,
+          'error'
+        );
+        if (!s.blocked.length) {
+          const btn = makeButton('Fix the errors', 'link-btn wx-fix');
+          btn.addEventListener('click', () => {
+            if (canAsk() && suggestions.list().includes(s)) fixPart(newRequest('Fix the errors'), s);
+          });
+          addMessageLink(msg, btn);
+        }
+        return false;
+      }
+      let text;
+      if (out.status === 'nothing' && out.done.length) text = `Your pages have this change to the ${label} already.`;
+      else if (out.status === 'nothing') text = `Not applied: the ${label} on your pages isn't the one the AI was given any more. Reject this and ask again: the AI then works from your site as it is now.`;
+      else if (out.status === 'changed') text = `Not applied: your pages kept changing on your site. Choose ${els.wxApplyBtn.textContent} to try again.`;
+      else text = `${out.status === 'unknown' ? '' : 'Not applied. '}${saveProblem(null, out, what)} The suggestion is kept below. Choose ${els.wxApplyBtn.textContent} to try again${out.status === 'unknown' ? ': it looks at your site first' : ''}.`;
+      setStatus(text, true);
+      appendWxMessage(text, 'error');
+      return false;
+    } finally {
+      suggestions.persist();
+      state.applying = false;
+      els.wxApplyBtn.disabled = false;
+      els.wxRejectBtn.disabled = false;
+      renderSuggestions();
+    }
+  }
+
+  /** Links under a message, in one row. */
+  function addMessageLink(msg, btn) {
+    let row = msg.querySelector('.wx-msg-links');
+    if (!row) {
+      row = document.createElement('div');
+      row.className = 'wx-msg-links';
+      msg.appendChild(row);
+    }
+    row.appendChild(btn);
+    els.wxMessages.scrollTop = els.wxMessages.scrollHeight;
+  }
+
+  /** A link in the chat that opens History, which is in ⋮. */
+  function openHistoryButton() {
+    const btn = makeButton('Open History', 'link-btn');
+    btn.addEventListener('click', () => setFlyout('history'));
+    return btn;
+  }
+
+  /** Undo on an answer: puts the file back as it was before this change (saved as a new version). */
+  function appendUndo(msg, s) {
+    if (s.applied.before === null) return; // the file wasn't there before
+    s.undoBtn = makeButton('Undo', 'link-btn wx-undo', `Undo the change to ${s.part ? labelOf(s) : nameOf(s.filePath)}`);
+    s.undoBtn.addEventListener('click', () => undoChange(s));
+    addMessageLink(msg, s.undoBtn);
+  }
+
+  /** Undoes an applied change. True when the file is back as it was; when it isn't, the chat says why. */
+  async function undoChange(s) {
+    const target = s.filePath;
+    const { before, files } = s.applied;
+    const name = files ? (s.part ? `the ${s.part.label}` : listOf(files.map((f) => f.path))) : nameOf(target);
+    if (s.undoing) return false;
+    s.undoing = true;
+    if (s.undoBtn) s.undoBtn.disabled = true;
+    try {
+      const out = files ? await editor.undoAll(files, `${s.modelId ? 'Undid watsonx.ai change' : 'Undid'}: ${s.summary}`, async (later) => {
+        await refreshWorkspace().catch(() => {});
+        reloadPreview();
+        return window.confirm(`${listOf(later)} changed on your site after this change.\n\nUndo anyway? ${pagesOf(files.length)} go back to how they were before it. The later changes are then only in History.`);
+      }) : await editor.undo({ filePath: target, before, after: s.code, summary: s.summary }, async (live) =>
+        window.confirm(`${await describeChange(target, s.code, live)}\n\nUndo anyway? ${NameOf(target)} goes back to how it was before the AI change. Those later changes are then only in History.`)
+      );
+      if (out.status === 'saved') {
+        s.undone = true;
+        s.undoBtn?.replaceWith(document.createTextNode('Undone.'));
+        if (files) await afterSaves(files.map((f) => ({ path: f.path, after: f.before })), out.result, undefined, name);
+        else await afterSave(target, before, out.result);
+        return true;
+      }
+      if (out.status === 'cancelled') return false;
+      let text;
+      if (out.status === 'refused') {
+        // The earlier page can't pass the check, however often it's tried.
+        s.undoBtn?.remove();
+        setStatus('Not undone: the Carbon check refused the earlier page.', true);
+        text = `Not undone: the change to ${name} is still live. The page from before it doesn't pass the Carbon check, which this studio requires for every save. To go back, open History and choose Restore on the version before this change. That restores the whole site as it was then.`;
+      } else if (out.status === 'changed') {
+        setStatus(`Not undone: ${name} kept changing on your site.`, true);
+        text = `Not undone. ${name.charAt(0).toUpperCase() + name.slice(1)} changed on your site each time the studio tried, so it was left as it is. To go back, open History and restore a version from before this change.`;
+      } else {
+        const problem = saveProblem(target, out, files ? `undoing the change to ${name}` : null);
+        setStatus(`Not undone. ${problem}`, true);
+        text = `${out.status === 'unknown' ? '' : 'Not undone. '}${problem} Choose Undo to try again, or restore an earlier version from History.`;
+      }
+      addMessageLink(appendWxMessage(text, 'error'), openHistoryButton());
+      return false;
+    } finally {
+      s.undoing = false;
+      if (s.undoBtn) s.undoBtn.disabled = false;
+    }
   }
 
 
@@ -1638,11 +2095,6 @@
       li.append(name, remove);
       els.wxAttachments.appendChild(li);
     });
-  }
-
-  function clearAttachments() {
-    state.attachments = [];
-    renderAttachments();
   }
 
   async function addAttachments(fileList) {
@@ -1763,19 +2215,34 @@
   }
 
   els.wxApplyBtn.addEventListener('click', () => {
-    applyPending(state.pendingVibe).catch((err) => setStatus(err.message, true));
+    applySuggestion(state.shownSuggestion).catch((err) => setStatus(err.message, true));
   });
 
   els.wxRejectBtn.addEventListener('click', () => {
-    clearPending();
+    suggestions.remove(state.shownSuggestion);
+    renderSuggestions();
     els.wxPrompt.focus();
   });
 
   document.querySelectorAll('.chip-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       els.wxPrompt.value = btn.getAttribute('data-prompt') || '';
+      state.leftPage = null;
       els.wxPrompt.focus();
     });
+  });
+
+  // The pills sit on one line that scrolls sideways: an edge fades only while more of them hide that way.
+  function fadeChips() {
+    const { scrollLeft, scrollWidth, clientWidth } = els.wxChips;
+    els.wxChips.classList.toggle('has-more-left', scrollLeft > 1);
+    els.wxChips.classList.toggle('has-more-right', scrollLeft < scrollWidth - clientWidth - 1);
+  }
+  els.wxChips.addEventListener('scroll', fadeChips, { passive: true });
+  new ResizeObserver(fadeChips).observe(els.wxChips);
+  // Browsers leave a pill that's partly in view where it is: bring the one with keyboard focus out from under the edge.
+  els.wxChips.addEventListener('focusin', (e) => {
+    if (e.target.matches(':focus-visible')) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 
   // ---------------------------------------------------------------------------
@@ -1901,7 +2368,7 @@
       els.shareModeText.textContent = 'Your site is private: only you can see it, in the studio preview.';
     } else if (mode === 'users') {
       els.shareModeText.textContent =
-        'Your site is open to your team: colleagues you invite in People (and you) can open it after signing in. Anyone else needs a share link from you.';
+        'Your site is open to your team: colleagues you invite in ⋮ → People (and you) can open it after signing in. Anyone else needs a share link from you.';
     } else {
       els.shareModeText.textContent =
         'Your site is private, except to people you send a share link to. Links expire on their own, and you can revoke them at any time.';
@@ -1926,7 +2393,7 @@
     }
   }
 
-  // Share & export panel: links are read fresh each time it opens.
+  // Share panel: links are read fresh each time it opens.
   function openSharePanel() {
     setShareMsg('');
     els.shareResultBox.classList.add('hidden');
@@ -1974,84 +2441,17 @@
   });
 
   // ---------------------------------------------------------------------------
-  // Event bindings: editor, tabs, upload, header
+  // Event bindings: upload, header
   // ---------------------------------------------------------------------------
-
-  els.codeEditor.addEventListener('input', () => setDirty(true));
-  els.saveBtn.addEventListener('click', () => {
-    saveActiveFile().catch((err) => setStatus(err.message, true));
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      saveActiveFile().catch((err) => setStatus(err.message, true));
-    }
-  });
-
-  const tabs = [
-    { tab: els.tabFiles, pane: els.filesPane },
-    { tab: els.tabVersions, pane: els.versionsPane }
-  ];
-  function activateTab(index, focus = false) {
-    tabs.forEach(({ tab, pane }, i) => {
-      const on = i === index;
-      tab.classList.toggle('active', on);
-      tab.setAttribute('aria-selected', on ? 'true' : 'false');
-      tab.tabIndex = on ? 0 : -1;
-      pane.classList.toggle('hidden', !on);
-    });
-    if (focus) tabs[index].tab.focus();
-  }
-  tabs.forEach(({ tab }, i) => {
-    tab.addEventListener('click', () => activateTab(i));
-    tab.addEventListener('keydown', (e) => {
-      let next = null;
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % tabs.length;
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + tabs.length) % tabs.length;
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = tabs.length - 1;
-      if (next === null) return;
-      e.preventDefault();
-      activateTab(next, true);
-    });
-  });
-
-  els.addFileBtn.addEventListener('click', async () => {
-    const name = els.newFileName.value.trim();
-    if (!name) return;
-    if (!confirmDiscard()) return;
-    try {
-      await apiJson('/api/site/file', {
-        method: 'PUT',
-        body: JSON.stringify({ path: name, content: newFileContent(name), summary: `Created ${name}` })
-      });
-      els.newFileName.value = '';
-      setDirty(false);
-      state.activePath = name;
-      await refreshWorkspace();
-      setStatus(`Created ${name}`);
-    } catch (err) {
-      setStatus(err.message, true);
-    }
-  });
-  els.newFileName.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      els.addFileBtn.click();
-    }
-  });
 
   els.resetBtn.addEventListener('click', async () => {
     const ok = window.confirm(
-      'Reset to the starter site?\n\nThis replaces your WHOLE site with the starter page. Your current site is kept as a snapshot in Versions, so you can restore it.' +
-        dirtyWarning()
+      'Reset to the starter site?\n\nThis replaces your WHOLE site with the starter page. Your current site is kept as a snapshot in History, so you can restore it.'
     );
     if (!ok) return;
     try {
       await apiJson('/api/site/reset', { method: 'POST', body: '{}' });
-      setDirty(false);
-      state.activePath = 'index.html';
+      showPage('index.html');
       await refreshWorkspace();
       reloadPreview();
       setStatus('Reset to starter site');
@@ -2127,15 +2527,16 @@
 
   // The More (⋮) dropdown at the right of the header.
   function wireMenu(btn, menu) {
+    const ITEMS = '[role^="menuitem"]:not(.hidden)';
     const set = (open) => {
       menu.classList.toggle('hidden', !open);
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (open) menu.querySelector('[role^="menuitem"]')?.focus();
+      if (open) menu.querySelector(ITEMS)?.focus();
     };
     btn.addEventListener('click', () => set(menu.classList.contains('hidden')));
     menu.addEventListener('click', () => set(false));
     menu.addEventListener('keydown', (e) => {
-      const items = [...menu.querySelectorAll('[role^="menuitem"]')];
+      const items = [...menu.querySelectorAll(ITEMS)];
       const i = items.indexOf(document.activeElement);
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -2244,7 +2645,7 @@
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
   els.chooseFileBtn.addEventListener('click', () => els.fileInput.click());
-  // Upload's peer call to action: AI builder, straight to Agent Connect.
+  // Upload's peer call to action: Work with AI, straight to Agent Connect.
   els.workingWithAiBtn.addEventListener('click', () => setFlyout('agent'));
   els.dropzone.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
@@ -2302,16 +2703,44 @@
 
   // The starter page in the preview takes drops, picks and pastes and hands the files here. It is sandboxed
   // (opaque origin), so it is recognised by being the preview frame's own window.
-  els.previewFrame.addEventListener('load', () => {
+  // Pages in the preview answer the same hello with their path (public/preview-page.js), so the studio knows the page after
+  // a link in it was followed. Until there's an answer, it doesn't say which page it is.
+  function sayHello() {
+    if (state.previewLoading) return; // the page that's on its way out would answer
+    state.helloId = Array.from(window.crypto.getRandomValues(new Uint32Array(4))).join('-');
     try {
-      els.previewFrame.contentWindow?.postMessage({ type: 'ev-studio-hello' }, '*');
+      els.previewFrame.contentWindow?.postMessage({ type: 'ev-studio-hello', id: state.helloId }, '*');
     } catch {
       // the frame navigated away
     }
+  }
+  els.previewFrame.addEventListener('load', () => {
+    if (state.previewUrl && !state.previewLoading) setPageKnown(false);
+    state.previewLoading = false;
+    sayHello();
   });
+  els.wxPrompt.addEventListener('focus', sayHello); // a slow page may not have finished loading
+  /**
+   * The answer is the page's own word: it only moves the studio to a page the site has, once per question, and never while
+   * a message is being written. If the page changed or became known since, Send asks which one is meant.
+   */
+  function previewAnswered(e) {
+    const d = e.data;
+    const origin = els.previewFrame.sandbox.contains('allow-same-origin') ? new URL(state.previewUrl, window.location.href).origin : 'null';
+    if (!state.helloId || d.id !== state.helloId || e.origin !== origin) return;
+    state.helloId = null;
+    if (typeof d.page !== 'string' || !fileMeta(d.page) || !window.PickFile.isPage(d.page)) return;
+    if (writing() && (!state.pageKnown || d.page !== state.previewPage)) {
+      setPageKnown(false);
+      return;
+    }
+    if (d.page !== state.previewPage) showPage(d.page);
+    setPageKnown(true);
+  }
   window.addEventListener('message', (e) => {
     if (!e.source || e.source !== els.previewFrame.contentWindow) return;
     const d = e.data;
+    if (d?.type === 'ev-preview-page') previewAnswered(e);
     if (!d || d.type !== 'ev-starter-files' || !Array.isArray(d.files)) return;
     const files = d.files
       .slice(0, 100)
@@ -2863,14 +3292,13 @@
   });
 
   els.logoutBtn.addEventListener('click', async () => {
-    if (!confirmDiscard()) return;
-    setDirty(false);
     try {
       await apiJson('/auth/logout', { method: 'POST', body: '{}' });
     } catch (err) {
       // Signed out here regardless; during an outage, say that other sessions are still open.
       if (err.status === 503) window.alert(err.message);
     }
+    suggestions.signOut();
     window.location.href = '/auth/login';
   });
 
@@ -3004,33 +3432,6 @@
     }
   }
 
-  /** Starter content for "+ Add": in Carbon mode a new .html file is a minimal valid Carbon page. */
-  function newFileContent(name) {
-    if (state.design.system !== 'carbon' || !/\.html?$/i.test(name) || !state.design.version) return `/* ${name} */\n`;
-    const base = `/_carbon/${state.design.version}`;
-    const title = name.replace(/^.*\//, '').replace(/\.html?$/i, '').replace(/[-_]+/g, ' ').replace(/[<>&"]/g, '') || 'New page';
-    return [
-      '<!doctype html>',
-      '<html lang="en">',
-      '<head>',
-      '  <meta charset="utf-8" />',
-      '  <meta name="viewport" content="width=device-width, initial-scale=1" />',
-      `  <title>${title}</title>`,
-      `  <link rel="stylesheet" href="${base}/carbon.css" />`,
-      `  <script type="module" src="${base}/carbon.js"></script>`,
-      '</head>',
-      '<body class="cds--white">',
-      '  <main id="main-content" class="cds--css-grid">',
-      '    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">',
-      `      <h1>${title}</h1>`,
-      '    </div>',
-      '  </main>',
-      '</body>',
-      '</html>',
-      ''
-    ].join('\n');
-  }
-
   function isResponsiveReport(report) {
     return report?.designSystem === 'none';
   }
@@ -3047,29 +3448,24 @@
     return `${name}: ${report.errors} error(s), ${report.warnings} warning(s)`;
   }
 
-  function hideDesignReport() {
-    els.designReportBox.classList.add('hidden');
-    els.designReportList.replaceChildren();
-  }
-
-  // Preview-first: the code editor stays hidden unless the owner opens the Code panel.
   // ---------------------------------------------------------------------------
-  // Panels beside the preview, opened from the header utilities, one at a time. Some panels hold sub-views with
-  // tabs at the top: Code | History | Connect a repo, AI builder | Agent Connect, and People | Data.
+  // Panels beside the preview, one at a time, opened from Work with AI or from ⋮ (all the others). Some
+  // hold sub-views with tabs at the top: Upload | Connect a repo, AI builder | Agent Connect, and People | Data.
   // ---------------------------------------------------------------------------
   const flyouts = {
-    upload: { panel: els.uploadPanel, toggle: els.uploadToggle },
-    code: { panel: els.codeFlyout, view: els.codePanel, toggle: els.codeToggle },
-    history: { panel: els.codeFlyout, view: els.historyPanel, toggle: els.codeToggle },
-    repo: { panel: els.codeFlyout, view: repoEls.panel, toggle: els.codeToggle },
+    upload: { panel: els.uploadFlyout, view: els.uploadPanel, toggle: els.uploadItem },
+    repo: { panel: els.uploadFlyout, view: repoEls.panel, toggle: els.uploadItem },
     ai: { panel: els.aiFlyout, view: els.aiPanel, toggle: els.aiToggle },
     agent: { panel: els.aiFlyout, view: els.agentPanel, toggle: els.aiToggle },
-    share: { panel: els.sharePanel, toggle: els.shareToggle },
-    people: { panel: els.peopleFlyout, view: els.peoplePanel, toggle: els.peopleBtn },
-    data: { panel: els.peopleFlyout, view: els.dataPanel, toggle: els.peopleBtn }
+    history: { panel: els.historyPanel, toggle: els.historyItem },
+    share: { panel: els.sharePanel, toggle: els.shareItem },
+    export: { panel: els.exportPanel, toggle: els.exportItem },
+    people: { panel: els.peopleFlyout, view: els.peoplePanel, toggle: els.peopleItem },
+    data: { panel: els.peopleFlyout, view: els.dataPanel, toggle: els.peopleItem }
   };
   const flyoutPanels = [...new Set(Object.values(flyouts).map((f) => f.panel))];
-  const flyoutToggles = [...new Set(Object.values(flyouts).map((f) => f.toggle))];
+  const menuToggles = [els.historyItem, els.peopleItem, els.uploadItem, els.shareItem, els.exportItem]; // always in ⋮
+  const flyoutToggles = [...new Set(Object.values(flyouts).map((f) => f.toggle))].filter((t) => !menuToggles.includes(t));
   const lastView = new Map(); // header button → the sub-view it last showed
   let openFlyoutName = null;
 
@@ -3081,10 +3477,22 @@
     const last = lastView.get(toggle);
     return keys.includes(last) ? last : keys[0] || null;
   }
-  /** Focus a header button, or ⋮ when the button has moved into the menu. */
+  /** Focus a header button, or ⋮ when what opens the panel is in the menu. */
   function focusToggle(toggle) {
     if (toggle && toggle.offsetParent !== null) toggle.focus();
     else els.moreMenuBtn.focus();
+  }
+  /** ⋮ looks and reads as active while the open panel came from it; its aria-expanded is about the menu only. */
+  function markMore() {
+    const toggle = openFlyoutName ? flyouts[openFlyoutName].toggle : null;
+    const inMenu = Boolean(toggle) && (menuToggles.includes(toggle) || toggle.classList.contains('is-overflow'));
+    els.moreMenuBtn.classList.toggle('is-active', inMenu);
+    els.moreMenuBtn.setAttribute('aria-label', inMenu ? `More, ${toggle.getAttribute('aria-label') || toggle.textContent.trim()} is open` : 'More');
+    for (const item of menuToggles) {
+      item.classList.toggle('is-active', item === toggle);
+      if (item === toggle) item.setAttribute('aria-current', 'true');
+      else item.removeAttribute('aria-current');
+    }
   }
 
   function setFlyout(name, { focus = true } = {}) {
@@ -3111,6 +3519,7 @@
       refreshDataPanel().catch((err) => setStatus(err.message, true));
     }
     openFlyoutName = next;
+    setTokenPop(false);
     const activeToggle = next ? flyouts[next].toggle : null;
     if (next) lastView.set(activeToggle, next);
     for (const panel of flyoutPanels) panel.classList.toggle('is-open', panel === nextPanel);
@@ -3133,20 +3542,19 @@
     if (next && focus) {
       const f = flyouts[next];
       const title = (f.view || f.panel).querySelector('.flyout-title');
-      const target = next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : title;
+      const target = next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : title;
       setTimeout(() => (target.disabled ? title : target).focus(), 0);
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Header: one row at every width. Brand and preview controls on the left; the actions (Upload, Code, AI builder,
-  // Share & export, People, Open) right-aligned, then ⋮, then Save & Deploy pinned at the far right. As it narrows
-  // (header-layout.js decides): every action label drops at once to a square icon, the product name goes, the
-  // lowest-priority actions move into ⋮, Save & Deploy shortens to "Deploy", then to an icon, and on phones the
-  // preview controls move into ⋮ too. Actions keep the owner's order (drag to reorder).
+  // Header: one row at every width. Brand and preview controls on the left; the actions (Launch, Work
+  // with AI) right-aligned, then ⋮. As it narrows (header-layout.js decides): every action label drops at once to a
+  // square icon, the product name goes, the lowest-priority actions move into ⋮, and on phones the preview controls
+  // move into ⋮ first. Actions keep the owner's order (Alt-drag to reorder).
   // ---------------------------------------------------------------------------
   const HL = window.HeaderLayout;
-  const UTIL_ORDER_KEY = 'ev.utilOrder.v3'; // v3: one header; Upload, Code, AI builder, Share & export, People, Open
+  const UTIL_ORDER_KEY = 'ev.utilOrder.v4'; // v4: Launch, then Work with AI; orders saved for the older header are ignored
   const shellHeader = document.querySelector('.shell-header');
   const togglesBox = document.querySelector('.flyout-toggles');
   const moreUtils = $('moreUtils');
@@ -3198,6 +3606,7 @@
     const items = hidden.map((t) => menuItem(t, utilLabel(t)));
     if (shellHeader.classList.contains('hdr-no-preview')) items.push(...PREVIEW_MENU.map(([b, label]) => menuItem(b, label)));
     moreUtils.replaceChildren(...items);
+    markMore();
   }
 
   // Measure every shown action with and without labels, then let header-layout.js decide what fits.
@@ -3225,55 +3634,26 @@
     return shellHeader.scrollWidth <= shellHeader.clientWidth + 0.5 && need <= shellActions.clientWidth + 0.5;
   };
   function layoutHeaderUtils() {
-    shellHeader.classList.remove('hdr-no-brand', 'hdr-save-short', 'hdr-save-icon', 'hdr-no-preview');
+    shellHeader.classList.remove('hdr-no-brand', 'hdr-no-preview');
     let plan = planHeaderActions();
     if (plan.overflow.length) {
       shellHeader.classList.add('hdr-no-brand');
       plan = planHeaderActions();
     }
-    if (plan.overflow.length) {
-      shellHeader.classList.add('hdr-save-short');
-      plan = planHeaderActions();
-    }
-    // Phones: the preview controls move into ⋮ before the panel actions do.
-    if (plan.overflow.length && window.innerWidth <= 480) {
-      shellHeader.classList.add('hdr-no-preview');
-      plan = planHeaderActions();
-    }
-    // Only when even every action in ⋮ leaves no room: Save & Deploy becomes an icon, then the preview controls go.
-    if (!headerFits()) {
-      shellHeader.classList.add('hdr-save-icon');
-      plan = planHeaderActions();
-    }
-    if (!headerFits()) {
+    // Phones: the preview controls move into ⋮ before the panel actions do. Elsewhere only when nothing else fits.
+    if ((plan.overflow.length && window.innerWidth <= 480) || !headerFits()) {
       shellHeader.classList.add('hdr-no-preview');
       planHeaderActions();
     }
     renderOverflowUtils();
-    matchFlyoutToRow();
   }
 
-  // The open panel is never narrower than the utility row above it, so the active tab always sits over its panel.
-  function rowLeft() {
-    const shown = utilToggles().filter((t) => !t.classList.contains('hidden') && !t.classList.contains('is-overflow'));
-    const lefts = shown.map((t) => t.getBoundingClientRect().left).filter((x) => x > 0);
-    return lefts.length ? Math.min(...lefts) : window.innerWidth;
-  }
-  function matchFlyoutToRow() {
-    const vw = window.innerWidth;
-    if (vw <= 720) {
-      document.documentElement.style.removeProperty('--flyout-w');
-      return;
-    }
-    const width = Math.min(vw, Math.max(440, Math.ceil(vw - rowLeft())));
-    document.documentElement.style.setProperty('--flyout-w', `${width}px`);
-  }
   new ResizeObserver(() => layoutHeaderUtils()).observe(shellHeader);
   document.fonts?.ready.then(() => layoutHeaderUtils()).catch(() => {});
 
   // Alt-drag (Option-drag) an action to reorder it; Alt+←/→ does the same from the keyboard. Actions are only
   // draggable while Alt is held, so a normal click never starts a drag and the grab cursor shows only then.
-  // ⋮ and Save & Deploy stay pinned at the right.
+  // ⋮ stays pinned at the right.
   function setReordering(on) {
     togglesBox.classList.toggle('is-reordering', on);
     for (const t of utilToggles()) t.setAttribute('draggable', on ? 'true' : 'false');
@@ -3328,11 +3708,6 @@
   }
   layoutHeaderUtils();
 
-  function setCodeVisible(visible) {
-    if (visible) setFlyout('code', { focus: false });
-    else if (openFlyoutName === 'code') setFlyout(null);
-  }
-
   // Sub-view tabs: select to switch; ←/→ (and Home/End) move between the tabs that are turned on.
   for (const tab of document.querySelectorAll('.subview-tab')) {
     tab.addEventListener('click', () => setFlyout(tab.dataset.subview, { focus: false }));
@@ -3352,6 +3727,11 @@
       setFlyout(openFlyoutName && flyouts[openFlyoutName].toggle === toggle ? null : viewForToggle(toggle))
     );
   }
+  els.historyItem.addEventListener('click', () => setFlyout('history'));
+  els.peopleItem.addEventListener('click', () => setFlyout(viewForToggle(els.peopleItem)));
+  els.uploadItem.addEventListener('click', () => setFlyout('upload'));
+  els.shareItem.addEventListener('click', () => setFlyout('share'));
+  els.exportItem.addEventListener('click', () => setFlyout('export'));
   for (const panel of flyoutPanels) {
     const toggle = Object.values(flyouts).find((f) => f.panel === panel).toggle;
     panel.querySelector('[data-close-flyout]')?.addEventListener('click', () => {
@@ -3366,113 +3746,90 @@
       }
     });
   }
-  // The studio opens with Upload ready beside the preview on wider screens; on phones panels start closed.
-  setFlyout(window.matchMedia('(min-width: 721px)').matches ? 'upload' : null, { focus: false });
+  // The studio opens with the AI builder beside the preview on wider screens; on phones panels start closed.
+  setFlyout(window.matchMedia('(min-width: 721px)').matches ? 'ai' : null, { focus: false });
 
-  function jumpToLine(line) {
-    setCodeVisible(true);
-    const lines = els.codeEditor.value.split('\n');
-    const target = Math.max(1, Math.min(lines.length, Number(line) || 1));
-    let pos = 0;
-    for (let i = 0; i < target - 1; i += 1) pos += lines[i].length + 1;
-    els.codeEditor.focus();
-    els.codeEditor.setSelectionRange(pos, pos + (lines[target - 1] || '').length);
-    const lineHeight = parseFloat(getComputedStyle(els.codeEditor).lineHeight) || 18;
-    els.codeEditor.scrollTop = Math.max(0, (target - 4) * lineHeight);
+  /** Upload opens instead when an empty site has no Choose file button of its own (the Carbon starter page), or the AI is off. */
+  function openUploadIfNeeded() {
+    const empty = ['starter', 'starter-reset'].includes(state.manifest?.source);
+    if (openFlyoutName !== 'ai' || els.aiFlyout.contains(document.activeElement)) return;
+    if (state.wxDisabled || (empty && !isStarterSite())) setFlyout('upload', { focus: false });
   }
 
-  function violationNode(v, { interactive }) {
-    const el = document.createElement(interactive ? 'button' : 'div');
-    if (interactive) el.type = 'button';
-    el.className = 'design-violation';
+  function violationNode(v) {
+    const li = document.createElement('li');
+    li.className = 'design-violation';
     const sev = document.createElement('span');
     sev.className = `design-violation-sev design-violation-sev--${v.severity === 'error' ? 'error' : 'warn'}`;
     sev.textContent = v.severity === 'error' ? 'Error' : 'Warning';
-    const where = `${v.path ? `${v.path} ` : ''}line ${v.line}: `;
-    el.append(sev, document.createTextNode(`${where}${v.message}`));
+    li.append(sev, `${v.path ? `${v.path} ` : ''}line ${v.line}: ${v.message}`);
     if (v.fix) {
       const fix = document.createElement('span');
       fix.className = 'design-violation-fix';
       fix.textContent = `Fix: ${v.fix}`;
-      el.appendChild(fix);
+      li.appendChild(fix);
     }
-    if (interactive) {
-      el.setAttribute('aria-label', `${sev.textContent}, ${where}${v.message}. ${v.fix ? `Fix: ${v.fix}. ` : ''}Press to go to the line.`);
-      el.addEventListener('click', () => {
-        if (v.path && v.path !== state.activePath && !selectFile(v.path)) return;
-        jumpToLine(v.line);
-      });
-    }
-    return el;
+    return li;
   }
 
-  /** Shows a design report above the editor. opts.rejected: the save was refused (enforce mode). */
+  /** The check's findings for an upload or a new page, in Upload. `rejected`: refused in enforce mode, so nothing changed. */
   function renderDesignReport(report, { rejected = false } = {}) {
-    if (!report) {
-      hideDesignReport();
-      return;
-    }
-    const list = Array.isArray(report.violations) ? report.violations : [];
-    els.designReportBox.classList.remove('hidden');
-    els.designReportBox.classList.toggle('design-report--error', rejected || report.errors > 0);
-    els.designReportBox.classList.toggle('design-report--ok', !rejected && report.errors === 0);
+    const findings = report?.violations || [];
+    els.designReportBox.classList.toggle('hidden', !findings.length);
+    if (!findings.length) return; // the status line says it passed
     const responsive = isResponsiveReport(report);
-    els.designReportTitle.textContent = rejected ? `${checkName(report)} failed: not saved` : checkName(report);
-    els.designReportList.setAttribute('aria-label', responsive ? 'Responsive check findings' : 'Carbon check findings');
+    els.designReportBox.classList.toggle('design-report--error', report.errors > 0);
+    els.designReportTitle.textContent = rejected ? `${checkName(report)} failed: not uploaded` : checkName(report);
     if (rejected) {
-      els.designReportSummary.textContent = `This studio enforces Carbon rules. Fix the ${report.errors} error(s) below and save again${report.warnings ? ` (${report.warnings} warning(s) are optional)` : ''}.`;
-    } else if (report.errors === 0 && report.warnings === 0) {
-      els.designReportSummary.textContent = responsive
-        ? 'Saved. The page has a viewport tag and no fixed-width page frames, so it should fit phones and tablets.'
-        : 'Saved. The page uses Carbon components correctly.';
+      els.designReportSummary.textContent = `Fix the ${report.errors} error(s) in your files, then upload again${report.warnings ? `. The ${report.warnings} warning(s) are optional` : ''}.`;
     } else if (responsive && !report.errors) {
-      els.designReportSummary.textContent = `Saved with ${report.warnings} warning(s) that may make the page hard to use on phones or tablets. They don't block saving. Select an item to go to its line.`;
+      els.designReportSummary.textContent = `Saved with ${report.warnings} warning(s) that may make the page hard to use on phones or tablets.`;
     } else {
-      els.designReportSummary.textContent = `Saved with ${report.errors} error(s) and ${report.warnings} warning(s). Select an item to go to its line.`;
+      els.designReportSummary.textContent = `Saved with ${report.errors} error(s) and ${report.warnings} warning(s).`;
     }
-    els.designReportList.replaceChildren();
-    for (const v of list) {
-      const li = document.createElement('li');
-      li.appendChild(violationNode(v, { interactive: true }));
-      els.designReportList.appendChild(li);
+    els.designReportList.replaceChildren(...findings.map(violationNode));
+    if (rejected) {
+      setFlyout('upload', { focus: false });
+      els.designReportTitle.focus();
     }
-    if (rejected) els.designReportTitle.focus();
   }
 
+  /** The findings for a suggestion that isn't applied yet, inside its review box. */
   function renderWxDesignReport(report, carbon) {
     els.wxDesignReport.replaceChildren();
-    if (!report) {
-      els.wxDesignReport.classList.add('hidden');
-      return;
-    }
-    els.wxDesignReport.classList.remove('hidden');
+    els.wxDesignReport.classList.toggle('hidden', !report);
+    if (!report) return;
     const head = document.createElement('p');
     const extras = [];
     if (carbon?.template) extras.push(`started from the ${carbon.template} template`);
     if (carbon?.repaired) extras.push('repaired once after the first check');
     head.textContent = `${designCountsText(report)}${extras.length ? ` (${extras.join(', ')})` : ''}.${
-      state.design.enforcement === 'enforce' && report.errors > 0 ? ' Enforce mode will reject this edit until the errors are fixed.' : ''
+      state.design.enforcement === 'enforce' && report.errors > 0 ? ' It can\'t be applied until the errors are fixed.' : ''
     }`;
-    els.wxDesignReport.appendChild(head);
     const ul = document.createElement('ul');
-    ul.className = 'wx-design-list';
-    for (const v of (report.violations || []).slice(0, 8)) {
-      const li = document.createElement('li');
-      li.appendChild(violationNode(v, { interactive: false }));
-      ul.appendChild(li);
-    }
-    if ((report.violations || []).length > 8) {
-      const li = document.createElement('li');
-      li.textContent = `…and ${report.violations.length - 8} more (shown in full after you apply).`;
-      ul.appendChild(li);
-    }
-    els.wxDesignReport.appendChild(ul);
+    ul.className = 'design-list';
+    ul.append(...(report.violations || []).map(violationNode));
+    els.wxDesignReport.append(head, ul);
+  }
+
+  /** The findings for an applied change, folded into the conversation. A clean check is only in the status line. */
+  function appendWxReport(filePath, report) {
+    const findings = report.violations || [];
+    if (!findings.length) return;
+    const details = document.createElement('details');
+    details.className = 'design-details';
+    const summary = document.createElement('summary');
+    summary.textContent = `${filePath} · ${designCountsText(report)}`;
+    const ul = document.createElement('ul');
+    ul.className = 'design-list';
+    ul.append(...findings.map(violationNode));
+    details.append(summary, ul);
+    appendWxMessage('', 'assistant').appendChild(details);
   }
 
   els.designReportCloseBtn.addEventListener('click', () => {
-    hideDesignReport();
-    if (openFlyoutName === 'code') els.codeEditor.focus();
-    else focusToggle(els.codeToggle);
+    els.designReportBox.classList.add('hidden');
+    els.dropzone.focus();
   });
 
   function renderTemplateChoices() {
@@ -3528,14 +3885,22 @@
       els.carbonTemplateFile.focus();
       return;
     }
-    const exists = state.manifest?.files.some((f) => f.path === fileName);
-    if (exists && !window.confirm(`${fileName} already exists. Replace it with the template? The current version stays in Versions.`)) return;
-    if (!confirmDiscard()) return;
     els.carbonTemplateCreateBtn.disabled = true;
     els.carbonTemplateMsg.textContent = 'Creating…';
     try {
       const tpl = await apiJson(`/api/carbon/templates/${encodeURIComponent(chosen.value)}`);
-      const saved = await saveFile(fileName, tpl.html, `New page from Carbon template ${chosen.value}`);
+      const live = await readLive(fileName);
+      if (live.text !== null && !window.confirm(`${fileName} already exists. Replace it with the template? The current version stays in History.`)) {
+        els.carbonTemplateMsg.textContent = '';
+        return;
+      }
+      const out = await editor.write(fileName, tpl.html, live, { summary: `New page from Carbon template ${chosen.value}` });
+      if (out.status !== 'saved') {
+        if (out.status === 'changed') throw new Error(`${fileName} was just changed on your site, so nothing was replaced. Choose Create again to see what's there.`);
+        if (out.status === 'refused') throw new Error(`${fileName} failed the Carbon check, so it wasn't saved.`);
+        throw new Error(saveProblem(fileName, out));
+      }
+      const saved = await afterSave(fileName, tpl.html, out.result, (report) => renderDesignReport(report));
       const meta = tpl.data ? tpl : (state.carbonTemplates || []).find((t) => t.name === chosen.value);
       const dataNote = await ensureTemplateCollection(meta?.data);
       if (dataNote) setStatus(`${saved}. ${dataNote}`);
@@ -4051,9 +4416,13 @@
     .catch(() => {})
     .then(() => refreshPreviewUrl())
     .then(setPreviewFrame);
-  Promise.all([refreshWorkspace(), posturePromise, previewPromise]).catch((err) => {
-    setStatus(err.message, true);
-  });
+  if (suggestions.list().length) {
+    renderSuggestions();
+    appendWxMessage('Your suggestion from before is still here, not applied yet.', 'assistant');
+  }
+  Promise.all([refreshWorkspace(), posturePromise, previewPromise])
+    .then(openUploadIfNeeded)
+    .catch((err) => setStatus(err.message, true));
   checkOwnerClaim();
   document.addEventListener('visibilitychange', () => {
     // Timers can be throttled in background tabs; renew the preview link when the user returns.

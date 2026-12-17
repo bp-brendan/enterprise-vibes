@@ -1,7 +1,7 @@
 /**
  * Converts between the console's stored state, a plain "repo model" and the files in the repo folder.
  *
- * Model: { console, notes: { title, markdown }, skills: { [name]: { content, enabled } }, catalog: { prune, offerings, ibmArchitectures } }
+ * Model: { console, notes: { title, markdown }, skills: { [name]: { content, enabled } }, cards: { [name]: { card, enabled } }, catalog: { prune, offerings, ibmArchitectures } }
  *
  * Only team configuration goes into the repo: never secrets, tokens, member emails, AI usage or anyone's
  * personal preferences. Uploaded (data:) images stay in the console; the repo only holds https URLs.
@@ -9,6 +9,7 @@
 import { DEFAULT_ICON_PACK, normalizeIconPack } from '../../public/iconPacks.js';
 import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, normalizeFonts, themeShared, themeTokens } from '../../public/themes.js';
 import {
+  cardFileText,
   CATALOG_SCHEMA,
   CONSOLE_SCHEMA,
   MAX_FOLDER_FILES,
@@ -16,6 +17,7 @@ import {
   MAX_SKILL_FILES,
   isHttpsUrl,
   stripEnabledFlag,
+  validateCardFile,
   validateJsonFile,
   validateSkillFile,
   withEnabledFlag
@@ -27,6 +29,8 @@ import { agentsJsonFromConfig, sanitizeAgentsPolicy } from '../agentActions.js';
 import { sanitizeNotifications } from '../../public/notificationEvents.js';
 import { isFoundByName } from '../services/ibmCatalog.js';
 import { cleanActivityTypes } from '../../public/activityTypes.js';
+import { CARD_LIMITS, cleanPins, NO_CHIP, pinsWithoutChip } from '../../public/cardTypes.js';
+import { STARTER_CARDS } from '../cards/starters.js';
 
 export const REPO_FILES = ['console.json', 'notes.md', 'catalog.json', 'README.md'];
 
@@ -55,6 +59,7 @@ export const CONSOLE_FIELD_CATEGORY = {
   aiMonthlyTokensPerPerson: 'ai',
   apps: 'apps',
   shortcuts: 'shortcuts',
+  cards: 'cards-toggle',
   pinnedOutputs: 'pins',
   projectRepos: 'pins'
 };
@@ -128,7 +133,8 @@ export function consoleJsonFromConfig(cfg) {
     skillLabels: { ...(cfg.skillLabels || {}) },
     ...(Array.isArray(cfg.skillOrder) && cfg.skillOrder.length ? { skillOrder: [...cfg.skillOrder] } : {}),
     homeLayout: {
-      order: [...(cfg.homeLayout?.order || [])],
+      // Cards right under Ask is where every layout has them, so it isn't written: a layout nobody changed stays as it is in the repo.
+      order: (cfg.homeLayout?.order || []).filter((id, i, all) => id !== 'cards' || all[i - 1] !== 'ask'),
       hidden: [...(cfg.homeLayout?.hidden || [])]
     },
     pinnedOutputs: structuredClone(cfg.pinnedOutputs || {}),
@@ -141,6 +147,9 @@ export function consoleJsonFromConfig(cfg) {
   if (cfg.activityAdminsOnly === true || hiddenTypes.length) {
     out.activity = { ...(cfg.activityAdminsOnly === true ? { adminsOnly: true } : {}), ...(hiddenTypes.length ? { hiddenTypes } : {}) };
   }
+  // Cards: written only when turned off or when the team has some on everyone's Home.
+  const teamPins = cleanPins(cfg.cards?.teamPins);
+  if (cfg.cards?.enabled === false || teamPins.length) out.cards = { ...(cfg.cards?.enabled === false ? { enabled: false } : {}), ...(teamPins.length ? { teamPins } : {}) };
   // Live architecture links in IBM Cloud project descriptions: written only when an Admin turned them on.
   // The self-destruct timer policy: written only when it differs from the defaults.
   const eph = ephemeralPolicy(cfg);
@@ -202,6 +211,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
   patch.activityAdminsOnly = json.activity?.adminsOnly === true;
   patch.activityHiddenTypes = cleanActivityTypes(json.activity?.hiddenTypes);
+  patch.cards = { enabled: json.cards?.enabled !== false, teamPins: cleanPins(json.cards?.teamPins) };
   patch.agents = sanitizeAgentsPolicy(json.agents || {}, {});
   patch.notifications = sanitizeNotifications(json.notifications || {});
   patch.mcpEnabled = json.mcp?.enabled !== false;
@@ -282,12 +292,13 @@ export function buildReadme({ repoPath = 'workplane', title = 'Workplane' } = {}
     '| `console.json` | Title, brand (logo and colors), apps with their visibility and order, shortcuts, the AI allowance per person, status pulse preferences, pinned outputs and project repos |',
     '| `notes.md` | Team notes (the first `#` heading is the title) |',
     '| `skills/<name>/SKILL.md` | One folder per team skill; `enabled: false` in the frontmatter keeps it as a template |',
+    '| `cards/<name>.json` | One file per card (a small view of Workplane data for Ask and Home); `"enabled": false` switches it off |',
     '| `catalog.json` | Team catalog offerings (https tarballs) and IBM Cloud deployable architectures. Removing an offering from the catalog needs `"prune": true` |',
     '',
     '## How changes flow',
     '',
-    '- Everyday edits made in Workplane (look, apps, shortcuts, AI settings, team notes, pins and skill switches) are committed here directly in the background, changing only the edited fields.',
-    '- Governed changes arrive as pull requests: by default team catalog changes, team skill content and rollbacks. Set `governance.prRequiredFor` in `console.json` to choose the list.',
+    '- Everyday edits made in Workplane (look, apps, shortcuts, AI settings, team notes, pins, and skill and card switches) are committed here directly in the background, changing only the edited fields.',
+    '- Governed changes arrive as pull requests: by default team catalog changes, team skill and card content, and rollbacks. Set `governance.prRequiredFor` in `console.json` to choose the list.',
     '- Edits made here apply to Workplane on the next push, except for a value someone changed in Workplane since the last sync: Workplane keeps that one and writes it back.',
     '- Merge a pull request to apply it. Workplane keeps using this branch until then.',
     '- To roll back, use **Settings → Repo → Roll back to this version** in Workplane, or revert the commit here.',
@@ -312,6 +323,7 @@ export function filesFromModel(model, { repoPath = 'workplane' } = {}) {
     const s = model.skills[name];
     files.set(`skills/${name}/SKILL.md`, withEnabledFlag(s.content, name, s.enabled));
   }
+  for (const name of Object.keys(model.cards || {}).sort()) files.set(`cards/${name}.json`, cardFileText(model.cards[name].card, model.cards[name].enabled));
   files.set('README.md', buildReadme({ repoPath, title: model.console?.title || 'Workplane' }));
   return files;
 }
@@ -369,13 +381,33 @@ export function modelFromFiles(files) {
     skills[m[1]] = { content: stripEnabledFlag(files.get(file)), enabled: res.enabled };
   }
 
+  // cards/ is optional: with none at all (a repo from before cards), Workplane keeps its own.
+  const cardFiles = [...files.keys()].filter((f) => f.startsWith('cards/'));
+  const cards = cardFiles.length ? {} : null;
+  if (cardFiles.length > CARD_LIMITS.cards) errors.push({ file: 'cards/', path: '/', message: `has ${cardFiles.length} files; the limit is ${CARD_LIMITS.cards}` });
+  for (const file of cardFiles) {
+    const name = file.match(/^cards\/([^/]+)\.json$/)?.[1];
+    if (!name) {
+      warnings.push(`${file} is not a card (cards/<name>.json) and was ignored`);
+      continue;
+    }
+    const res = validateCardFile(name, files.get(file));
+    errors.push(...res.errors);
+    cards[name] = { card: res.card, enabled: res.enabled };
+  }
+
+  // Home shows chips only, so a team pin must lead to a card that has one (a starter keeps its own without a file here).
+  for (const { index, card } of pinsWithoutChip(consoleRes.value?.cards?.teamPins, { ...Object.fromEntries(Object.entries(STARTER_CARDS).map(([n, c]) => [n, { card: c }])), ...Object.fromEntries(Object.entries(cards || {}).filter(([, c]) => c.card)) })) {
+    errors.push({ file: 'console.json', path: `/cards/teamPins/${index}`, message: `${card} ${NO_CHIP}` });
+  }
+
   for (const file of files.keys()) {
     // projects/ is reserved for project configuration that Workplane proposes through governedChange.
-    if (!REPO_FILES.includes(file) && !file.startsWith('skills/') && !file.startsWith('projects/')) warnings.push(`${file} is not a Workplane file and was ignored`);
+    if (!REPO_FILES.includes(file) && !file.startsWith('skills/') && !file.startsWith('cards/') && !file.startsWith('projects/')) warnings.push(`${file} is not a Workplane file and was ignored`);
   }
 
   if (errors.length) return { model: null, errors, warnings };
-  return { model: { console: consoleRes.value, notes, skills, catalog }, errors, warnings };
+  return { model: { console: consoleRes.value, notes, skills, cards, catalog }, errors, warnings };
 }
 
 /** Which folder files differ between two file maps: `[{ path, content|null }]` (null = delete). */
@@ -398,6 +430,7 @@ export function sectionsForChanges(changes) {
     else if (c.path === 'notes.md') sections.add('notes');
     else if (c.path === 'catalog.json') sections.add('catalog');
     else if (c.path.startsWith('skills/')) sections.add('skills');
+    else if (c.path.startsWith('cards/')) sections.add('cards');
   }
   return [...sections].sort();
 }
@@ -409,7 +442,8 @@ export function notesText(notes) {
 
 /**
  * The change categories between two models: console.json fields by CONSOLE_FIELD_CATEGORY, `notes`,
- * `catalog`, `skills-content` (a skill added, removed or rewritten) and `skills-toggle` (only `enabled`).
+ * `catalog`, `skills-content` (a skill added, removed or rewritten) and `skills-toggle` (only `enabled`), and the same
+ * pair for cards.
  */
 export function changedCategories(before, after) {
   const out = new Set();
@@ -423,6 +457,12 @@ export function changedCategories(before, after) {
   for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (!a[name] || !b[name] || stripEnabledFlag(a[name].content) !== stripEnabledFlag(b[name].content)) out.add('skills-content');
     else if (Boolean(a[name].enabled) !== Boolean(b[name].enabled)) out.add('skills-toggle');
+  }
+  const x = before.cards || {};
+  const y = after.cards || {};
+  for (const name of new Set([...Object.keys(x), ...Object.keys(y)])) {
+    if (!x[name] || !y[name] || canonical(x[name].card) !== canonical(y[name].card)) out.add('cards-content');
+    else if (Boolean(x[name].enabled) !== Boolean(y[name].enabled)) out.add('cards-toggle');
   }
   return [...out].sort();
 }

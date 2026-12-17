@@ -9,7 +9,7 @@ Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or t
 
 ## 1. Connect
 
-1. The owner signs in to the studio (`/studio`), opens **AI builder** → **Agent Connect** and clicks **Generate prompt**, which creates an agent token (`ev_agent_…`; 7, 30 or 90 days; revocable).
+1. The owner signs in to the studio (`/studio`), opens **Work with AI** → **Agent Connect** and clicks **Generate prompt**, which creates an agent token (`ev_agent_…`; 7, 30 or 90 days; revocable).
 2. Paste the generated prompt into Bob, download `.bob/mcp.json` from Agent Connect → **Advanced**, or copy `.bob/mcp.json.example` to `.bob/mcp.json` and fill in the studio host and token. Transport: `"type": "streamable-http"`, endpoint `POST https://<studio host>/api/mcp`.
 3. Never commit `.bob/mcp.json` with a real token. Add it to `.gitignore` (this repo does not ignore it for you).
 
@@ -54,13 +54,13 @@ Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or t
 ## 4c. Deploy from a repo
 
 - If the site is deployed from a repo (Versions show "Deployed from <repo>@<sha> (<ref>)"), change the repo and push; a live `write_file` is overwritten by the next deploy.
-- The owner sets it up in Studio → **Code** → **Connect a repo**: a deploy key (`ev_deploy_…`) stored as the CI secret `CLUBHOUSE_DEPLOY_KEY` plus the generated `.github/workflows/deploy-to-clubhouse.yml`, or, for a public GitHub repo with no build, a webhook.
+- The owner sets it up in Studio → **⋮** → **Upload** → **Connect a repo**: a deploy key (`ev_deploy_…`) stored as the CI secret `CLUBHOUSE_DEPLOY_KEY` plus the generated `.github/workflows/deploy-to-clubhouse.yml`, or, for a public GitHub repo with no build, a webhook.
 - A deploy key can only `POST /api/site/upload` (whole site, `.zip` or `.html`) and `GET /api/site/versions`. 1 deploy a minute per key, 30 a day; Carbon `enforce` failures return `422` with `errors[]` (`path`, `line`, `rule`, `message`, `fix`).
 - Never write a deploy key into the workflow file or the site; it belongs in the CI secret store. Guide: `docs/deploy-from-repo.md`.
 
 ## 5. Sharing and limits of an agent token
 
-- Agent tokens **cannot** create or revoke share links, manage tokens or deploy keys, connect a repo, claim ownership, or use the studio's watsonx.ai assistant (`403`). To share, ask the owner to open **Share & export** in the studio and choose a **Site link** or a **Revibe link** (read-only source + remix ZIP), with an expiry of 1–90 days.
+- Agent tokens **cannot** create or revoke share links, manage tokens or deploy keys, connect a repo, claim ownership, or use the studio's watsonx.ai assistant (`403`). To share, ask the owner to open **⋮ → Share** in the studio and choose a **Site link** or a **Revibe link** (read-only source + remix ZIP), with an expiry of 1–90 days.
 - Never place tokens, share links you were given, or IBM Cloud credentials in site files or commits.
 - Agent tokens can't invite or remove colleagues (People) or use the studio's Data panel API; colleagues the owner invites can use hosted tools only, never the studio or MCP.
 - Infrastructure settings (share mode, Carbon mode, Vibes Data, colleague invites, region, CBR) are hidden inputs in IBM Cloud Projects; the owner changes them there, then validates and deploys. Don't suggest console edits.

@@ -4,13 +4,26 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
+- **An undeploy tries to delete the AI project behind Ask too, and never fails because of it.** watsonx may refuse, for a reason we don't know; then it stays, costs nothing by itself, and the undeploy's log says how to delete it. It also stays if it holds work of your own. [When it stays](../docs/undeploy.md#the-ai-project). To be sure, delete it first in **Customize → AI → Team AI assistant**.
+
+## v2.9.0
+
+- **Ask answers with live cards, and you can keep them on Home** ([docs](../docs/team-console.md#cards-in-ask-and-on-home)). Ask "Which projects failed?" and the answer has a card under it with your team's data. Workplane fills in every figure; the AI model never does.
+  - **Say "only us-south" or "as a chart"** to change the card you're looking at. A question a card can't answer, such as who owns a project or what it costs, is answered in words.
+  - **Add to my Home** keeps a card as a chip, such as "3 failed deploys", under Ask. Admins can also **Add to everyone's Home**. Nothing is on Home until someone adds it.
+  - **Choose cards** in the `/` menu pins, adds and switches cards, for members too and with AI off. `/make-a-card` drafts one from plain words and saves nothing until you say so.
+  - **Cards are files in your team repo:** `cards/<name>.json`. New and changed cards need a pull request by default; switches and everyone's chips are everyday edits. The Platform Team can set and lock `cards.enabled` and `cards.teamPins`.
+  - **Tokens:** a question a card could answer takes about 560 more tokens. How-to and writing questions take none.
+  - **Going back to 2.8.5 with a team repo?** First remove `cards`, any `"cards"` under `homeLayout`, and any `cards-…` under `governance.prRequiredFor` from `console.json`, and any skill with `fallback_mode: card_form` (such as `skills/make-a-card/`). 2.8.5 refuses the whole folder otherwise. `cards/` can stay.
 - **See what's set up to connect to what** ([docs](../docs/team-console.md#live-architecture)). Project diagrams have a third view, **Connections**. It draws a line only where a setting names the other side, and tells you which. It shows the setup, not real traffic, and lists what it can't place. Setting values never leave the server.
 - **Undeploying Workplane through IBM Cloud Projects works.** It could fail on the watsonx.ai project behind Ask, as it did for Enterprise Vibes Clubhouse. Workplane now looks after that project itself, and neither an update nor an undeploy depends on it.
-  - **An undeploy tries to delete it, and never fails because of it.** watsonx may refuse, for a reason we don't know; then it stays, costs nothing by itself, and the undeploy's log says how to delete it. It also stays if it holds work of your own. [When it stays](../docs/undeploy.md#the-ai-project). To be sure, delete it first in **Customize → AI → Team AI assistant**.
+  - **It stays when you undeploy, unless you delete it first** in **Customize → AI → Team AI assistant**. It costs nothing by itself. If watsonx refuses, Workplane says so and who can delete it, and you can undeploy all the same. [What stays behind](../docs/undeploy.md#what-stays-behind).
   - If it's gone, Ask says so and what to do: change the new hidden input `renew_ai_project` to any new value and deploy. A deploy never fails because of it. An Admin can add themselves to the project with **Add me as an Admin**; removing someone from Workplane doesn't remove them from the project.
   - **Updating:** Ask goes on with the same project and the ID it had, and no update makes a second one. The update also makes Workplane an Admin of it when it's deployed with the same trusted profile, or by the same person, as the first deploy. Otherwise Workplane may use the project but not delete it; [an Admin of it can](../docs/undeploy.md#delete-an-ai-project-the-studio-cant-delete).
   - **Earlier Terraform state holds storage keys.** Until now Terraform saved watsonx's full description of Workplane's AI project, with its storage keys. The update takes it out of the current state, but earlier versions of the state in IBM Cloud Schematics may still have it, and anyone who can read that state can read the keys. IBM doesn't document how far these keys reach, so treat them as keys to the whole Object Storage instance, which can also hold Workplane's own data and other deployments' data. [How to replace them](../docs/undeploy.md#replace-the-storage-keys).
 - **The Deploy button stays put.** In **Start a project → Team catalog**, the note behind a template's info icon (**Deploys to your group**) now opens over the card and no longer pushes **Deploy** down. It opens on click, tap or keyboard, and closes with Escape, a click elsewhere or when you tab away.
+- **Ask opens the chat even with nothing typed.** The **Ask** button did nothing until you typed something. It now opens the chat, with your earlier messages, ready to type.
+- **The Ask box tells you about @.** Its hint now names both shortcuts: `/` for a skill, and `@` to find a project, app or person and mention it in your question.
 
 ## v2.8.5
 

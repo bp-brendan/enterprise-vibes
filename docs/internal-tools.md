@@ -8,7 +8,7 @@ This guide is for the owner. It covers the **Internal Tools Studio** flavor, and
 
 ## What you get
 
-- **Colleagues sign in to your tools, never your studio.** Invite people by email in the studio's **People** panel. App ID emails each one a link to set a password. They open your tools address, sign in, and use the tools. The studio, its APIs, agent tokens and the AI assistant stay yours alone.
+- **Colleagues sign in to your tools, never your studio.** Invite people by email in the studio's **⋮ → People** panel. App ID emails each one a link to set a password. They open your tools address, sign in, and use the tools. The studio, its APIs, agent tokens and the AI assistant stay yours alone.
 - **Saved data with simple rules.** Pages save JSON items into **collections** through a small API on the site (`_data/<collection>`). Each collection has one rule that decides who reads and who writes.
 - **Two starting tools.** A request form with an owner review table, and a team tracker with an inline status per item. Both are Carbon pages already wired to saved data.
 - **Consistent, phone-friendly pages.** The Internal Tools flavor uses Carbon in `enforce` mode: a page that breaks Carbon or responsive-layout rules is refused at save, so nobody sees a half-broken tool.
@@ -30,9 +30,9 @@ Change any of them in IBM Cloud Projects (the configuration's hidden inputs, the
 ## First 10 minutes
 
 1. **Deploy** the Internal Tools flavor and open the studio with `studio_launch_url` (as for any flavor; it works once, within 7 days).
-2. **Start a tool.** Files → **New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
+2. **Start a tool.** **⋮ → Upload → New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
 3. **Check it.** The preview acts as you (the owner), so you can add test items. Saved items are real: delete them in **Data** afterwards. Use the preview's phone and tablet widths to check the layout.
-4. **Invite people.** **People** → enter an email → **Invite**. App ID sends the "reset your password" email from IBM's sender; ask colleagues to check spam. Then send them the **Team address** shown in **People** (or **Share & export**).
+4. **Invite people.** **⋮ → People** → enter an email → **Invite**. App ID sends the "reset your password" email from IBM's sender; ask colleagues to check spam. Then send them the **Team address** shown in **People** (or **⋮ → Share**).
 5. **They set a password** from the email, which then offers **Open your tools**, and **sign in** on the team address with their email and new password (or with Google, when `owner_signin` allows it and their Google email is the invited one), and land on the tool.
 
 ---
@@ -76,7 +76,7 @@ A rule change reaches the tools within 5 seconds.
 
 ## Build a tool with IBM Bob, Claude Code or another agent
 
-1. **Connect the agent:** studio → **AI builder** → **Agent Connect** → **Generate prompt** → paste the prompt into your agent (see [AGENTS.md](../AGENTS.md)). With Vibes Data on, the agent gets three more tools: `data_list_collections`, `data_query` and `data_put_rules`.
+1. **Connect the agent:** studio → **Work with AI** → **Agent Connect** → **Generate prompt** → paste the prompt into your agent (see [AGENTS.md](../AGENTS.md)). With Vibes Data on, the agent gets three more tools: `data_list_collections`, `data_query` and `data_put_rules`.
 2. **Ask for the tool,** for example: *"Build an equipment-loan tracker as `loans.html`: a Carbon form (item, borrower, due date) and a table of open loans with a Returned button. Store loans in a `loans` collection with the users-write rule."*
 3. The agent should:
    - call `data_put_rules` with `{ "collection": "loans", "access": "users-write" }` (agent tokens can set every rule except `public-read`, which stays your decision in the studio);

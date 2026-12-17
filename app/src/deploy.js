@@ -93,7 +93,7 @@ export function deployErrorBody(err) {
       .map((v) => ({ path: v.path || null, line: v.line ?? null, rule: v.rule, message: v.message, fix: v.fix || null }));
     return { status, body: { ok: false, code: 'carbon_check_failed', error: message, errors, warnings, designReport: report } };
   }
-  const code = status === 429 ? 'rate_limited'
+  const code = err?.code === 'saved_not_live' ? err.code : status === 429 ? 'rate_limited'
     : status === 413 ? 'too_large'
       : status === 401 ? 'unauthorized'
         : status === 403 ? 'forbidden'
@@ -484,7 +484,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
 
     const job = runWebhookDeploy(watch, sha, delivery).finally(() => pendingDeploys.delete(job));
     pendingDeploys.add(job);
-    return { status: 202, body: { ok: true, accepted: true, commit: sha, message: `Accepted ${sha.slice(0, 7)}; deploying in the background. The studio's Code panel shows the result.` } };
+    return { status: 202, body: { ok: true, accepted: true, commit: sha, message: `Accepted ${sha.slice(0, 7)}; deploying in the background. The studio shows the result in Upload, Connect a repo.` } };
   }
 
   return {

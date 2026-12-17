@@ -85,7 +85,7 @@ test('typeahead (listbox, the "/" skills): options, Tab picks, rows keep their h
   assert.deepEqual(picked, ['dev-sandbox-vpc']);
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.tc-popover-surface > \*, \[role="listbox"\] > \[role="option"\], \[role="menu"\] > \* \{ flex-shrink: 0; \}/);
-  assert.match(appJs, /function attachSkillPicker\(input, onRun\) \{[\s\S]{0,400}ui\.typeahead\(/, 'the "/" list uses the shared typeahead');
+  assert.match(appJs, /function attachSkillPicker\(input, onRun, onCard = null\) \{[\s\S]{0,400}ui\.typeahead\(/, 'the "/" list uses the shared typeahead');
 });
 
 /* ---------- Server ---------- */

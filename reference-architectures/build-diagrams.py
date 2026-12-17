@@ -167,7 +167,7 @@ def vibes_quickstart():
     d = D(1440, 900, "Enterprise Vibes Clubhouse · Quickstart",
           "Build a website, save it, and share it, from your own IBM Cloud account.",
           "What happens in the Quickstart. 1: You sign in; only your email can. 2: You build in your studio, "
-          "ask the AI helper, or paste one Agent Connect prompt into your own AI agent. 3: Save & Deploy stores "
+          "ask the AI helper, or paste one Agent Connect prompt into your own AI agent. 3: Every change stores "
           "your site and a version in your files. 4: Visitors open your website on its own address. "
           "The studio and website are Code Engine apps, sign-in is App ID, files are in Cloud Object Storage "
           "(Lite) and the AI helper is watsonx.ai Lite. Everything runs in your IBM Cloud account, $0 on free plans.")
@@ -177,7 +177,7 @@ def vibes_quickstart():
     d.actor(40, 620, 240, 110, "Visitors", ["anyone with your link"], "team", BLUE)
     d.zone(330, 130, 1070, 640, "Your IBM Cloud account")
     d.box(560, 180, 360, 130, "Sign-in (only you)", ["Locked to your email"], ["App ID"], RED)
-    d.box(560, 360, 360, 170, "Your studio", ["Where you build: edit, preview,", "screenshot, share"], ["Code Engine app"], PURPLE)
+    d.box(560, 360, 360, 170, "Your studio", ["Where you build: AI, preview,", "screenshot, share"], ["Code Engine app"], PURPLE)
     d.box(560, 600, 360, 140, "Your website", ["What visitors see, on its", "own address"], ["Code Engine app"], BLUE)
     d.box(1090, 190, 280, 170, "AI helper", ["Describe a change,", "review it, keep it"], ["watsonx.ai Lite", "300,000 tokens a month"], MAGENTA)
     d.box(1090, 430, 280, 170, "Your files", ["Your site and the", "last 15 versions"], ["Cloud Object Storage", "(Lite)"], TEAL)
@@ -185,12 +185,12 @@ def vibes_quickstart():
     d.arrow([(280, 290), (560, 420)]);                    d.label(345, 330, "Build or ask the AI", 2)
     d.arrow([(280, 455), (560, 470)]);                    d.label(345, 450, "Or your agent builds", 2)
     d.arrow([(920, 400), (1090, 290)], dashed=True);      d.label(990, 335, "", 2)
-    d.arrow([(920, 480), (1090, 500)]);                   d.label(935, 530, "Save & Deploy", 3)
+    d.arrow([(920, 480), (1090, 500)]);                   d.label(935, 530, "Every change", 3)
     d.arrow([(280, 675), (560, 670)]);                    d.label(345, 660, "Visitors open your site", 4)
     d.arrow([(1090, 560), (920, 650)], dashed=True);      d.label(1010, 650, "reads", dashed=True)
     d.legend(790, ["You sign in (only your email can)",
                    "Build in the studio, ask the AI, or use your agent",
-                   "Save & Deploy stores the site and a version",
+                   "Every change stores the site and a version",
                    "Visitors open your site through your link"],
              note="No cloud keys are stored. Export now and then: IBM can delete free services after 30 days without use.")
     d.write("enterprise-vibes-quickstart.svg")
@@ -220,7 +220,7 @@ def vibes_flavor(carbon_only):
     d.box(560, 175, 380, 140 if carbon_only else 160, "Sign-in",
           ["Owner only"] if carbon_only else ["Owner, plus colleagues you", "invite (on the site)"],
           ["App ID (graduated tier)"], RED)
-    d.box(560, 360, 380, 210, "Studio app", ["Editor, preview, versions, sharing", "Carbon templates and AI guidance",
+    d.box(560, 360, 380, 210, "Studio app", ["AI builder, preview, history, sharing", "Carbon templates and AI guidance",
                                            "Carbon check on every save", "MCP at /api/mcp"], ["Code Engine · trusted profile"], PURPLE)
     if carbon_only:
         d.box(560, 630, 380, 170, "Site app", ["Own origin, no studio cookie", "Carbon assets at /_carbon/"], ["Code Engine · trusted profile"], BLUE)
@@ -245,7 +245,7 @@ def vibes_flavor(carbon_only):
         d.arrow([(290, 735), (560, 715)]);             d.label(345, 714, "Sign in and use", 4)
         d.arrow([(940, 745), (1080, 730)], dashed=True); d.label(968, 775, "/_data", dashed=True)
     steps = ["You sign in to the studio (only your email)",
-             "Build by hand, with the AI, or your agent",
+             "Build with the AI, your agent or an upload",
              "Save checks Carbon, then stores a version",
              "Visitors open share links on the site" if carbon_only else
              "Colleagues sign in to the site, save data"]
@@ -273,7 +273,7 @@ def vibes_architecture():
     d.zone(330, 130, 1070, 840, "Your IBM Cloud account")
     d.box(400, 175, 970, 90, "IBM Cloud Projects", ["Validate, $0 estimate, deploy, settings and drift for everything below"],
           (), BLUE, tag="SCHEMATICS (TERRAFORM)")
-    d.box(400, 320, 330, 260, "Studio app", ["/studio and /api/*", "MCP at /api/mcp", "Agent Connect, Code,", "Share & export, versions",
+    d.box(400, 320, 330, 260, "Studio app", ["/studio and /api/*", "MCP at /api/mcp", "Agent Connect, upload,", "share, export, history",
                                           "Carbon checks, AI builder"], ["Code Engine · scale to zero"], PURPLE)
     d.box(400, 640, 330, 200, "Site app", ["Hosted pages, own origin,", "no studio cookie", "/_data/ (Internal Tools)"],
           ["Code Engine · scale to zero"], BLUE)

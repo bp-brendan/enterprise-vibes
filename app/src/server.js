@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -27,12 +28,16 @@ import { createWatsonxProject } from './watsonxProject.js';
 import {
   ALLOWED_EXTENSIONS,
   MAX_UPLOAD_BODY_BYTES,
+  MAX_ZIP_FILES,
   createZip,
   extractZip,
   getMimeType,
   sanitizeRelativePath
 } from './zip.js';
 
+/** `baseSha` in a save: the SHA-256 of the file it starts from, or null when there's none yet. */
+const isBaseSha = (v) => v === undefined || v === null || /^[0-9a-f]{64}$/.test(v);
+const BASE_SHA_HELP = 'baseSha must be the SHA-256 of the file you started from (hex), or null for a new file';
 const MAX_FORM_BODY = 8 * 1024;
 // /_data request bodies: one document (64 KB of fields) plus JSON overhead.
 const MAX_DATA_BODY = MAX_DOC_BYTES + 8 * 1024;
@@ -100,6 +105,16 @@ async function sendFileBody(req, res, status, headers, body, fileName, getGzippe
   }
   res.writeHead(status, varied);
   res.end(body);
+}
+
+const PREVIEW_PAGE_SCRIPT = '/_ev/preview-page.js';
+/** An HTML page with a script put first in its <head>, or where that would start. The bytes around it stay as they are. */
+export function withScript(page, tag) {
+  const start = page.subarray(0, 65536).toString('latin1'); // one character per byte
+  if (/^(?:\xff\xfe|\xfe\xff)/.test(start)) return page; // UTF-16
+  const before = /^(?:\xef\xbb\xbf)?(?:\s+|<!--[\s\S]*?-->|<!doctype[^>]*>|<html(?=[\s>])(?:"[^"]*"|'[^']*'|[^"'>])*>)*/i.exec(start)[0].length;
+  const head = /^<head(?=[\s>])(?:"[^"]*"|'[^']*'|[^"'>])*>/i.exec(start.slice(before))?.[0].length || 0;
+  return Buffer.concat([page.subarray(0, before + head), Buffer.from(tag, 'utf8'), page.subarray(before + head)]);
 }
 
 function sendJson(res, status, data, extraHeaders = {}) {
@@ -573,8 +588,9 @@ export function createApp(overrides = {}, deps = {}) {
    * Serves a hosted-site file. `rawRel` is still percent-encoded.
    * opts.sandbox  -> add CSP sandbox (single-origin fallback)
    * opts.shared   -> share/preview response headers (noindex, no-referrer, private cache)
+   * opts.tellStudio -> in the owner's preview frame: the script that tells the studio which page this is
    */
-  async function serveSiteFile(req, res, rawRel, { sandbox = false, shared = false } = {}) {
+  async function serveSiteFile(req, res, rawRel, { sandbox = false, shared = false, tellStudio = null } = {}) {
     let rel;
     try {
       rel = decodeURIComponent(rawRel);
@@ -631,7 +647,7 @@ export function createApp(overrides = {}, deps = {}) {
         ? `${shared ? 'private' : 'public'}, max-age=31536000, immutable`
         : shared ? 'private, no-cache' : 'no-cache',
       ...robotsHeaders
-    }, data, servedPath);
+    }, tellStudio && /\.html?$/i.test(servedPath) ? withScript(data, `<script src="${tellStudio}" data-page="${escapeHtml(servedPath)}"></script>`) : data, servedPath);
   }
 
   function sendLinkInvalid(res) {
@@ -662,7 +678,14 @@ export function createApp(overrides = {}, deps = {}) {
       sendLinkInvalid(res);
       return;
     }
-    return serveSiteFile(req, res, m[2].slice(1), { sandbox, shared: true });
+    // The owner's preview (not an agent's, and not a share link) can say which page it shows, inside a frame only.
+    const ownersPreview = resolved.payload.k === 'preview' && resolved.payload.a !== true;
+    if (ownersPreview && m[2] === PREVIEW_PAGE_SCRIPT) {
+      applySecurityHeaders(res, config, 'site', { sandbox });
+      return serveStaticPublic(req, res, 'preview-page.js', 'application/javascript; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow' });
+    }
+    const framed = String(req.headers['sec-fetch-dest'] || '').toLowerCase() === 'iframe';
+    return serveSiteFile(req, res, m[2].slice(1), { sandbox, shared: true, tellStudio: ownersPreview && framed ? `/s/${token}${PREVIEW_PAGE_SCRIPT}` : null });
   }
 
   // ---------------- APP_ROLE=site: signed-in people (share_mode "users", Vibes Data) ----------------
@@ -1412,6 +1435,10 @@ export function createApp(overrides = {}, deps = {}) {
         '/studio.js': ['studio.js', 'application/javascript; charset=utf-8'],
         '/header-layout.js': ['header-layout.js', 'application/javascript; charset=utf-8'],
         '/agent-prompt.js': ['agent-prompt.js', 'application/javascript; charset=utf-8'],
+        '/token-meter.js': ['token-meter.js', 'application/javascript; charset=utf-8'],
+        '/ai-edits.js': ['ai-edits.js', 'application/javascript; charset=utf-8'],
+        '/pick-file.js': ['pick-file.js', 'application/javascript; charset=utf-8'],
+        '/shared-parts.js': ['shared-parts.js', 'application/javascript; charset=utf-8'],
         '/revibe.js': ['revibe.js', 'application/javascript; charset=utf-8'],
         '/login.js': ['login.js', 'application/javascript; charset=utf-8'],
         '/icon.svg': ['icon.svg', 'image/svg+xml; charset=utf-8']
@@ -1609,6 +1636,11 @@ export function createApp(overrides = {}, deps = {}) {
 
     // Who is making this change, recorded with the version it creates.
     const actor = session.method === 'agent-token' ? { kind: 'agent', name: session.tokenLabel || 'Agent' } : { kind: 'owner' };
+    // The studio marks edits it applied from the AI assistant (owner only; agents are always "agent").
+    const editActor = (body) =>
+      session.isOwnerBrowser && body.via === 'ai'
+        ? { kind: 'ai', name: typeof body.model === 'string' ? body.model : 'watsonx.ai' }
+        : actor;
 
     const ownerOnly = (what) =>
       sendJson(res, 403, { error: `${what} can only be managed by the owner in the studio (agent tokens are not allowed).` });
@@ -1856,7 +1888,8 @@ export function createApp(overrides = {}, deps = {}) {
         'Content-Length': buf.length,
         'Content-Disposition': `attachment; filename="${path.posix.basename(safe).replace(/["\\\r\n]/g, '_')}"`,
         'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff'
+        'X-Content-Type-Options': 'nosniff',
+        'X-Content-SHA256': crypto.createHash('sha256').update(buf).digest('hex') // `baseSha` for a save that mustn't overwrite newer work
       });
       return res.end(buf);
     }
@@ -1867,12 +1900,28 @@ export function createApp(overrides = {}, deps = {}) {
       if (!filePath || typeof body.content !== 'string') {
         return sendJson(res, 400, { error: 'path and string content are required' });
       }
-      // The studio marks edits it applied from the AI assistant (owner only; agents are always "agent").
-      const editActor =
-        session.isOwnerBrowser && body.via === 'ai'
-          ? { kind: 'ai', name: typeof body.model === 'string' ? body.model : 'watsonx.ai' }
-          : actor;
-      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary, { actor: editActor });
+      // Optional: save only if the file still has this SHA-256 (null: only if there's no such file). Without it, always save.
+      const { baseSha } = body;
+      if (!isBaseSha(baseSha)) return sendJson(res, 400, { error: BASE_SHA_HELP });
+      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary, { actor: editActor(body), baseSha });
+      return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
+    }
+
+    // Several files in one save and one version: all of them, or (a refused `baseSha`, the Carbon check) none.
+    if (pathname === '/api/site/files' && method === 'PUT') {
+      const body = await readJsonBody(req);
+      const list = Array.isArray(body.files) ? body.files : [];
+      if (!list.length || list.length > MAX_ZIP_FILES) return sendJson(res, 400, { error: `files must be a list of 1 to ${MAX_ZIP_FILES} { path, content, baseSha? }` });
+      const files = [];
+      for (const f of list) {
+        const filePath = String(f?.path || '').trim();
+        if (!filePath || !(typeof f.content === 'string' || f.content === null)) {
+          return sendJson(res, 400, { error: 'Each file needs a path, and string content (or null to delete it)' });
+        }
+        if (!isBaseSha(f.baseSha)) return sendJson(res, 400, { error: `${filePath}: ${BASE_SHA_HELP}` });
+        files.push({ path: filePath, content: f.content === null ? null : Buffer.from(f.content, 'utf8'), baseSha: f.baseSha });
+      }
+      const manifest = await storage.updateFiles(files, body.summary, { actor: editActor(body) });
       return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
     }
 
@@ -2041,7 +2090,9 @@ export function createApp(overrides = {}, deps = {}) {
         fileContent: typeof body.fileContent === 'string' ? body.fileContent : '',
         modelId: body.modelId,
         template: typeof body.template === 'string' ? body.template : undefined,
-        attachments: body.attachments
+        attachments: body.attachments,
+        problems: body.problems,
+        part: body.part
       });
       return sendJson(res, 200, result);
     }
@@ -2101,13 +2152,14 @@ export function createApp(overrides = {}, deps = {}) {
       }
       if (pathname.startsWith('/api/')) {
         // IBM Cloud is down (IAM or Object Storage): the plain message and the status link, with the upstream status.
-        const outage = asOutage(err, 'the studio');
+        const outage = err?.code === 'saved_not_live' ? null : asOutage(err, 'the studio'); // that one says what became of the save
         if (outage) {
           return sendJson(res, 503, { error: outage.message, code: OUTAGE_CODE, outage: true, statusUrl: IBM_STATUS_URL, upstream: { ...outage.upstream } });
         }
         // Carbon enforce mode: 422 carries the violations so the studio/agent can fix them.
         const design = err?.designReport && info.status === 422 ? { designReport: err.designReport } : {};
-        return sendJson(res, info.status, { error: info.message, ...design });
+        const changed = ['file_changed', 'saved_not_live'].includes(err?.code) ? { code: err.code } : {};
+        return sendJson(res, info.status, { error: info.message, ...design, ...changed });
       }
       const down = asOutage(err, 'the studio');
       if (down && wantsPage(req)) return sendOutagePage(req, res, down, pathname);

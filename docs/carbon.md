@@ -15,11 +15,11 @@ Choose how strict the check is with `design_enforcement`:
 
 | `design_enforcement` | What happens when you save a page with problems |
 | --- | --- |
-| `report` (default) | The page is saved. A **Carbon check** panel above the editor lists errors and warnings with line numbers and a suggested fix. |
+| `report` (default) | The page is saved. The **Carbon check** lists errors and warnings with line numbers and a suggested fix: in the AI builder after an AI change, in **Upload** after an upload or a new page. |
 | `enforce` | Pages with **errors** are not saved (the API returns `422`); warnings still save. Raw HTML controls that have a Carbon equivalent count as errors. |
 | `off` | No checks. Templates and Carbon tools are still available. |
 
-The studio header shows a Carbon badge, and **Security Posture** shows the mode.
+**⋮ → Security Posture** shows the mode.
 
 ## What you get in the studio
 
@@ -28,11 +28,11 @@ The studio header shows a Carbon badge, and **Security Posture** shows the mode.
   - `form-page`: multi-section form with labelled inputs, combo box, radio group, toggle, button set and FAQ accordion.
   - `data-table`: sortable, filterable table with toolbar, tags, pagination and an "Add" modal.
   - `landing`: hero, feature tiles, pricing list, FAQ and footer links.
-- **An AI assistant that knows Carbon.** For HTML files, watsonx.ai is given guidance for the components your request needs, starts from a template when the file is empty, and if its draft fails the check, gets one automatic repair attempt (this also counts against your monthly tokens). You still review the diff before applying.
+- **An AI assistant that knows Carbon.** For HTML files, watsonx.ai is given guidance for the components your request needs, starts from a template when the file is empty, and if its draft fails the check, gets one automatic repair attempt (this also counts against your monthly tokens). A change to a header, menu or footer that several pages share is made once and checked on every page it goes to; in `enforce` mode, if one of those pages fails, none is saved. You still review the diff before applying, or undo it after.
 
 ## What the check looks at
 
-The same rules run on every save path: the editor, HTML and ZIP uploads, the AI assistant, and MCP or REST writes from agents. Restoring a version or resetting to the starter is never blocked.
+The same rules run on every save path: HTML and ZIP uploads, new pages from a template, the AI builder, and MCP or REST writes from agents. Restoring a version or resetting to the starter is never blocked.
 
 - **Components:** unknown `cds-*` tags (with "did you mean" suggestions), Carbon components not included in this studio's bundle, self-closing or unclosed custom elements.
 - **Attributes:** unknown or deprecated attributes, invalid values (for example a `kind` that doesn't exist), boolean attributes written as `="false"` (which still turns them on).

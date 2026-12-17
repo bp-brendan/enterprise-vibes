@@ -1222,8 +1222,12 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
     });
   }
   // The drawer is visibility: hidden until .is-open lands, and hidden elements can't take focus: focus after that.
+  // A panel that is for typing (the chat) marks its field with data-autofocus; the others start at Close.
   function focusInside() {
-    if (!drawer.contains(document.activeElement)) closeBtn.focus({ preventScroll: true });
+    if (drawer.contains(document.activeElement)) return;
+    const field = body.querySelector('[data-autofocus]');
+    if (field) field.focus({ preventScroll: true });
+    else closeBtn.focus({ preventScroll: true });
   }
   // A tab switch inside a panel starts at the top too. Tab handlers run first; this runs as the click bubbles.
   drawer.addEventListener('click', (e) => {
@@ -1277,7 +1281,11 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
   function close() {
     const wasOpen = Boolean(key);
     key = null;
-    if (wasOpen && opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    if (wasOpen && opener) {
+      opener.focus({ preventScroll: true });
+      // What opened the panel can be gone or hidden by now (a chip taken off Home): stay on the page, not before it.
+      if (document.activeElement !== opener) document.getElementById('top')?.focus({ preventScroll: true });
+    }
     opener = null;
     drawer.classList.remove('is-open');
     backdrop.classList.remove('is-open');

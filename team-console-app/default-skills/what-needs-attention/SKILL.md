@@ -1,6 +1,7 @@
 ---
 name: what-needs-attention
 description: Triage what needs attention now across team projects, apps and IBM Cloud notices, most urgent first.
+cards: failed-deploys, needs-attention
 ---
 
 # What needs attention

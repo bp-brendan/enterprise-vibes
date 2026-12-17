@@ -4,7 +4,7 @@ Launch your own **\$0/month** personal vibe-coding studio and static website hos
 
 ## Prerequisites
 
-> **Lite plans can be deleted.** IBM may delete Lite service instances (Cloud Object Storage and watsonx.ai) after **30 days without development activity**, and the site files in the bucket go with them. Back up regularly: use **Export ZIP** in the Studio (an exported ZIP can be uploaded again to restore the site) and the **Versions** list for rollbacks. If you need storage that is never reclaimed, set the hidden input `cos_plan = "standard"` (pay-as-you-go, cents per month at this size).
+> **Lite plans can be deleted.** IBM may delete Lite service instances (Cloud Object Storage and watsonx.ai) after **30 days without development activity**, and the site files in the bucket go with them. Back up regularly: use **⋮ → Export → ZIP** in the studio (an exported ZIP can be uploaded again to restore the site) and **History** for rollbacks. If you need storage that is never reclaimed, set the hidden input `cos_plan = "standard"` (pay-as-you-go, cents per month at this size).
 
 - A **Pay-As-You-Go** (or Subscription) IBM Cloud account (Code Engine is not available on Lite/trial accounts). Everything provisioned stays inside free tiers by default.
 - Account administrator, or the IAM roles listed in `ibm_catalog.json` (`iam_permissions`): Administrator on Cloud Object Storage, watsonx.ai Runtime and App ID (Administrator is needed to grant the apps' trusted profiles access), Administrator on IAM Identity (trusted profiles), Administrator on Context-Based Restrictions (not with `enable_cbr = false`), Administrator + Manager on Cloudant when Vibes Data is on, Editor on watsonx.ai Studio, Code Engine Editor + Manager, and Viewer on the resource group.
