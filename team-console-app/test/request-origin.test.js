@@ -73,7 +73,7 @@ test('the exceptions stay few, with a reason each, and each still guards itself'
   try {
     const post = (path) => fetch(srv.baseUrl + path, { method: 'POST', headers: { Cookie: cookie, Origin: SIBLING, 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal((await post('/mcp')).status, 403);
-    for (const extra of [{}, { 'X-API-Key': 'junk' }]) {
+    for (const extra of [{}, { 'X-API-Key': 'junk' }]) { // pragma: allowlist secret
       const sameSite = await fetch(`${srv.baseUrl}/mcp`, { method: 'POST', headers: { Cookie: cookie, 'Sec-Fetch-Site': 'same-site', 'Content-Type': 'application/json', ...extra }, body: '{}' });
       assert.equal(sameSite.status, 403);
     }
