@@ -47,7 +47,7 @@ Any `sso_idp_*` input, or your own App ID instance in `existing_appid_instance_c
 
 **With passkeys:**
 - **Invite links:** an Admin creates one for a teammate's email, copies it and sends it. It works once, for 7 days; a new one replaces it. The link only lets them create a passkey. Their access still comes from the access groups.
-- **A teammate lost their device:** an Admin creates a new invite link for them. **Reset sign-in** also removes their old passkeys and ends their sessions.
+- **A teammate lost their device:** an Admin creates a new invite link for them. **Reset sign-in** also removes their old passkeys and ends their sessions. It doesn't revoke their agent keys: Workplane tells the Admin how many still work.
 - **The last Admin lost every device:** use a new launch link (step 4 above).
 - **Your address changed:** a passkey belongs to the exact address it was made at. If `workplane_url` changes, for example because you deployed again in another region, open a new launch link and send teammates new invite links. Sign in at `workplane_url`, not through a custom domain of your own.
 
