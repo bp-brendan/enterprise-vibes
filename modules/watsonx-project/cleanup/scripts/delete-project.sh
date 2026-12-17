@@ -100,6 +100,7 @@ plain "$id" || stays "watsonx gave an ID that can't be one"
 count() { [ "$code" = 200 ] && "$jq" -er 'if (.results | type) == "array" and (.total_rows | type) == "number" and (has("errors") | not) then [.total_rows, (.results | length)] | max else error end' "$body" 2> /dev/null; }
 # Does another app use it? AI calls leave nothing in a project, but the app has to be a member. People don't count: the app
 # makes its owner an Admin. The undeploying identity does neither; its ID is in its token.
+# shellcheck disable=SC2016 # jq's variables
 self=$("$jq" -rn --arg t "$token" '$t | split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | . + ("=" * ((4 - length % 4) % 4)) | @base64d | fromjson | .iam_id // ""' 2> /dev/null)
 ask GET "/v2/projects/$id/members"
 # shellcheck disable=SC2016 # jq's variables
