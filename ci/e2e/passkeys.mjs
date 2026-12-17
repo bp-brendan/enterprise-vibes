@@ -104,7 +104,7 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await page.locator('#peopleItem').click();
       await page.locator('#peopleFlyout.is-open').waitFor();
       await page.locator('#peopleEmailInput').fill('blake@example.com');
-      await page.keyboard.press('Enter');
+      await page.locator('#peopleEmailInput').press('Enter'); // not whatever has the focus once the panel is open
       await page.locator('#peopleLinkUrl').waitFor({ state: 'visible' });
       const link = await page.locator('#peopleLinkUrl').inputValue();
       await page.waitForTimeout(400);

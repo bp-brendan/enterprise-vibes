@@ -733,7 +733,7 @@ test('agent guides, llms.txt and the Bob skill explain Deploy from a repo and th
     assert.match(text, /422/);
   }
   const repoDoc = await fs.readFile(new URL('../../docs/deploy-from-repo.md', import.meta.url), 'utf8');
-  for (const s of ['Settings → Secrets and variables → Actions', 'codeload.github.com', 'X-Hub-Signature-256', '100 files', '15 MB', 'last 15', '30 a day', 'stored as is']) {
+  for (const s of ['Settings → Secrets and variables → Actions', 'codeload.github.com', 'X-Hub-Signature-256', '100 files', '15 MB', 'last 15', '30 a day', 'stored encrypted']) {
     assert.ok(repoDoc.includes(s), `docs/deploy-from-repo.md mentions ${s}`);
   }
 });
