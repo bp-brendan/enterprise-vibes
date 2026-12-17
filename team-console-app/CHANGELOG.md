@@ -2,7 +2,7 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## v2.9.0
 
 - **Ask answers with live cards, and you can keep them on Home** ([docs](../docs/team-console.md#cards-in-ask-and-on-home)). Ask "Which projects failed?" and the answer has a card under it with your team's data. Workplane fills in every figure; the AI model never does.
   - **Say "only us-south" or "as a chart"** to change the card you're looking at. A question a card can't answer, such as who owns a project or what it costs, is answered in words.
