@@ -216,10 +216,14 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
    * member nobody can put an address to, or a group that isn't there whole (no `members`, a next page, or another number
    * of them than IBM Cloud counts) means "not certain". Throws when IAM can't be asked.
    */
-  async function isNotInTeam(email) {
+  const isNotInTeam = (email) => isInNone(email, [config.usersAccessGroupId, config.adminsAccessGroupId]);
+  /** The same for the Admins group alone. */
+  const isNotAdmin = (email) => isInNone(email, [config.adminsAccessGroupId]);
+
+  async function isInNone(email, groupIds) {
     const target = String(email || '').trim().toLowerCase();
     if (!target || config.demoMode || !teamReady() || config.adminEmails.includes(target)) return false;
-    const groups = await Promise.all([config.usersAccessGroupId, config.adminsAccessGroupId].filter(Boolean).map(readGroup));
+    const groups = await Promise.all(groupIds.filter(Boolean).map(readGroup));
     if (!groups.every((g) => Array.isArray(g?.members) && !g.next && g.total_count === g.members.length)) return false;
     const users = await listAccountUsers();
     const emailOf = new Map(users.map((u) => [u.iamId, u.email]));
@@ -401,6 +405,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     resolveMembership,
     resolveMember,
     isNotInTeam,
+    isNotAdmin,
     iamIdFor,
     resolveRole,
     addMember,

@@ -754,6 +754,17 @@ export function createAuthManager(
     }
   }
 
+  /** True only when IBM Cloud says for certain that this person isn't an Admin: never on an outage or half an answer. */
+  async function isNotAdmin(email) {
+    if (membershipUnconfigured() || config.adminEmails.includes(email) || !iamService?.isNotAdmin) return false;
+    try {
+      return await iamService.isNotAdmin(email);
+    } catch (err) {
+      logError('Asking IBM Cloud whether someone is an Admin', err);
+      return false;
+    }
+  }
+
   const askedIfLeft = new Map(); // email → when: a browser that keeps trying costs one question a minute
 
   /** Someone with a passkey was refused because they aren't in the team: if they left it, their passkeys go once that's sure (passkeys.js). */
@@ -1007,6 +1018,7 @@ export function createAuthManager(
     signInWithPasskey,
     canSignIn,
     hasLeft,
+    isNotAdmin,
     listMcpTokens,
     listConnectedAgents,
     createMcpToken,

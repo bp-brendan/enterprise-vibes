@@ -640,6 +640,26 @@ test('webhook secret: whoever reads the bucket, as the public site may, can not 
   });
 });
 
+test('webhook secret: a studio that never had one kept as it is takes none later either', async () => {
+  const gh = githubMock({});
+  const planted = 'a-secret-someone-else-put-there'; // pragma: allowlist secret
+  const ping = Buffer.from('{}');
+  for (const before of ['started', 'connected']) {
+    await withServer({}, { fetchImpl: gh.fetchImpl }, async (srv) => {
+      const file = path.join(srv.dir, '_meta', 'repo-watch.json');
+      const next = () => createApp({ ...srv.config }, { fetchImpl: gh.fetchImpl }).deploy;
+      if (before === 'started') await srv.deploy.sealStoredSecret(); // at start, with no repo to watch
+      else await srv.deploy.setWatch({ repo: 'octo/site', branch: 'main' });
+      await fs.writeFile(file, JSON.stringify({ repo: 'octo/site', branch: 'main', secret: planted }));
+      for (const deploy of [srv.deploy, next()]) {
+        await deploy.sealStoredSecret();
+        const answer = await deploy.handleGithubHook({ rawBody: ping, event: 'ping', signature: sign(planted, ping) });
+        assert.deepEqual([before, answer.status, answer.body.code], [before, 503, 'reconnect']);
+      }
+    });
+  }
+});
+
 test('SESSION_SECRET is for the studio alone: the site app is never given it', async () => {
   const tf = await fs.readFile(new URL('../../solutions/quickstart/main.tf', import.meta.url), 'utf8');
   const app = (name) => tf.slice(tf.indexOf(`resource "ibm_code_engine_app" "${name}"`)).split(/\n}\n/)[0];

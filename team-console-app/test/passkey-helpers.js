@@ -22,6 +22,10 @@ export function accessGroups(roles = { [ADMIN]: 'admin', [MEMBER]: 'user' }) {
       if (groups.down) throw groups.down;
       return !groups.unsure && !groups.roles.has(email);
     },
+    isNotAdmin: async (email) => {
+      if (groups.down) throw groups.down;
+      return !groups.unsure && groups.roles.get(email) !== 'admin';
+    },
     listAccountUsers: async () => groups.names,
     listTeam: async () => ({ usersGroupId: 'ug', adminsGroupId: 'ag', members: [...groups.roles].map(([email, role]) => ({ iamId: `IBMid-${email}`, email, name: email, role })) }),
     setMemberRole: async (id, role) => {

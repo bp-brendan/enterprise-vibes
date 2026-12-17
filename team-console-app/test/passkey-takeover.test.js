@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import test from 'node:test';
 
 import { loadConfig } from '../src/config.js';
@@ -354,7 +355,12 @@ test('IBM Cloud: someone left only when both groups are read in full and every m
       return json({ limit: 100, offset: 0, total_count: list.length, members: list.map(([iam_id]) => ({ iam_id, type: 'user' })), ...world.answer });
     }
   });
-  const gone = (email) => iam.isNotInTeam(email);
+  const gone = async (email) => {
+    const answer = await iam.isNotInTeam(email);
+    if (email === 'left@corp.example' && !('account' in world && world.account)) assert.equal(await iam.isNotAdmin(email), answer, 'the Admins group is read as strictly');
+    return answer;
+  };
+  assert.deepEqual([await iam.isNotAdmin(MEMBER), await iam.isNotAdmin(OTHER), await iam.isNotAdmin(ADMIN)], [true, false, false]);
   assert.deepEqual([await gone(MEMBER), await gone(OTHER), await gone(ADMIN), await gone(''), await gone('left@corp.example')], [false, false, false, false, true]);
   world.account = OTHER; // a member nobody can put an address to
   assert.equal(await gone('left@corp.example'), false);
@@ -485,7 +491,7 @@ for (const [how, end] of Object.entries({
       assert.deepEqual([done.status, done.reset], [200, [ASLEEP]]);
       assert.deepEqual([await asAsleep.me(), await viaAsleep.me()], [401, `user ${LATER}`]);
       const { signIn } = await w.admin.json('/api/team');
-      assert.deepEqual(signIn.find((p) => p.email === LATER).invitedBy, null);
+      assert.deepEqual(signIn.find((p) => p.email === LATER).invitedBy, { email: ADMIN, name: 'admin', admin: true, vouched: true });
     }, t, start());
   });
 }
@@ -683,4 +689,149 @@ test('an Admin whose own way in goes back to the one they take the role from: th
     const former = async (who) => (await who.json('/api/me/sign-in-notices')).former;
     assert.deepEqual([await former(asAsleep), await former(admin)], [[], [{ email: OTHER, people: 1 }]]);
   }, t, withAsleep(t));
+});
+
+test('vouching never hides whom someone goes back to, and only counts from an Admin outside it', async (t) => {
+  const chains = async (a) => Object.fromEntries((await a.store.getPasskeys()).accounts.map((x) => [x.email, x.invitedBy?.chain || []]));
+  // The Admin role taken away in IBM Cloud, in Manage team, or the whole person: the same rules.
+  const ways = {
+    'lost the role in IBM Cloud': async (who, body, groups) => { groups.roles.set(OTHER, 'user'); return post(who, '/api/team/reset-invited', { email: OTHER, ...body }); },
+    'made a user': (who, body) => change(who, OTHER, { role: 'user', ...body }),
+    removed: (who, body) => who.json(`/api/team/members/IBMid-${OTHER}`, { method: 'DELETE', body })
+  };
+  for (const [how, end] of Object.entries(ways)) {
+    await pair(async ({ a, admin, other, groups }) => {
+      const fake = await invited(other, ASLEEP, a);
+      const second = await invited(fake, LATER, a);
+      // About an Admin who still is one: nobody can be vouched for, so nothing comes loose.
+      for (const who of [other, fake]) {
+        for (const email of [ADMIN, OTHER, ASLEEP]) {
+          const tried = await post(who, '/api/team/reset-invited', { email, keepSignIn: [ASLEEP, LATER] });
+          assert.ok([['still_admin', 409], ['yourself', 409]].some(([code, status]) => tried.code === code && tried.status === status), `${email} ${tried.code}`);
+        }
+      }
+      // A fake account can't vouch for another one, nor an Admin for who they let in as they go.
+      const before = await chains(a);
+      const inside = await end(fake, { keepSignIn: [LATER] }, groups);
+      assert.deepEqual([inside.status, inside.code], [409, 'cant_vouch'], how);
+      assert.match(inside.error, /ask another Admin/);
+      if (how !== 'lost the role in IBM Cloud') assert.equal(groups.roles.get(OTHER), 'admin', 'nothing was done');
+      if (how === 'made a user') assert.equal((await end(other, { keepSignIn: [ASLEEP] }, groups)).code, 'cant_vouch');
+      assert.deepEqual(await chains(a), before);
+      // From outside it counts, and whoever was in between stays on record.
+      const done = await end(admin, { keepSignIn: [ASLEEP, LATER] }, groups);
+      assert.equal(done.status, 200, done.error);
+      assert.deepEqual([await fake.me(), await second.me()], [`admin ${ASLEEP}`, `user ${LATER}`]);
+      const after = await chains(a);
+      assert.deepEqual([after[ASLEEP], after[LATER]], [[ADMIN], [ADMIN, ASLEEP]]);
+      assert.deepEqual((await remove(admin, ASLEEP)).reset, [LATER], 'the one in between still counts');
+    }, t, withAsleep(t));
+  }
+  // Half an answer from IBM Cloud isn't enough.
+  await pair(async ({ a, admin, other, groups }) => {
+    await invited(other, MEMBER, a);
+    groups.roles.set(OTHER, 'user');
+    groups.unsure = true;
+    const unsure = await post(admin, '/api/team/reset-invited', { email: OTHER });
+    assert.deepEqual([unsure.status, unsure.code], [503, 'unsure']);
+    groups.unsure = false;
+    assert.deepEqual((await post(admin, '/api/team/reset-invited', { email: OTHER })).reset, [MEMBER]);
+  }, t);
+});
+
+test('whatever happens in between: once someone is gone, nobody who goes back to them gets in unless an Admin outside that vouched', async (t) => {
+  const emails = [ADMIN, ...Array.from({ length: 6 }, (_, i) => `p${i}@corp.example`)];
+  const counts = {};
+  const tally = (what) => { counts[what] = (counts[what] || 0) + 1; };
+  for (let seed = 1; seed <= 40; seed += 1) {
+    let x = seed * 2654435761 >>> 0;
+    const random = (n) => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x % n; };
+    const pick = (list) => list[random(list.length)];
+    await workplane(async ({ srv, again, groups, clock }) => {
+      const copies = [srv, await again()];
+      // What should be true, kept apart from what Workplane stores: who each sign-in goes back to.
+      const live = new Map([[ADMIN, { who: await firstAdmin(srv), back: new Set() }]]);
+      const over = [];
+      const steps = [];
+      const isAdmin = (email) => email === ADMIN || groups.roles.get(email) === 'admin';
+      const end = (email) => { if (live.has(email)) over.push(live.get(email).who); live.delete(email); };
+      for (let step = 0; step < 60; step += 1) {
+        const actors = [...live.keys()].filter(isAdmin);
+        const me = pick(actors);
+        const { who, back } = live.get(me);
+        who.srv = pick(copies);
+        const target = pick(emails.filter((e) => e !== me));
+        const kind = pick([...Array(12).fill('invite'), 'reset', 'promote', 'promote', 'promote', 'demote', 'demote', 'remove', 'lose', 'vouch', 'vouch']);
+        steps.push(`${me} ${kind} ${target}`);
+        const trail = `seed ${seed}: ${steps.join(', ')}`;
+        if (kind === 'invite') {
+          if (!groups.roles.has(target)) groups.roles.set(target, pick(['admin', 'admin', 'user']));
+          const made = await post(who, '/api/team/sign-in-link', { email: target });
+          assert.equal(made.status, live.has(target) ? 409 : 201, trail);
+          if (made.status !== 201) continue;
+          const guest = browser(pick(copies));
+          assert.equal((await guest.create({ invite: made.url.split('#invite=')[1] })).status, 200, trail);
+          live.set(target, { who: guest, back: new Set([me, ...back]) });
+        } else if (kind === 'reset') {
+          assert.equal((await reset(who, target)).status, 200, trail);
+          end(target);
+        } else if (kind === 'promote') {
+          if (groups.roles.has(target)) assert.equal((await change(who, target, { role: 'admin' })).status, 200, trail);
+        } else if (kind === 'lose') {
+          if (target !== ADMIN && groups.roles.has(target)) groups.roles.set(target, 'user');
+        } else {
+          const reached = [...live].filter(([email, p]) => email !== me && email !== target && p.back.has(target)).map(([email]) => email);
+          const keep = reached.filter(() => random(2));
+          const body = { keepSignIn: keep };
+          if (kind !== 'vouch' && !groups.roles.has(target)) continue;
+          if (kind === 'vouch' && target !== ADMIN && random(3)) groups.roles.set(target, 'user');
+          const done = kind === 'vouch' ? await post(who, '/api/team/reset-invited', { email: target, ...body })
+            : kind === 'demote' ? await change(who, target, { role: 'user', ...body })
+              : await who.json(`/api/team/members/IBMid-${target}`, { method: 'DELETE', body });
+          if (kind === 'vouch' && isAdmin(target)) assert.deepEqual([done.status, done.code], [409, 'still_admin'], trail);
+          else if (kind !== 'vouch' && !done.code && done.status === 409) tally('guarded'); // set by admin_emails, or the last Admin
+          else if (keep.length && back.has(target)) assert.deepEqual([done.status, done.code], [409, 'cant_vouch'], trail);
+          else {
+            assert.equal(done.status, 200, `${done.error} ${trail}`);
+            tally(`${kind}${keep.length ? ' keeping' : ''}`);
+            for (const email of reached) {
+              if (!keep.includes(email)) { end(email); continue; }
+              const p = live.get(email);
+              p.back.delete(target);
+              for (const e of [me, ...back]) p.back.add(e);
+            }
+            if (kind === 'remove') end(target);
+            // Only whoever did it can still go back to them, and the other Admins are told.
+            const left = [...live].filter(([email, p]) => email !== target && p.back.has(target)).map(([email]) => email);
+            assert.deepEqual(left, back.has(target) ? [me] : [], trail);
+            assert.equal(((await srv.store.getPasskeys()).former || []).some((f) => f.email === target), left.length > 0, trail);
+          }
+          if (done.status === 409) tally(done.code || 'guarded');
+        }
+        const { accounts } = await srv.store.getPasskeys();
+        assert.deepEqual(accounts.map((a) => a.email).sort(), [...live.keys()].sort(), trail);
+        for (const a of accounts) {
+          const missing = [...live.get(a.email).back].filter((e) => e !== a.email && !a.invitedBy?.chain.includes(e));
+          assert.deepEqual(missing, [], `${a.email} goes back to them too. ${trail}`);
+        }
+      }
+      clock.at += 31_000; // what a copy may remember for viewing
+      for (const at of copies) {
+        for (const who of over) assert.equal(await twin(who, at).me(), 401, `seed ${seed}: ${steps.join(', ')}`);
+        for (const [email, { who }] of live) assert.equal(await twin(who, at).me(), `${isAdmin(email) ? 'admin' : 'user'} ${email}`);
+      }
+    }, { t, groups: accessGroups({ [ADMIN]: 'admin' }) });
+  }
+  for (const what of ['demote', 'demote keeping', 'remove', 'remove keeping', 'vouch', 'vouch keeping', 'still_admin', 'cant_vouch']) assert.ok(counts[what] > 4, `${what}: ${JSON.stringify(counts)}`);
+});
+
+test('whom someone goes back to is written in one place only', async () => {
+  const dir = new URL('../src/', import.meta.url);
+  const files = (await fs.readdir(dir, { recursive: true })).filter((f) => f.endsWith('.js'));
+  const code = async (f) => (await fs.readFile(new URL(f, dir), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+  const using = async (re) => { const out = []; for (const f of files) if (re.test(await code(f))) out.push(f); return out; };
+  assert.deepEqual(await using(/invitedBy/), ['inviteChain.js']);
+  assert.deepEqual(await using(/\bupdatePasskeys\b/), ['passkeys.js', 'store.js']);
+  const chain = await code('inviteChain.js');
+  assert.deepEqual(chain.match(/invitedBy\??\.?\w*\s*(=(?![=>])|\?\?=|\|\|=)|delete |Object\.(assign|defineProperty)|\[['"`]invitedBy/g), ['invitedBy =']);
 });

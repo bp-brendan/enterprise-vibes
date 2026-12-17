@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { httpError, logError } from './errors.js';
+import { cameThrough, canVouch, chainOf, invitedThrough, inviterOf, keepChains, vouchFor, voucher } from './inviteChain.js';
 import { createSeenList } from './seen-list.js';
 import { sharedRead } from './sessionGuard.js';
 import {
@@ -24,8 +25,7 @@ import {
  * Everything is in _meta/passkeys.json, changed only by conditional writes (store.updatePasskeys):
  *   accounts    [{ handle, email, gen, admitted, invitedBy, passkeys: [...] }]. `gen` goes up when a passkey is removed:
  *               sessions carry it. `admitted`: they were in the team, so leaving it takes the passkeys away. `invitedBy`:
- *               the Admin whose link they used, { email, name, chain }. `chain`: that Admin, whoever invited them, and so on,
- *               kept here so that taking away someone in between doesn't hide whom the first one let in
+ *               the Admins this account goes back to (inviteChain.js)
  *   invites     [{ hash, email, createdAt, expiresAt, by, acc, pk, inTeam }]: SHA-256 of the link's secret, at most one per
  *               person. `by`, `acc` and `pk`: the Admin who made it, who must still be one, with that passkey, when it's used
  *   notices     [{ id, email, kind, by, byName, at, pk, seenBy }]: an invite or a reset that person should know about
@@ -77,37 +77,13 @@ const normalEmail = (raw) => String(raw ?? '').trim().toLowerCase();
 /** The account a passkey session belongs to (sessionGuard.js asks). */
 export const accountOf = (doc, claims) => doc.accounts.find((a) => a.handle === claims.acc) || null;
 
-/** Everyone this account's way in goes back to, nearest first: the Admin whose link was used, whose link they used, … */
-function chainOf(doc, account) {
-  const by = account?.invitedBy;
-  if (!by) return [];
-  if (by.chain) return by.chain;
-  // Saved before accounts kept the chain: what the accounts still there say.
-  const chain = new Set();
-  for (let next = by; next && !chain.has(next.email); next = doc.accounts.find((a) => a.email === next.email)?.invitedBy) {
-    chain.add(next.email);
-    for (const email of next.chain || []) chain.add(email);
-  }
-  return [...chain];
-}
-
 /** Takes away what someone signs in with, their invite link, and the links they made. Returns how many passkeys went. */
 function forgetIn(doc, email) {
-  for (const a of doc.accounts) if (a.invitedBy && !a.invitedBy.chain) a.invitedBy.chain = chainOf(doc, a);
+  keepChains(doc);
   const removed = doc.accounts.find((a) => a.email === email)?.passkeys.length || 0;
   doc.accounts = doc.accounts.filter((a) => a.email !== email);
   doc.invites = doc.invites.filter((i) => i.email !== email && i.by !== email);
   return removed;
-}
-
-/** Who got in through this person's invite links, and through theirs in turn, nearest first: [{ email, by }]. */
-function invitedThrough(doc, email) {
-  return doc.accounts
-    .filter((a) => a.email !== email && a.passkeys.length)
-    .map((a) => ({ email: a.email, by: a.invitedBy?.email, far: chainOf(doc, a).indexOf(email) }))
-    .filter((p) => p.far >= 0)
-    .sort((a, b) => a.far - b.far)
-    .map(({ email: who, by }) => ({ email: who, by }));
 }
 
 /** For someone removed while this Workplane signs people in with App ID: nothing is left for if passkeys are turned on again. */
@@ -381,12 +357,8 @@ export function createPasskeyManager(config, {
         doc.accounts.push(account);
       }
       if (who.by !== 'session') account.admitted = true; // both links are only for someone in the team
-      if (who.by === 'invite') {
-        const chain = [...new Set([who.link.by, ...chainOf(doc, byEmail(doc, who.link.by))])];
-        account.invitedBy = { email: who.link.by, name: who.link.byName, chain };
-      } else if (who.by === 'launch' && !account.passkeys.length) {
-        account.invitedBy = null; // with a passkey there already, it may still be someone else's
-      }
+      // The launch link changes nothing about it: a passkey that's there already may still be someone else's.
+      if (who.by === 'invite') cameThrough(doc, account, { email: who.link.by, name: who.link.byName });
       if (doc.accounts.some((a) => a.passkeys.some((p) => p.id === recordNew.id))) throw passkeyError(409, 'already_here', 'This device already has a passkey for this Workplane. Sign in with it.');
       if (account.passkeys.length >= PASSKEY_MAX) {
         // Only a launch link gets this far with a full list. It is the way back in, so it must never be refused for that:
@@ -716,7 +688,8 @@ export function createPasskeyManager(config, {
   /**
    * Someone is about to stop being an Admin, or to be removed from the team (`gone`: what they sign in with goes now). Until
    * endInvited or letGo, neither they nor the people they let in can invite anyone, and links made by them can't be used:
-   * they are an Admin until IBM Cloud has made the change. `keep`: the people the Admin doing this vouches for.
+   * they are an Admin until IBM Cloud has made the change. `keep`: the people the Admin doing this vouches for, which they
+   * can't when they go back to this person themselves (inviteChain.js).
    */
   async function holdInvites(session, rawEmail, { gone = false, keep = [] } = {}) {
     const email = normalEmail(rawEmail);
@@ -730,6 +703,12 @@ export function createPasskeyManager(config, {
       // By account: someone who takes one of these over meanwhile makes another account.
       hold.keep = people.filter((a) => vouchedFor.has(a.email)).map((a) => a.handle);
       hold.me = me.handle;
+      hold.voucher = voucher(doc, me, cleanName(session.name));
+      if (hold.keep.length && !canVouch(hold.voucher, email)) {
+        throw passkeyError(409, 'cant_vouch', email === me.email
+          ? 'You can’t vouch for people you let in yourself. Reset their sign-in too, or ask another Admin to do this.'
+          : `Your own way in goes back to ${email}, so you can’t vouch for the others they let in. Reset their sign-in too, or ask another Admin to do this.`);
+      }
       if (gone) forgetIn(doc, email);
       doc.holds = [...held(doc), { id: hold.id, email, until: now() + HOLD_MS }];
       return doc;
@@ -756,7 +735,7 @@ export function createPasskeyManager(config, {
       const people = invitedThrough(doc, email).map((p) => byEmail(doc, p.email)).filter((a) => a.handle !== hold.me);
       reset = [];
       for (const account of people) {
-        if (hold.keep.includes(account.handle)) account.invitedBy = null;
+        if (hold.keep.includes(account.handle)) vouchFor(doc, account, hold.voucher, email);
         else {
           reset.push(account.email);
           forgetIn(doc, account.email);
@@ -781,21 +760,19 @@ export function createPasskeyManager(config, {
   }
 
   /**
-   * [{ email, passkeys, inviteExpiresAt, invitedBy, invited }] for Manage team. `invitedBy`: whose link they used, and
-   * whether that's still an Admin (`admins`: a Set of addresses); `via`: the nearest one further back who isn't. `invited`:
-   * who got in through theirs. `former`: they did, and this isn't an Admin any more.
+   * [{ email, passkeys, inviteExpiresAt, invited, former }] for Manage team, with whom they go back to (inviterOf). `admins`: a
+   * Set of addresses. `invited`: who goes back to them. `former`: some do, and this isn't an Admin any more.
    */
   async function peopleStatus(admins = new Set()) {
     const doc = await load({ fresh: true });
     const row = (email, account = {}) => {
-      const { passkeys = [], invitedBy = null } = account;
+      const { passkeys = [] } = account;
       const invited = invitedThrough(doc, email);
-      const via = chainOf(doc, account).find((e) => !admins.has(e));
       return [email, {
         email,
         passkeys: passkeys.length,
         inviteExpiresAt: null,
-        invitedBy: invitedBy && { email: invitedBy.email, name: invitedBy.name, admin: admins.has(invitedBy.email), ...(via && via !== invitedBy.email ? { via } : {}) },
+        ...inviterOf(doc, account, admins),
         invited,
         ...(invited.length && !admins.has(email) ? { former: true } : {})
       }];

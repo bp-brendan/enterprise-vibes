@@ -178,6 +178,8 @@ test('Manage team: a passkey from an Admin who isn’t one any more is pointed o
   assert.match(show(false), /invite link from Kim, who isn’t an Admin any more.*use Reset sign-in/);
   assert.doesNotMatch(show(true), /Kim/);
   const behind = controls({ status: { passkeys: 1, inviteExpiresAt: null, invitedBy: { email: 'k@workplane.example', name: 'Kim', admin: true, via: 'lee@workplane.example' } } }).root.textContent;
+  const vouched = controls({ status: { passkeys: 1, inviteExpiresAt: null, invitedBy: { email: 'k@workplane.example', name: 'Kim', admin: false, vouched: true } } }).root.textContent;
+  assert.match(vouched, /They were vouched for by Kim, who isn’t an Admin any more.*really Blake/);
   assert.match(behind, /invite link from Kim, whose own way in goes back to lee@workplane\.example, who isn’t an Admin any more/);
 });
 

@@ -215,9 +215,13 @@ export function signInControls({ api, email, name, status, links, changed }) {
     return ui.notice({ title: `Invite link for ${name}`, children: lines });
   }
   const from = status?.invitedBy;
-  const gone = !from?.admin ? 'who' : from.via ? `whose own way in goes back to ${from.via}, who` : '';
-  const doubt = passkeys && from && gone
-    ? el('p', { class: 'tc-passkey-msg', text: `They got in through an invite link from ${from.name || from.email}, ${gone} isn’t an Admin any more. If you’re not sure it was ${name} who opened it, use Reset sign-in.` })
+  const by = from?.name || from?.email;
+  // Somewhere back along the way in is someone who isn't an Admin any more: the nearest one, or one further back (`via`).
+  const why = !passkeys || !from || (from.admin && !from.via) ? ''
+    : from.vouched ? (from.admin ? `${by} vouched for them, but their way in also goes back to ${from.via}, who` : `They were vouched for by ${by}, who`)
+      : `They got in through an invite link from ${by}, ${from.admin ? `whose own way in goes back to ${from.via}, who` : 'who'}`;
+  const doubt = why
+    ? el('p', { class: 'tc-passkey-msg', text: `${why} isn’t an Admin any more. If you’re not sure ${from.vouched ? `it’s really ${name}` : `it was ${name} who opened it`}, use Reset sign-in.` })
     : null;
   const asking = el('div', { hidden: true });
   const box = el('div', { class: 'tc-signin-box' }, [doubt, links.has(email) && !passkeys ? linkNotice(links.get(email)) : null, asking, ...msg.nodes]);
@@ -289,7 +293,7 @@ export function signInControls({ api, email, name, status, links, changed }) {
 /**
  * Manage team: before someone stops being an Admin or leaves the team, the people who got in through their invite links.
  * Whoever opens a link becomes the person it's for, so each of them is reset unless the Admin unticks them. `people`:
- * [{ email, name, by }]; `action`: 'remove', 'demote', or 'check' when they lost the role already. `send(body)` makes the change; `done(answer)` and `cancel()` close this.
+ * [{ email, name, by, vouched }]; `action`: 'remove', 'demote', or 'check' when they lost the role already. `send(body)` makes the change; `done(answer)` and `cancel()` close this.
  */
 export function inviterPanel({ name, action, people, send, done, cancel }) {
   const msg = messages();
@@ -322,7 +326,7 @@ export function inviterPanel({ name, action, people, send, done, cancel }) {
         el('legend', { class: 'tc-muted-sm', text: action === 'check' ? 'Reset sign-in for' : 'Also reset sign-in for' }),
         ...rows.map((r) => el('label', { class: 'tc-check' }, [r.box, el('span', {}, [
           el('strong', { text: r.name }),
-          el('span', { class: 'tc-muted-sm', text: [r.name === r.email ? '' : r.email, r.by ? `invited by ${r.by}` : ''].filter(Boolean).map((t) => ` · ${t}`).join('') })
+          el('span', { class: 'tc-muted-sm', text: [r.name === r.email ? '' : r.email, r.by ? `${r.vouched ? 'vouched for' : 'invited'} by ${r.by}` : ''].filter(Boolean).map((t) => ` · ${t}`).join('') })
         ])]))
       ]),
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'This removes their passkeys and agent keys and signs them out. They stay in the team and need a new invite link.' }),

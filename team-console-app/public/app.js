@@ -6993,7 +6993,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     function invitedBy(member) {
       const nameOf = (email) => (state.team?.members || []).find((x) => String(x.email || '').toLowerCase() === email)?.name || email;
       const email = String(member.email || '').toLowerCase();
-      return (signInStatus(email)?.invited || []).filter((p) => p.email !== selfEmail).map((p) => ({ email: p.email, name: nameOf(p.email), by: p.by === email ? '' : nameOf(p.by) }));
+      return (signInStatus(email)?.invited || []).filter((p) => p.email !== selfEmail).map((p) => ({ email: p.email, name: nameOf(p.email), by: p.by === email ? '' : nameOf(p.by), vouched: p.vouched }));
     }
     /** The question takes the place of what's in `box`; `before` comes back with Cancel. */
     function askInviter(member, action, box, opener, before = []) {

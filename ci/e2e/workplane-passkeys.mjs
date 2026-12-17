@@ -29,6 +29,7 @@ async function start(dir, roles) {
       listTeam: async () => ({ usersGroupId: 'AccessGroupId-users', adminsGroupId: 'AccessGroupId-admins', members: people() }),
       listAccountUsers: async () => people(),
       resolveMembership: async (email) => roles.get(email) || 'none',
+      isNotAdmin: async (email) => roles.get(email) !== 'admin',
       setMemberRole: async (iamId, role) => {
         roles.set(iamId.replace('IBMid-', ''), role);
         return { iamId, role };

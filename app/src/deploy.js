@@ -238,23 +238,28 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
   /** The webhook's secret. Null when SESSION_SECRET isn't the one it was saved with: the repo has to be connected again. */
   const secretOf = (w) => (w?.sealed ? box.open(w.sealed) : null);
 
+  /** From now on a secret kept as it is isn't one this studio saved. In the deploy log: the file itself could be replaced. */
+  async function noteSealed() {
+    if (!(await storage.getDeployLog()).secretsSealed) await storage.updateDeployLog((log) => ({ ...log, secretsSealed: true }));
+  }
+
   /**
-   * Once: encrypts a secret that an earlier version kept as it was. After that such a secret isn't one this studio saved, so
-   * it's dropped. (The deploy log says it was done: the file itself could be replaced by one without any trace of it.)
+   * Once: encrypts a secret that an earlier version kept as it was. Later ones are dropped. Noted at start also when no repo is
+   * watched (`note`); a stranger's request to the webhook writes nothing then.
    */
-  async function sealStoredSecret() {
+  async function sealStoredSecret({ note = true } = {}) {
     const { secretsSealed } = await storage.getDeployLog();
     const watch = await storage.updateRepoWatch((current) => {
       if (current?.secret === undefined) return undefined;
       const { secret, ...rest } = current;
       return rest.sealed || secretsSealed ? rest : withSealedSecret(current);
     });
-    if (watch && !secretsSealed) await storage.updateDeployLog((log) => ({ ...log, secretsSealed: true }));
+    if (watch || note) await noteSealed();
     if (watch && secretOf(watch) === null) logError('Watching a repo', new Error(RECONNECT));
   }
 
   let sealing = null; // by whoever needs the watched repo first, also before the one at start is done
-  const sealed = () => (sealing ||= sealStoredSecret().catch((err) => {
+  const sealed = () => (sealing ||= sealStoredSecret({ note: false }).catch((err) => {
     sealing = null;
     throw err;
   }));
@@ -265,6 +270,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
   };
   const updateWatch = async (mutator) => {
     await sealed();
+    await noteSealed();
     return storage.updateRepoWatch(async (current) => {
       if (current) delete current.secret; // only ever a new one, from here
       const next = await mutator(current);

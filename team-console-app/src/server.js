@@ -3273,7 +3273,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (passkeyMode && pathname === '/api/team/reset-invited' && method === 'POST') {
           requireFreshAdmin(session);
           const body = await readJsonBody(req);
-          const { reset } = await endAdmin(session, passkeys.someoneElse(session, body.email, 'You can’t do this for the people you invited yourself. Ask another Admin.'), body);
+          const email = passkeys.someoneElse(session, body.email, 'You can’t do this for the people you invited yourself. Ask another Admin.');
+          if ((await auth.canSignIn(email)) === 'admin') throw passkeyError(409, 'still_admin', `${email} is still an Admin. Use Make user or Remove first: both also ask about the people they let in.`);
+          if (!(await auth.isNotAdmin(email))) throw passkeyError(503, 'unsure', 'IBM Cloud didn’t say for certain who the Admins are, so nothing was changed. Try again in a few minutes.');
+          const { reset } = await endAdmin(session, email, body);
           return sendJson(res, 200, { reset });
         }
 
