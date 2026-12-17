@@ -8,69 +8,11 @@ import test from 'node:test';
 import { loadConfig } from '../src/config.js';
 import { createApp } from '../src/server.js';
 import { createAuthenticator } from './helpers/authenticator.js';
+import { STUDIO, browser, listen } from './helpers/studio.js';
 
-const STUDIO = 'https://studio.example.com';
 const LAUNCH = 'launch-token-for-tests';
 const COLLEAGUE = 'blake@example.com';
 const SITE_HOST = 'site.example.com';
-
-async function listen(app) {
-  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
-  return {
-    ...app,
-    baseUrl: `http://127.0.0.1:${app.server.address().port}`,
-    close: () => new Promise((resolve) => {
-      app.server.closeAllConnections?.();
-      app.server.close(resolve);
-    })
-  };
-}
-
-/** A browser: keeps cookies, sends the studio's Origin, and holds passkeys. */
-function browser(srv, origin = STUDIO) {
-  const jar = new Map();
-  const b = {
-    jar,
-    srv,
-    async fetch(pathname, { method = 'GET', body, headers = {} } = {}) {
-      const res = await fetch(`${b.srv.baseUrl}${pathname}`, {
-        method,
-        redirect: 'manual',
-        headers: {
-          ...(jar.size ? { Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') } : {}),
-          ...(method === 'GET' ? {} : { Origin: origin }),
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          ...headers
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) })
-      });
-      for (const c of res.headers.getSetCookie()) {
-        const [, k, v] = c.match(/^([^=]+)=([^;]*)/);
-        if (v && !/Max-Age=0/.test(c)) jar.set(k, v);
-        else jar.delete(k);
-      }
-      return res;
-    },
-    async post(action, body = {}) {
-      const res = await b.fetch(`/api/auth/passkey/${action}`, { method: 'POST', body });
-      return { status: res.status, res, ...(await res.json()) };
-    },
-    async create(proof = {}, { device = createAuthenticator(), tweak = {}, name } = {}) {
-      const start = await b.post('register/start', proof);
-      if (start.status !== 200) return { ...start, device };
-      const credential = device.create(start.options, STUDIO, tweak);
-      return { device, start, credential, ...(await b.post('register/finish', { ...proof, credential, name })) };
-    },
-    async signIn(device, { site, tweak = {} } = {}) {
-      const start = await b.post('signin/start', site ? { site } : {});
-      if (start.status !== 200) return start;
-      const credential = device.get(start.options, STUDIO, tweak);
-      return { start, credential, ...(await b.post('signin/finish', { credential })) };
-    },
-    signedIn: async () => (await (await b.fetch('/api/auth/status')).json()).authenticated
-  };
-  return b;
-}
 
 async function studio(fn, { config = {}, deps = {}, t } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'evibes-passkeys-'));
@@ -147,7 +89,7 @@ test('owner: the launch link creates a passkey and a session, works once, and on
 
     const doc = await stored();
     const [passkey] = doc.accounts[0].passkeys;
-    assert.deepEqual(Object.keys(passkey).sort(), ['alg', 'counter', 'createdAt', 'id', 'lastUsedAt', 'name', 'publicKey', 'recordId', 'rpId', 'transports']);
+    assert.deepEqual(Object.keys(passkey).sort(), ['alg', 'backupEligible', 'counter', 'createdAt', 'id', 'lastUsedAt', 'name', 'publicKey', 'recordId', 'rpId', 'transports']);
     assert.deepEqual([passkey.name, passkey.rpId], ['My laptop', 'studio.example.com']);
 
     const again = await browser(srv).create({ launch: LAUNCH });
@@ -256,8 +198,8 @@ test('sign-in: every refusal is the same answer, and says why only in the log', 
   }, { t });
 });
 
-test('sign-in and links: other sites, forms and floods are refused', async (t) => {
-  await studio(async ({ srv, clock }) => {
+test('sign-in and links: other sites and forms are refused, and a flood keeps nobody else out', async (t) => {
+  await studio(async ({ srv }) => {
     const evil = browser(srv, 'https://evil.example');
     assert.equal((await evil.post('signin/start')).status, 403);
     const b = browser(srv);
@@ -265,12 +207,23 @@ test('sign-in and links: other sites, forms and floods are refused', async (t) =
     assert.equal(form.status, 415);
     assert.equal((await b.fetch('/api/auth/passkey/signin/start')).status, 405);
     assert.equal((await b.fetch('/api/auth/passkey/signin/finish', { method: 'POST', body: { credential: 'x'.repeat(40_000) } })).status, 413);
-    let last;
-    for (let i = 0; i < 70; i += 1) last = await b.post('signin/start');
-    assert.equal(last.status, 429);
-    assert.ok(Number(last.res.headers.get('retry-after')) > 0);
-    clock.at += 61_000;
-    assert.equal((await b.post('signin/start')).status, 200);
+
+    // Wrong answers, made-up links and made-up addresses, in any number: a valid link and a valid passkey still work.
+    const flood = async () => {
+      for (let i = 0; i < 700; i += 50) {
+        await Promise.all(Array.from({ length: 50 }, async (_, n) => {
+          const headers = { 'X-Forwarded-For': n % 2 ? '203.0.113.9' : `198.51.100.${n}` };
+          await evil.fetch('/api/auth/passkey/signin/start', { method: 'POST', body: {}, headers });
+          const res = await fetch(`${srv.baseUrl}/api/auth/passkey/${n % 3 ? 'signin/start' : 'link'}`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{"launch":"no"}' });
+          assert.notEqual(res.status, 429);
+        }));
+      }
+    };
+    await flood();
+    const made = await b.create({ launch: LAUNCH });
+    assert.equal(made.status, 200);
+    await flood();
+    assert.equal((await browser(srv).signIn(made.device)).status, 200);
   }, { t });
 });
 

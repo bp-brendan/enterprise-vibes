@@ -345,7 +345,7 @@ export function authenticationOptions({ rpId, challenge }) {
 
 /**
  * Verifies a RegistrationResponseJSON against the challenge, origin and rpId the server expects. Returns what to store:
- * { id, publicKey (SPKI, base64url), alg, counter, transports, backedUp }.
+ * { id, publicKey (SPKI, base64url), alg, counter, transports, backupEligible, backedUp }.
  */
 export function verifyRegistration({ credential, challenge, origin, rpId }) {
   const { id, response } = checkEnvelope(credential);
@@ -377,6 +377,7 @@ export function verifyRegistration({ credential, challenge, origin, rpId }) {
     alg: made.alg,
     counter: data.counter,
     transports: Array.isArray(response.transports) ? [...new Set(response.transports.filter((t) => TRANSPORTS.has(t)))] : [],
+    backupEligible: Boolean(data.flags & FLAG_BE),
     backedUp: Boolean(data.flags & FLAG_BS)
   };
 }
@@ -387,7 +388,7 @@ export function credentialIdOf(credential) {
 }
 
 /**
- * Verifies an AuthenticationResponseJSON with the stored passkey ({ id, publicKey, alg, counter, rpId }) of the account
+ * Verifies an AuthenticationResponseJSON with the stored passkey ({ id, publicKey, alg, counter, rpId, backupEligible }) of the account
  * whose user handle is `userHandle`. Returns { counter, backedUp }: store the counter before signing anyone in.
  */
 export function verifyAuthentication({ credential, challenge, origin, rpId, passkey, userHandle }) {
@@ -405,6 +406,8 @@ export function verifyAuthentication({ credential, challenge, origin, rpId, pass
   const key = keyFor(passkey.alg, { key: fromBase64Url(passkey.publicKey, MAX_AUTH_DATA, 'publicKey'), format: 'der', type: 'spki' });
   const signature = fromBase64Url(response.signature, MAX_SIGNATURE, 'signature');
   if (!signatureOk(passkey.alg, key, Buffer.concat([authData, sha256(clientData)]), signature)) refuse('bad_signature', 'The signature is not valid');
+  // Whether a passkey can be synced is fixed when it's made: a different answer is not the same passkey.
+  if (Boolean(data.flags & FLAG_BE) !== passkey.backupEligible) refuse('backup_eligibility_changed', 'The passkey says something else about backups than when it was made');
   if (!counterAdvanced(passkey.counter, data.counter)) refuse('counter_not_advanced', 'The sign counter did not go up');
   return { counter: data.counter, backedUp: Boolean(data.flags & FLAG_BS) };
 }
