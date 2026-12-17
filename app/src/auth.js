@@ -221,8 +221,8 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
    * Ends every session of the owner, here and on the site, except the one that asks: its cookie, with the time it has
    * left, when it may go on (it can't when it was signed out itself).
    */
-  async function endOtherSessions(session, isHttps, { keep }) {
-    const renewed = keep ? await guard.endOthers(session) : await guard.endAll();
+  async function endOtherSessions(session, isHttps, { keep, gen }) {
+    const renewed = keep ? await guard.endOthers(session, { gen }) : await guard.endAll();
     if (!renewed) return buildClearCookieHeader(isHttps);
     return cookieAttrs(sessionCookieName(isHttps), renewed.value, { maxAgeSec: Math.floor(renewed.maxAgeMs / 1000), isHttps });
   }

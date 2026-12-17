@@ -1191,7 +1191,7 @@ export function createApp(overrides = {}, deps = {}) {
         const clear = passkeys.clearCeremony(req);
         if (made.by === 'session') return sendCookies({ ok: true }, clear);
         if (made.role === 'owner') {
-          return sendCookies({ ok: true, role: 'owner', next: '/studio' }, clear, passkeySessionCookie(req, start, made.record.recordId));
+          return sendCookies({ ok: true, role: 'owner', next: '/studio' }, clear, passkeySessionCookie(req, start, { recordId: made.record.recordId, gen: made.gen }));
         }
         // A colleague never gets a studio session: the site sends them back here for a ticket.
         const next = toolsHref();
@@ -1222,7 +1222,7 @@ export function createApp(overrides = {}, deps = {}) {
             error: 'The studio is only for its owner. To use the tools you were invited to, open the tool link you were sent.', code: 'not_owner', toolsUrl: toolsHref() || null
           }, { 'Set-Cookie': clear });
         }
-        return sendCookies({ ok: true, next: '/studio' }, clear, passkeySessionCookie(req, start, who.recordId));
+        return sendCookies({ ok: true, next: '/studio' }, clear, passkeySessionCookie(req, start, who));
       }
       return sendJson(res, 404, { error: 'Not found' });
     } catch (err) {
@@ -1230,8 +1230,8 @@ export function createApp(overrides = {}, deps = {}) {
     }
   }
 
-  function passkeySessionCookie(req, start, recordId) {
-    return auth.buildSessionCookieHeader({ ...passkeys.sessionFor(recordId), ep: start.ep }, isHttpsRequest(req, config));
+  function passkeySessionCookie(req, start, used) {
+    return auth.buildSessionCookieHeader({ ...passkeys.sessionFor(used), ep: start.ep }, isHttpsRequest(req, config));
   }
 
   /** Refusals the page acts on carry a code; anything else (an outage too) is answered as for every API. */
@@ -1245,18 +1245,18 @@ export function createApp(overrides = {}, deps = {}) {
     try {
       if (pathname === '/api/passkeys' && method === 'GET') return sendJson(res, 200, await passkeys.list(req, session));
       const id = pathname.match(/^\/api\/passkeys\/(pk_[A-Za-z0-9_-]{1,32})$/)?.[1];
-      if (id && method === 'PATCH') return sendJson(res, 200, await passkeys.rename(id, (await readJsonBody(req, 4096)).name));
+      if (id && method === 'PATCH') return sendJson(res, 200, await passkeys.rename(session, id, (await readJsonBody(req, 4096)).name));
       if (id && method === 'DELETE') {
-        await passkeys.remove(req, session, id);
+        const { gen, links } = await passkeys.remove(req, session, id);
         const keep = session.pk !== id;
         let cookie;
         try {
-          cookie = await auth.endOtherSessions(session, isHttpsRequest(req, config), { keep });
+          cookie = await auth.endOtherSessions(session, isHttpsRequest(req, config), { keep, gen });
         } catch (err) {
           logError('Ending sessions after a passkey was removed failed', err);
-          return sendJson(res, 503, { error: "The passkey was removed and can't be used any more, but sessions in other browsers couldn't be ended because the studio can't reach its storage. Sign out later to end them." });
+          return sendJson(res, 503, { error: "The passkey was removed and can't be used any more, but tools and previews open in other browsers couldn't be closed because the studio can't reach its storage. Sign in again, and sign out later to close them." });
         }
-        return sendJson(res, 200, { ok: true, signedOut: !keep }, { 'Set-Cookie': cookie });
+        return sendJson(res, 200, { ok: true, signedOut: !keep, links }, { 'Set-Cookie': cookie });
       }
       return sendJson(res, 404, { error: 'API route not found' });
     } catch (err) {
@@ -2191,11 +2191,11 @@ export function createApp(overrides = {}, deps = {}) {
       if (pathname === '/api/users' && method === 'GET') return sendJson(res, 200, await users.list());
       if (pathname === '/api/users' && method === 'POST') {
         const body = await readJsonBody(req, 4096);
-        return sendJson(res, 201, await users.invite(body.email, req));
+        return sendJson(res, 201, await users.invite(body.email, req, session));
       }
       if (pathname === '/api/users/resend' && method === 'POST') {
         const body = await readJsonBody(req, 4096);
-        return sendJson(res, 200, await users.resend(body.email, req));
+        return sendJson(res, 200, await users.resend(body.email, req, session));
       }
       if (pathname === '/api/users' && method === 'DELETE') {
         return sendJson(res, 200, await users.remove(url.searchParams.get('email') || ''));

@@ -3494,7 +3494,7 @@
           return;
         }
         await Promise.all([refreshPasskeys(), refreshPreviewUrl(true)]); // the preview's address was made for the old session
-        setPanelMsg(passkeyEls.msg, `Removed "${passkey.name}". Other browsers are signed out within 30 seconds.`);
+        setPanelMsg(passkeyEls.msg, `Removed "${passkey.name}". Other browsers are signed out within 30 seconds.${done.links ? ` ${done.links === 1 ? 'An invite link' : `${done.links} invite links`} made with it stopped working: send a new one from People.` : ''}`);
         $('passkeyModalTitle').focus();
       } catch (err) {
         remove.disabled = false;

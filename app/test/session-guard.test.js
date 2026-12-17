@@ -443,6 +443,76 @@ test('tools: a colleague who was removed saves nothing more, also where the list
   }, t);
 });
 
+/** `act` happens just before the next save of the passkey file at `srv`. */
+function meanwhile(srv, act) {
+  const { updatePasskeys } = srv.storage;
+  srv.storage.updatePasskeys = async (mutator) => {
+    srv.storage.updatePasskeys = updatePasskeys;
+    await act();
+    return updatePasskeys(mutator);
+  };
+}
+const twin = (who, srv) => { const c = browser(srv); for (const [k, v] of who.jar) c.jar.set(k, v); return c; };
+
+test('passkey: a copied cookie: of two removals at once only one goes through, and the other session is over', async (t) => {
+  await pair('passkey', async ({ a, b, signIn }) => {
+    await a.storage.updatePasskeys((doc) => { const [{ passkeys }] = doc.accounts; passkeys.push({ ...passkeys[0], recordId: 'pk_z', id: 'z' }); return doc; });
+    const mine = await signIn(a);
+    const thief = twin(mine, b);
+    let first;
+    meanwhile(b, async () => { first = await mine.fetch('/api/passkeys/pk_y', { method: 'DELETE' }); });
+    const second = await thief.fetch('/api/passkeys/pk_z', { method: 'DELETE' });
+    assert.deepEqual([first.status, second.status, (await second.json()).code], [200, 401, 'signed_out']);
+    assert.deepEqual([await mine.signedIn(), (await thief.fetch('/api/agent/tokens', { method: 'POST', body: { label: 'x' } })).status], [true, 401]);
+    assert.deepEqual((await a.storage.getPasskeys()).accounts[0].passkeys.map((p) => p.recordId), ['pk_x', 'pk_z']);
+  }, t);
+});
+
+test('passkey: whoever makes a change is checked again as it is saved', async (t) => {
+  await pair('passkey', async ({ a, b, signIn }) => {
+    const before = await a.storage.getPasskeys();
+    const thief = await signIn(b);
+    const { options } = await thief.post('register/start');
+    const { createAuthenticator } = await import('./helpers/authenticator.js');
+    const credential = createAuthenticator().create(options, STUDIO);
+    for (const [what, act] of Object.entries({
+      rename: () => thief.fetch('/api/passkeys/pk_y', { method: 'PATCH', body: { name: 'mine' } }),
+      invite: () => thief.fetch('/api/users', { method: 'POST', body: { email: 'blake@example.com' } }),
+      add: () => thief.post('register/finish', { credential }).then(({ res, status, code }) => ({ status, res, json: async () => ({ code }) }))
+    })) {
+      // The passkey this session came from is removed at the other copy.
+      meanwhile(b, () => a.storage.updatePasskeys((doc) => { const [owner] = doc.accounts; owner.passkeys = owner.passkeys.filter((p) => p.recordId !== 'pk_x'); owner.gen = 1; return doc; }));
+      const tried = await act();
+      assert.equal(tried.status, 401, what);
+      const doc = await a.storage.getPasskeys();
+      assert.deepEqual([doc.accounts.length, doc.accounts[0].passkeys.map((p) => p.name), doc.invites], [1, ['y'], []], what);
+      await a.storage.updatePasskeys(() => structuredClone(before));
+    }
+  }, t);
+});
+
+test('passkey: an invite link ends with the passkey it was made with, also while it is being used', async (t) => {
+  await pair('passkey', async ({ a, b, signIn }) => {
+    const { createAuthenticator } = await import('./helpers/authenticator.js');
+    const thief = await signIn(b); // signed in with pk_x, the device that was lost
+    const invite = async (email) => (await (await thief.fetch('/api/users', { method: 'POST', body: { email } })).json()).inviteUrl.split('#invite=')[1];
+    const [used, unused] = [await invite('used@example.com'), await invite('unused@example.com')];
+    const guest = browser(b);
+    const { options } = await guest.post('register/start', { invite: used });
+    const credential = createAuthenticator().create(options, STUDIO);
+    const owner = browser(a);
+    const { ep } = await a.auth.guard.begin();
+    owner.jar.set('__Host-ev_session', a.auth.buildSessionCookieHeader({ method: 'passkey', pk: 'pk_y', at: Date.now(), ep }, true).match(/=([^;]+)/)[1]);
+    meanwhile(b, async () => {
+      const gone = await (await owner.fetch('/api/passkeys/pk_x', { method: 'DELETE' })).json();
+      assert.deepEqual(gone, { ok: true, signedOut: false, links: 2 });
+    });
+    assert.equal((await guest.post('register/finish', { invite: used, credential })).code, 'invite_gone');
+    assert.equal((await browser(a).create({ invite: unused })).code, 'invite_gone');
+    assert.equal((await a.storage.getPasskeys()).accounts.length, 1);
+  }, t);
+});
+
 test('passkey: an old session gets no new passkey and can not renew itself; a new one is known at every copy', async (t) => {
   await pair('passkey', async ({ a, b, signIn, stale, cookieName }) => {
     const who = await stale();

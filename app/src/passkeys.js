@@ -23,12 +23,16 @@ import {
  * create a passkey and who a passkey signs in.
  *
  * Everything is in _meta/passkeys.json, changed only by conditional writes (storage.updatePasskeys):
- *   accounts    [{ handle, role: 'owner' | 'user', uid, email, passkeys: [...] }]: one owner, and invited colleagues
- *   invites     [{ hash, uid, email, createdAt, expiresAt }]: SHA-256 of the link's secret, at most one per person
+ *   accounts    [{ handle, role: 'owner' | 'user', uid, email, gen, passkeys: [...] }]: one owner, and invited colleagues.
+ *               The owner's `gen` goes up when a passkey is removed: their sessions carry it
+ *   invites     [{ hash, uid, email, createdAt, expiresAt, pk }]: SHA-256 of the link's secret, at most one per person.
+ *               `pk`: the owner's passkey it was made with; removing that one ends the link
  *   launchUsed  SHA-256 of the launch links already used
  *   answered    ids of the requests a sign-in or registration has used, until they expire (single use on every instance)
  * A colleague's `uid` is also in _meta/users.json (signInId). That list decides: a passkey whose uid isn't there any more
  * signs nobody in, also if the clean-up here failed.
+ * Whoever changes something is looked up again inside the write (`actor`): of two changes at once, the one whose session
+ * the other just ended is refused.
  */
 
 export const PASSKEY_MAX = 10;
@@ -43,7 +47,7 @@ const RP_NAME = 'Enterprise Vibes Clubhouse';
 const SECRET_RE = /^[A-Za-z0-9_-]{43}$/;
 
 const SIGN_IN_REFUSED = "That passkey can't be used to sign in here. Try another one, or ask for a new link if it was removed.";
-const INVITE_GONE = 'This invite link no longer works: it was already used, replaced by a newer one, or is more than 7 days old. Ask the person who invited you for a new one.';
+const INVITE_GONE = 'This invite link no longer works: it was already used or replaced, is more than 7 days old, or was withdrawn. Ask the person who invited you for a new one.';
 
 /** An error the sign-in page can act on: `code` goes to the browser with the message. */
 function passkeyError(status, code, message) {
@@ -160,6 +164,15 @@ export function createPasskeyManager(config, {
   }
 
   const ownerOf = ownerAccountOf;
+
+  /** In a write: the owner's account, while the session that makes the change is still good. */
+  function actor(doc, session) {
+    const account = ownerOf(doc);
+    if (!account || (account.gen ?? 0) !== (session?.gen ?? 0) || !account.passkeys.some((p) => p.recordId === session.pk)) {
+      throw passkeyError(401, 'signed_out', "You've been signed out. Sign in again first.");
+    }
+    return account;
+  }
   const iso = (ms) => new Date(ms).toISOString();
 
   /** The colleague behind a uid, from the list that decides (_meta/users.json). Throws when it can't be read. */
@@ -250,6 +263,7 @@ export function createPasskeyManager(config, {
       lastUsedAt: iso(now())
     };
     let dropped = null;
+    let gen = 0;
     await change((doc) => {
       dropped = null;
       markAnswered(doc, state);
@@ -258,10 +272,11 @@ export function createPasskeyManager(config, {
         if (doc.launchUsed.includes(who.hash)) throw passkeyError(403, 'launch_used', 'This launch link has already been used. Sign in with your passkey instead.');
         doc.launchUsed = [who.hash, ...doc.launchUsed].slice(0, MAX_USED_LAUNCH_LINKS);
       } else if (who.by === 'invite') {
-        if (!doc.invites.some((i) => i.hash === who.hash && i.uid === who.uid)) throw passkeyError(403, 'invite_gone', INVITE_GONE);
-        doc.invites = doc.invites.filter((i) => i.hash !== who.hash);
-      } else if (!account?.passkeys.some((p) => p.recordId === who.hash)) {
-        throw passkeyError(403, 'confirm', "Confirm it's you with your passkey first.");
+        const link = doc.invites.find((i) => i.hash === who.hash && i.uid === who.uid);
+        if (!link || !ownerOf(doc)?.passkeys.some((p) => p.recordId === link.pk)) throw passkeyError(403, 'invite_gone', INVITE_GONE);
+        doc.invites = doc.invites.filter((i) => i !== link);
+      } else {
+        actor(doc, proof.session);
       }
       if (account && account.handle !== state.h) throw startAgain();
       if (!account) {
@@ -277,6 +292,7 @@ export function createPasskeyManager(config, {
         account.passkeys = account.passkeys.filter((p) => p !== dropped);
       }
       account.passkeys.push(record);
+      gen = account.gen ?? 0;
       return doc;
     });
     audit('passkey-added', { role: who.role, by: who.by, passkey: record.recordId, ...(who.role === 'user' ? { email: who.email } : {}) });
@@ -287,7 +303,7 @@ export function createPasskeyManager(config, {
       await storage.consumeBootstrap((await getOwnerEmail()) || 'owner', who.hash, { legacyConsumed: !config.bootstrapTokenRotated })
         .catch((err) => logError('Marking the launch link as used failed (it is used up for passkeys)', err));
     }
-    return { by: who.by, role: who.role, uid: who.uid || null, email: who.email || '', record };
+    return { by: who.by, role: who.role, uid: who.uid || null, email: who.email || '', record, gen };
   }
 
   // ---------- signing in ----------
@@ -329,6 +345,7 @@ export function createPasskeyManager(config, {
     const who = { role, passkey: found.passkey.recordId };
     const person = role === 'user' ? await invitedPerson(found.account.uid) : null;
     if (role !== 'owner' && !person) throw refused('not_invited', who);
+    let gen = 0;
     await change((doc) => {
       const current = find(doc, found.passkey.id);
       if (!current || current.account.handle !== found.account.handle) throw refused('unknown_credential', who);
@@ -336,15 +353,16 @@ export function createPasskeyManager(config, {
       if (!counterAdvanced(current.passkey.counter, result.counter)) throw refused('counter_not_advanced', who);
       current.passkey.counter = result.counter;
       current.passkey.lastUsedAt = iso(now());
+      gen = current.account.gen ?? 0;
       return doc;
     });
     audit('passkey-sign-in', { ...who, for: state.site ? 'tools' : 'studio' });
-    return { role, uid: found.account.uid || null, email: person?.email || '', recordId: found.passkey.recordId, site: state.site || null };
+    return { role, uid: found.account.uid || null, email: person?.email || '', recordId: found.passkey.recordId, gen, site: state.site || null };
   }
 
   /** What goes into the owner's studio session. `at` is when the passkey was used: adding another needs a recent one. */
-  function sessionFor(recordId) {
-    return { method: 'passkey', pk: recordId, at: now() };
+  function sessionFor({ recordId, gen }) {
+    return { method: 'passkey', pk: recordId, gen, at: now() };
   }
 
   // ---------- a colleague who has just created a passkey, on the way to the tools ----------
@@ -376,11 +394,11 @@ export function createPasskeyManager(config, {
 
   const notFound = () => passkeyError(404, 'not_found', 'That passkey is not in your list any more.');
 
-  async function rename(recordId, rawName) {
+  async function rename(session, recordId, rawName) {
     const name = cleanName(rawName);
     if (!name) throw passkeyError(400, 'name', 'Enter a name for this passkey.');
     await change((doc) => {
-      const passkey = ownerOf(doc)?.passkeys.find((p) => p.recordId === recordId);
+      const passkey = actor(doc, session).passkeys.find((p) => p.recordId === recordId);
       if (!passkey) throw notFound();
       passkey.name = name;
       return doc;
@@ -389,34 +407,44 @@ export function createPasskeyManager(config, {
     return { ok: true, name };
   }
 
-  /** Removes one of the owner's passkeys, never the last that works at this address. The caller ends the sessions. */
+  /**
+   * Removes one of the owner's passkeys, never the last that works at this address, and the invite links made with it.
+   * The caller ends the sessions; `gen` is what the one that goes on needs. Returns { gen, links }.
+   */
   async function remove(req, session, recordId) {
     const { rpId } = place(req);
     guard().requireRecent(guard().assertFresh(session)); // as for adding one: a browser left open isn't enough
+    let done = null;
     await change((doc) => {
-      const account = ownerOf(doc);
-      const passkey = account?.passkeys.find((p) => p.recordId === recordId);
+      const account = actor(doc, session);
+      const passkey = account.passkeys.find((p) => p.recordId === recordId);
       if (!passkey) throw notFound();
       if (passkey.rpId === rpId && account.passkeys.filter((p) => p.rpId === rpId).length < 2) {
         throw passkeyError(409, 'last_passkey', "This is your only passkey, so it can't be removed: you would be locked out. Add another one first.");
       }
       account.passkeys = account.passkeys.filter((p) => p !== passkey);
+      account.gen = (account.gen ?? 0) + 1;
+      const kept = doc.invites.filter((i) => i.pk !== recordId);
+      done = { gen: account.gen, links: doc.invites.length - kept.length };
+      doc.invites = kept;
       return doc;
     });
     audit('passkey-removed', { role: 'owner', passkey: recordId });
+    return done;
   }
 
   // ---------- invited colleagues ----------
 
   /** A new one-time link for someone on the invite list. It replaces their previous one; passkeys they have stay. */
-  async function createInvite(req, { uid, email }) {
+  async function createInvite(req, session, { uid, email }) {
     const { origin } = place(req);
     const secret = crypto.randomBytes(32).toString('base64url');
     const expiresAt = iso(now() + INVITE_TTL_MS);
     await change((doc) => {
+      actor(doc, session);
       // What an earlier invitation of the same address left behind never comes back to life.
       doc.accounts = doc.accounts.filter((a) => a.role === 'owner' || a.email !== email || a.uid === uid);
-      doc.invites = [...doc.invites.filter((i) => i.email !== email), { hash: sha256Hex(secret), uid, email, createdAt: iso(now()), expiresAt }];
+      doc.invites = [...doc.invites.filter((i) => i.email !== email), { hash: sha256Hex(secret), uid, email, createdAt: iso(now()), expiresAt, pk: session.pk }];
       return doc;
     });
     audit('invite-created', { email });

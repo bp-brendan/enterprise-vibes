@@ -265,13 +265,13 @@ export function createSessionGuard({
   }
 
   /**
-   * Ends every session but `session`, and returns its new cookie value with the time it had left. Null when it had ended
+   * Ends every session but `session`, and returns its new cookie value (with `changes`) and the time it had left. Null when it had ended
    * itself: the new epoch is written only over the session's own, so it can't come back to life this way.
    */
-  async function endOthers(session) {
+  async function endOthers(session, changes = {}) {
     const ep = await storage.bumpSessionEpoch({ from: epochOf(assertFresh(session)) });
     forget();
-    return ep === null ? null : renew(session, { ep });
+    return ep === null ? null : renew(session, { ...changes, ep });
   }
 
   /** Ends the session in this request only. False when there is none. */

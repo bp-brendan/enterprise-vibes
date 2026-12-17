@@ -211,7 +211,7 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
 
   const INVITE_NOTE = 'It works once, for 7 days, and is shown only now. Send it to them yourself: no email goes out.';
 
-  async function inviteWithPasskey(rawEmail, req) {
+  async function inviteWithPasskey(rawEmail, req, session) {
     const email = normalizeEmail(rawEmail);
     if (!email) throw httpError(400, 'Enter a valid email address.');
     const ownerEmail = await auth.getOwnerEmail();
@@ -224,12 +224,12 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
       return [...users, record];
     });
     directory?.invalidate();
-    const link = await passkeys.createInvite(req, { uid: record.signInId, email });
+    const link = await passkeys.createInvite(req, session, { uid: record.signInId, email });
     return { ok: true, user: publicUser(record, { passkeys: 0, inviteExpiresAt: link.expiresAt }), inviteUrl: link.url, expiresAt: link.expiresAt, message: `Here is the invite link for ${email}. ${INVITE_NOTE}` };
   }
 
   /** Another link for someone on the list: a lost link, one more device, or someone who signed in with App ID before. */
-  async function newInviteLink(rawEmail, req) {
+  async function newInviteLink(rawEmail, req, session) {
     const email = normalizeEmail(rawEmail);
     let person = null;
     await storage.updateUsers((users) => {
@@ -241,13 +241,13 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
       return users;
     });
     directory?.invalidate();
-    const link = await passkeys.createInvite(req, { uid: person.signInId, email });
+    const link = await passkeys.createInvite(req, session, { uid: person.signInId, email });
     return { ok: true, inviteUrl: link.url, expiresAt: link.expiresAt, message: `Here is a new link for ${email}; the one before it stopped working. ${INVITE_NOTE}` };
   }
 
-  async function invite(rawEmail, req) {
+  async function invite(rawEmail, req, session) {
     assertEnabled();
-    if (passkeyMode) return inviteWithPasskey(rawEmail, req);
+    if (passkeyMode) return inviteWithPasskey(rawEmail, req, session);
     const email = normalizeEmail(rawEmail);
     if (!email) throw httpError(400, 'Enter a valid email address.');
     if (email === (await auth.getOwnerEmail())) throw httpError(400, "That's your own email: as the owner you already have access.");
@@ -309,9 +309,9 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
     });
   }
 
-  async function resend(rawEmail, req) {
+  async function resend(rawEmail, req, session) {
     assertEnabled();
-    if (passkeyMode) return newInviteLink(rawEmail, req);
+    if (passkeyMode) return newInviteLink(rawEmail, req, session);
     const email = normalizeEmail(rawEmail);
     const users = await storage.getUsers();
     const rec = email ? users.find((u) => normalizeEmail(u.email) === email) : null;
