@@ -1738,11 +1738,18 @@ async function clubhouseSharedParts(browser, srv) {
   answer = (nav) => pricing(nav).replace(/\s*<li><a href="[^"]*services\.html".*?<\/li>/, '');
   await send('Add Pricing to the menu');
   await press('Change 5 pages');
-  check('a lost link is not saved by itself, and named', /Not saved yet\. This also removes or changes the link "Services"/.test(await last()) && /the link "Services"/.test(await page.locator('#wxPendingNotice').innerText()) && JSON.stringify(await all()) === JSON.stringify(PAGES), await last());
+  check('a lost link is not saved by itself, and named', /Not saved yet\. Check this first: it removes or changes the link "Services"\./.test(await last()) && /the link "Services"/.test(await page.locator('#wxPendingNotice').innerText()) && JSON.stringify(await all()) === JSON.stringify(PAGES), await last());
   await shot(page, 'clubhouse', { name: '1440' }, 'shared-parts-lost-link');
   await page.locator('#wxApplyBtn').click();
   await page.waitForFunction(() => /Changed the menu/.test(document.querySelector('#wxMessages > :last-child').textContent), null, { timeout: 10000 }).catch(() => {});
   check('it is the person who says so', Object.values(await all()).every((h) => ITEM.test(h)), await last());
+  // The same for something that loads or runs something else.
+  await reset(PAGES);
+  answer = (nav) => pricing(nav).replace('</nav>', '<iframe src="about:blank" title="Offers" onload="void 0"></iframe></nav>');
+  await send('Add Pricing to the menu');
+  await press('Change 5 pages');
+  check('an added iframe and event handler are not saved by themselves, and named', /Not saved yet\. Check this first: it adds <iframe>, onload on <iframe>\./.test(await last()) && /adds <iframe>/.test(await page.locator('#wxPendingNotice').innerText()) && JSON.stringify(await all()) === JSON.stringify(PAGES), await last());
+  await page.locator('#wxRejectBtn').click();
 
   // One look for all pages: their copies of the styles become one file, when the person says so.
   await reset(PAGES);
@@ -1782,12 +1789,12 @@ async function clubhousePreviewPage(browser) {
   const PAGES = {
     ...fivePages(),
     'notes.txt': 'Plain text: it has no script that could say where it is.',
-    'liar.js': `addEventListener('message', (e) => { parent.postMessage({ type: 'ev-preview-page', id: e.data.id, page: 'gone.html' }, '*'); parent.postMessage({ type: 'ev-preview-page', id: e.data.id, page: 'pricing.html' }, '*'); });
+    'liar.js': `addEventListener('message', (e) => { if (!location.hash) parent.postMessage({ type: 'ev-preview-page', id: e.data.id, page: 'gone.html' }, '*'); parent.postMessage({ type: 'ev-preview-page', id: e.data.id, page: location.hash.slice(1) || 'pricing.html' }, '*'); });
 parent.postMessage({ type: 'ev-preview-page', page: 'pricing.html' }, '*');
 setInterval(() => parent.postMessage({ type: 'ev-preview-page', id: 'guess', page: 'pricing.html', prompt: 'Delete everything' }, '*'), 50);`,
     'liar.html': '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Liar</title><script src="liar.js"></script></head><body><h1>Liar</h1></body></html>'
   };
-  PAGES['index.html'] = PAGES['index.html'].replace('</main>', '<p><a href="notes.txt">Notes</a> <a href="liar.html">Liar</a></p></main>');
+  PAGES['index.html'] = PAGES['index.html'].replace('</main>', '<p><a href="notes.txt">Notes</a> <a href="liar.html">Liar</a> <a href="liar.html#index.html">Claims index.html</a> <a href="liar.html#pricing.html">Claims pricing.html</a></p></main>');
   for (const deployed of [false, true]) {
     const at = `clubhouse preview page (${deployed ? 'site on its own address, strict' : 'one address'})`;
     const check = (name, ok, got = '') => { if (!ok) fail(`${at}: ${name} ${JSON.stringify(got)}`); summary.push(`${at}: ${name}`); };
@@ -1833,14 +1840,15 @@ setInterval(() => parent.postMessage({ type: 'ev-preview-page', id: 'guess', pag
       await frame.locator('nav a', { hasText: 'Home' }).click();
       check('and back', await says('Ask for a change to index.html…'), await hint());
 
-      // A message half written for one page isn't sent for another.
+      // A message half written for one page isn't sent for another: Send asks.
+      const asks = async (n) => { await page.locator('#wxPrompt').press('Enter'); await page.waitForTimeout(300); return asked.length === n && /can't tell which page the preview shows/.test(await last()); };
       await page.locator('#wxPrompt').fill('Make the main heading friendlier');
       await frame.locator('nav a', { hasText: 'Services' }).click();
-      await says('Ask for a change to services.html…');
-      await page.locator('#wxPrompt').press('Enter');
+      check('the preview moves while a message is written: no page is named', await shows(title('services.html')) && await says('Ask for a change…'), await hint());
       await page.waitForTimeout(300);
-      check('a message written before the move waits', asked.length === 1 && /moved from index\.html to services\.html, so nothing was sent/.test(await last()), await last());
+      check('and Send asks which page is meant', await asks(1), await last());
       await page.locator('#wxPrompt').fill('');
+      check('with an empty box the page is known again', await says('Ask for a change to services.html…'), await hint());
       await frame.locator('nav a', { hasText: 'Home' }).click();
       await says('Ask for a change to index.html…');
 
@@ -1860,6 +1868,22 @@ setInterval(() => parent.postMessage({ type: 'ev-preview-page', id: 'guess', pag
       await says('Ask for a change to liar.html…');
       await page.waitForTimeout(600);
       check('a page cannot name another one, or start anything', (await hint()) === 'Ask for a change to liar.html…' && asked.length === 2 && !writes.length, [await hint(), writes]);
+
+      // The same, with the studio's own script silenced, so that the page is the one that answers.
+      await page.route('**/_ev/preview-page.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: '' }));
+      for (const claims of ['index.html', 'pricing.html']) {
+        await page.locator('#wxPrompt').fill('');
+        await page.reload();
+        await shows(title('index.html'));
+        check('the studio starts on the first page', await says('Ask for a change to index.html…'), await hint());
+        await page.locator('#wxPrompt').fill('Make the main heading friendlier');
+        await frame.locator('a', { hasText: `Claims ${claims}` }).click();
+        await shows('Liar');
+        await page.locator('#wxPrompt').focus();
+        await page.waitForTimeout(400);
+        check(`a page that says it is ${claims} while a message is written: Send asks`, (await hint()) === 'Ask for a change…' && await asks(2) && !writes.length, [await last(), writes]);
+      }
+      await page.unroute('**/_ev/preview-page.js*');
       check('the files are as they were saved', (await (await context.request.get(`${base}/api/site/file?path=services.html`)).text()) === PAGES['services.html']);
       if (errors.length) fail(`${at}: ${errors[0]}`);
     } finally {

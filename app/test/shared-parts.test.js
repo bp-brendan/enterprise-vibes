@@ -230,13 +230,11 @@ test('shared parts: an answer that changes scripts is refused, unless the messag
     added: (h) => h.replace('</nav>', '<script src="https://cdn.example/x.js"></script></nav>'),
     'added inline': (h) => h.replace('</nav>', '<script>x()</script></nav>'),
     twice: (h) => h.replace('</script>', '</script><script src="menu.js"></script>'),
-    'an onclick': (h) => h.replace('<a ', '<a onclick="x()" '),
-    'a changed onclick': (h) => h.replace('go()', 'stop()'),
     'a javascript: link': (h) => h.replace('index.html', ' java\tscript:x()')
   })) {
     assert.match(answer(change).problem || '', /script/, why);
     assert.ok(answer(change, 'Change the script in the menu').html, `${why}, asked for`);
-    assert.deepEqual(unasked(base, change(base), 'Change the script in the menu').includes('a script'), true, `${why}: shown first all the same`);
+    assert.deepEqual(unasked(base, change(base), 'Change the script in the menu').lost.includes('a script'), true, `${why}: shown first all the same`);
   }
   assert.ok(answer((h) => h.replace('</nav>', '<a href="pricing.html">Pricing</a></nav>')).html);
 });
@@ -260,7 +258,30 @@ test('shared parts: links and images that go without being asked for are named, 
     ['Add Pricing to the menu', without('<img src="logo.png" alt="Juniper">'), ['the image "Juniper"']],
     ['Remove the logo', without('<img src="logo.png" alt="Juniper">'), []],
     ['Add Pricing to the menu', without('<svg><path d="M0 0"/></svg>'), ['an image']]
-  ]) assert.deepEqual(unasked(base, code, message), want, `${message} ${code}`);
+  ]) assert.deepEqual(unasked(base, code, message), { lost: want, added: [] }, `${message} ${code}`);
+});
+
+test('shared parts: an iframe, object, embed or event handler that is added is always shown first', () => {
+  const base = '<nav><button onclick="go()">Open</button><iframe src="map.html"></iframe><a href="index.html">Home</a></nav>';
+  const adds = (html) => base.replace('</nav>', `${html}</nav>`);
+  for (const message of ['Add Pricing to the menu', 'Add an iframe with a script to the menu']) {
+    for (const [code, added, lost = []] of [
+      [adds('<iframe src="https://shop.example/"></iframe>'), ['<iframe>']],
+      [adds('<IFRAME srcdoc="&lt;script>x()&lt;/script>"></IFRAME>'), ['<iframe>']],
+      [adds('<iframe src="map.html"></iframe>'), ['<iframe>']],
+      [adds('<object data="a.svg"></object><embed src="b.svg">'), ['<object>', '<embed>']],
+      [adds('<a href="pricing.html" onmouseover="x()">Pricing</a>'), ['onmouseover on <a>']],
+      [adds('<img src="x.png" alt="" ONERROR=x()>'), ['onerror on <img>']],
+      [base.replace('map.html', 'https://shop.example/'), ['<iframe>']],
+      [base.replace('go()', 'stop()'), ['onclick on <button>'], ['a script']],
+      [base.replace(' onclick="go()"', ''), [], ['a script']],
+      [adds('<a href="pricing.html">Pricing</a>'), []]
+    ]) {
+      const out = accept(base, [], code, message);
+      assert.ok(out.html, `${code}: ${out.problem}`);
+      assert.deepEqual(unasked(base, out.html, message), { lost, added }, `${message} ${code}`);
+    }
+  }
 });
 
 test("shared parts: the AI's copy of the current-page mark never ends up on a second link", () => {

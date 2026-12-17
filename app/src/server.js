@@ -2152,13 +2152,13 @@ export function createApp(overrides = {}, deps = {}) {
       }
       if (pathname.startsWith('/api/')) {
         // IBM Cloud is down (IAM or Object Storage): the plain message and the status link, with the upstream status.
-        const outage = asOutage(err, 'the studio');
+        const outage = err?.code === 'saved_not_live' ? null : asOutage(err, 'the studio'); // that one says what became of the save
         if (outage) {
           return sendJson(res, 503, { error: outage.message, code: OUTAGE_CODE, outage: true, statusUrl: IBM_STATUS_URL, upstream: { ...outage.upstream } });
         }
         // Carbon enforce mode: 422 carries the violations so the studio/agent can fix them.
         const design = err?.designReport && info.status === 422 ? { designReport: err.designReport } : {};
-        const changed = err?.code === 'file_changed' ? { code: err.code } : {};
+        const changed = ['file_changed', 'saved_not_live'].includes(err?.code) ? { code: err.code } : {};
         return sendJson(res, info.status, { error: info.message, ...design, ...changed });
       }
       const down = asOutage(err, 'the studio');

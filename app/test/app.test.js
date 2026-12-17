@@ -1054,12 +1054,12 @@ test('a save with baseSha that is refused never goes live, also when two instanc
   assert.equal(live('about.html'), 'two');
   assert.deepEqual(puts.filter((p) => p.key.startsWith('live/')), [{ key: 'live/about.html', match: etagOf(Buffer.from('one')), none: undefined }]);
 
-  // The other instance saves the same file just ahead of this one's write.
-  once('live/about.html', () => b.updateSingleFile('about.html', 'theirs'));
+  // The other instance saves the same file just ahead of this one's commit.
+  once('_meta/manifest.json', () => b.updateSingleFile('about.html', 'theirs'));
   await refused(a.updateSingleFile('about.html', 'mine', '', { baseSha: sha('two') }));
   assert.equal(live('about.html'), 'theirs');
 
-  // The other instance saves another file just ahead of the commit: this one is taken back, theirs stays.
+  // The other instance saves another file just ahead of the commit: nothing of this one goes live.
   once('_meta/manifest.json', () => b.updateSingleFile('styles.css', 'their css', '', { baseSha: sha('css') }));
   await refused(a.updateSingleFile('about.html', 'mine', '', { baseSha: sha('theirs') }));
   assert.deepEqual([live('about.html'), live('styles.css')], ['theirs', 'their css']);
@@ -1067,10 +1067,12 @@ test('a save with baseSha that is refused never goes live, also when two instanc
   await refused(a.updateSingleFile('new.html', 'mine', '', { baseSha: null }));
   assert.equal(live('new.html'), null);
 
-  // Several files: the second one is refused, so the first is taken back.
+  // Several files: one is refused, so none goes live.
+  puts.length = 0;
   const both = (css) => a.updateFiles([{ path: 'about.html', content: 'mine', baseSha: sha('theirs') }, { path: 'styles.css', content: 'mine', baseSha: sha(css) }], '');
-  once('live/styles.css', () => b.updateSingleFile('styles.css', 'css 4', '', { baseSha: sha('css 3') }));
+  once('_meta/manifest.json', () => b.updateSingleFile('styles.css', 'css 4', '', { baseSha: sha('css 3') }));
   await refused(both('css 3'));
+  assert.deepEqual(puts.filter((p) => p.key.startsWith('live/')).map((p) => p.key), ['live/styles.css'], 'only theirs was written');
   assert.deepEqual([live('about.html'), live('styles.css')], ['theirs', 'css 4']);
   once('_meta/manifest.json', () => b.updateSingleFile('other.css', 'x', '', { baseSha: null }));
   await refused(both('css 4'));
@@ -1082,15 +1084,19 @@ test('a save with baseSha that is refused never goes live, also when two instanc
   await a.updateSingleFile('old.html', 'new', '', { baseSha: sha('left over') });
   assert.equal(live('old.html'), 'new');
 
-  // Without baseSha, saves are as before: every live file, no conditions.
+  // The other instance saves once this one is committed, while it goes live: both are in History, the last one is live.
+  once('live/about.html', () => b.updateSingleFile('about.html', 'after'));
+  const first = await a.updateSingleFile('about.html', 'before', '', { baseSha: sha('theirs') });
+  assert.equal(live('about.html'), 'after');
+  assert.deepEqual((await a.listVersions()).slice(0, 2).map((v) => v.versionId === first.versionId), [false, true]);
+
+  // Without baseSha too, only what changed is written, and only over what was there.
   puts.length = 0;
   await a.updateSingleFile('about.html', 'always');
-  const plain = puts.filter((p) => p.key.startsWith('live/'));
-  assert.deepEqual(plain.map((p) => p.key).sort(), ['live/about.html', 'live/index.html', 'live/old.html', 'live/styles.css']);
-  assert.ok(plain.every((p) => !p.match && !p.none));
+  assert.deepEqual(puts.filter((p) => p.key.startsWith('live/')).map((p) => [p.key, p.match]), [['live/about.html', etagOf(Buffer.from('after'))]]);
 });
 
-test('a save of several files that storage breaks off at any step is undone or finished, and the next save is safe', async (t) => {
+test('a save of several files that storage breaks off at any step changes nothing or is finished, and the next save is safe', async (t) => {
   t.mock.method(console, 'error', () => {}); // the failures are made up
   const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
   const etagOf = (buf) => `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
@@ -1129,11 +1135,7 @@ test('a save of several files that storage breaks off at any step is undone or f
     const error = await storage.updateFiles(list, 'Change').then(() => null, (err) => err);
     const writes = n;
     armed = null;
-    if (restart) {
-      storage = createStorage(config, { backend });
-      const saving = objects.get('_meta/saving.json');
-      if (saving) objects.set('_meta/saving.json', Buffer.from(JSON.stringify({ ...JSON.parse(saving), at: '2026-01-01T00:00:00Z' }))); // a while ago
-    }
+    if (restart) storage = createStorage(config, { backend });
     const live = async () => Object.fromEntries(await Promise.all(['about.html', 'team/index.html', 'gone.html', 'styles.css'].map(async (p) => [p, (await storage.getLiveFile(p))?.toString() ?? null])));
     const shown = await live();
     await storage.updateSingleFile('other.html', 'other', '', { baseSha: null });
@@ -1144,7 +1146,7 @@ test('a save of several files that storage breaks off at any step is undone or f
 
   const { writes } = await run({ guarded: true, fail: () => '' });
   assert.ok(writes > 10, `${writes} writes`);
-  let undone = 0;
+  let unchanged = 0;
   let finished = 0;
   for (const guarded of [true, false]) for (const restart of [false, true]) for (let at = 1; at <= writes; at += 1) {
     for (const [why, fail] of Object.entries({
@@ -1157,20 +1159,21 @@ test('a save of several files that storage breaks off at any step is undone or f
       const { error, shown, later, objects, storage } = await run({ guarded, fail, restart });
       const now = is(later, next);
       assert.ok(now || is(later, old), `${name}: all or none ${JSON.stringify(later)}`);
-      if (!(shown['gone.html'] && now)) assert.deepEqual(shown, later, `${name}: the next save changes nothing else`);
+      assert.deepEqual(shown, later, `${name}: the next save changes nothing else`);
       if (!error) assert.ok(now, `${name}: said to be saved`);
-      now ? (finished += 1) : (undone += 1);
+      now ? (finished += 1) : (unchanged += 1);
       // What's live is the current version, and every file it names is the one in History.
       const manifest = await storage.getManifest();
       for (const f of manifest.files) assert.equal(sha(objects.get(`live/${f.path}`)), f.sha, `${name}: ${f.path}`);
       assert.equal([...objects.keys()].filter((k) => k.startsWith('live/')).length, manifest.files.length, `${name}: nothing left over`);
-      assert.equal(objects.has('_meta/saving.json'), false, name);
+      assert.equal(JSON.parse(objects.get('_meta/live.json')).versionId, manifest.versionId, name);
+      if (error?.code === 'saved_not_live') assert.ok(now, `${name}: said to be a new version`);
       const versions = await storage.listVersions();
       assert.equal(versions[0].versionId, manifest.versionId, name);
       assert.equal(versions.some((v) => v.summary === 'Change'), now, `${name}: in History only if it's live`);
     }
   }
-  assert.ok(undone && finished);
+  assert.ok(unchanged && finished);
 });
 
 test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup retry', async () => {

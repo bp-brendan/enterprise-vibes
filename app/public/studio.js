@@ -426,7 +426,7 @@
     if (els.previewFrame.getAttribute('sandbox') !== sandbox) els.previewFrame.setAttribute('sandbox', sandbox);
     state.previewLoading = true;
     state.helloId = null;
-    setPageKnown(true);
+    setPageKnown(state.pageKnown || !writing()); // the other page may have been the one a message is about
     els.previewFrame.src = cacheBusted(state.previewUrl);
   }
 
@@ -533,6 +533,7 @@
   function renderPromptHint() {
     els.wxPrompt.placeholder = severalFiles() && state.pageKnown ? `Ask for a change to ${state.previewPage}…` : 'Ask for a change…';
   }
+  const writing = () => Boolean(els.wxPrompt.value.trim());
   function setPageKnown(known) {
     state.pageKnown = known;
     renderPromptHint();
@@ -541,12 +542,14 @@
   /** The page the preview shows next. When it has to move while a message is being written, Send says so first. */
   function showPage(filePath) {
     if (filePath === state.leftPage) state.leftPage = null;
-    else if (els.wxPrompt.value.trim() && state.previewPage !== filePath) state.leftPage ||= state.previewPage;
+    else if (writing() && state.previewPage !== filePath) state.leftPage ||= state.previewPage;
     state.previewPage = filePath;
     renderPromptHint();
   }
   els.wxPrompt.addEventListener('input', () => {
-    if (!els.wxPrompt.value.trim()) state.leftPage = null;
+    if (writing()) return;
+    state.leftPage = null;
+    if (!state.pageKnown) sayHello();
   });
 
   // Upload progress: shown only while an upload runs and briefly after, then dismissed.
@@ -1679,17 +1682,17 @@
       }
       const suggestion = { ...result, summary, filePath: `part:${part.kind}`, base: part.html, part: { kind: part.kind, label: part.label, sample: part.sample, pages: part.pages, among: plan.among }, asked: [refused?.asked, prompt].filter(Boolean).join('\n') };
       // It goes to every page: what nobody asked for isn't saved before the person has seen it.
-      const unasked = window.SharedParts.unasked(part.html, result.code, suggestion.asked);
-      if (unasked.length) suggestion.caution = `This also removes or changes ${listOf(unasked)}, which you didn't ask for.`;
+      const { lost, added } = window.SharedParts.unasked(part.html, result.code, suggestion.asked);
+      if (lost.length || added.length) suggestion.caution = `Check this first: it ${[lost.length ? `removes or changes ${listOf(lost)}` : '', added.length ? `adds ${listOf(added)}` : ''].filter(Boolean).join(', and ')}.`;
       keepSuggestion(suggestion);
-      if (autoApply && !result.mocked && !unasked.length) {
+      if (autoApply && !result.mocked && !suggestion.caution) {
         waiting.textContent = `Saving the change to ${what}…`;
         if (await applySuggestion(suggestion, { auto: true })) {
           waiting.replaceWith(appliedPartMessage(suggestion));
           return;
         }
       }
-      waiting.replaceWith(appendWxMessage(`Suggested for ${what}: ${summary}${unasked.length ? `\nNot saved yet. ${suggestion.caution} Choose Apply & Deploy or Reject.` : ''}`, 'assistant'));
+      waiting.replaceWith(appendWxMessage(`Suggested for ${what}: ${summary}${suggestion.caution ? `\nNot saved yet. ${suggestion.caution} Choose Apply & Deploy or Reject.` : ''}`, 'assistant'));
       renderSuggestions(suggestion);
       els.wxPendingBox.scrollIntoView?.({ block: 'end' });
     } catch (err) {
@@ -2716,13 +2719,20 @@
     sayHello();
   });
   els.wxPrompt.addEventListener('focus', sayHello); // a slow page may not have finished loading
-  /** The answer is the page's own word: it only moves the studio to a page the site has, once per question. It never sends anything. */
+  /**
+   * The answer is the page's own word: it only moves the studio to a page the site has, once per question, and never while
+   * a message is being written. If the page changed or became known since, Send asks which one is meant.
+   */
   function previewAnswered(e) {
     const d = e.data;
     const origin = els.previewFrame.sandbox.contains('allow-same-origin') ? new URL(state.previewUrl, window.location.href).origin : 'null';
     if (!state.helloId || d.id !== state.helloId || e.origin !== origin) return;
     state.helloId = null;
     if (typeof d.page !== 'string' || !fileMeta(d.page) || !window.PickFile.isPage(d.page)) return;
+    if (writing() && (!state.pageKnown || d.page !== state.previewPage)) {
+      setPageKnown(false);
+      return;
+    }
     if (d.page !== state.previewPage) showPage(d.page);
     setPageKnown(true);
   }

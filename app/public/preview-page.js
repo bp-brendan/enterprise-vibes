@@ -8,5 +8,5 @@
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || e.data?.type !== 'ev-studio-hello' || typeof e.data.id !== 'string') return;
     e.source.postMessage({ type: 'ev-preview-page', id: e.data.id, page }, e.origin);
-  });
+  }, true);
 })();

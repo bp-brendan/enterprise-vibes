@@ -474,12 +474,15 @@
       return at < 0;
     });
   }
-  /** The code in a part: its <script> elements, and what runs from an attribute (onclick, a javascript: link). */
+  /** The code in a part: its <script> elements, what runs from an attribute (onclick), javascript: links, and other pages or programs in it. */
+  const EMBEDS = ['iframe', 'object', 'embed'];
   function scriptsIn(html) {
     const { elements } = parse(html);
     return {
       blocks: elements.filter((el) => el.name === 'script').map((el) => squash(html.slice(el.from, el.to))),
-      inline: elements.flatMap((el) => el.attrs.filter((a) => /^on/.test(a.name) || /^[\s\x00-\x1f]*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i.test(a.value || '')).map((a) => `${el.name} ${a.name}=${a.value}`))
+      handlers: elements.flatMap((el) => el.attrs.filter((a) => /^on/i.test(a.name)).map((a) => `${a.name} on <${el.name}>\n${a.value}`)),
+      embeds: elements.filter((el) => EMBEDS.includes(el.name)).map((el) => `<${el.name}>\n${squash(html.slice(el.from, el.openTo))}`),
+      jsLinks: elements.flatMap((el) => el.attrs.filter((a) => /^[\s\x00-\x1f]*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i.test(a.value || '')).map((a) => `${el.name} ${a.name}=${a.value}`))
     };
   }
 
@@ -494,7 +497,7 @@
     if (out.problem || ABOUT_SCRIPTS.test(message)) return out;
     const [was, now] = [scriptsIn(base), scriptsIn(out.html)];
     if (minus(was.blocks, now.blocks).length) return { problem: 'a script in it is missing or changed' };
-    if (minus(now.blocks, was.blocks).length || minus(now.inline, was.inline).length) return { problem: 'it has a script that was not there and you did not ask for' };
+    if (minus(now.blocks, was.blocks).length || minus(now.jsLinks, was.jsLinks).length) return { problem: 'it has a script that was not there and you did not ask for' };
     return out;
   }
 
@@ -505,8 +508,8 @@
     return [label, file].some((w) => w && w.length > 1 && new RegExp(`(?:^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^\\p{L}\\p{N}])`, 'iu').test(message));
   }
   /**
-   * What a change to a part takes away, or does to its scripts, as far as the message doesn't ask for it: such a change
-   * is shown before it's saved. Short texts: `the link "Contact"`, `an image`.
+   * What has to be shown before it's saved. `lost`: what a change to a part takes away, or does to its scripts, as far as the
+   * message doesn't ask for it (`the link "Contact"`, `an image`). `added`: what can run or load something else, always.
    */
   function unasked(base, code, message = '') {
     const read = (html) => {
@@ -533,8 +536,10 @@
         out.push(label ? `the image "${label.slice(0, 60)}"` : 'an image');
       }
     }
-    if (minus(was.blocks, now.blocks).length || minus(now.blocks, was.blocks).length || minus(was.inline, now.inline).length || minus(now.inline, was.inline).length) out.push('a script');
-    return [...new Set(out)];
+    const differs = (k) => minus(was[k], now[k]).length || minus(now[k], was[k]).length;
+    if (differs('blocks') || differs('jsLinks') || minus(was.handlers, now.handlers).length) out.push('a script');
+    const added = ['embeds', 'handlers'].flatMap((k) => minus(now[k], was[k]).map((x) => x.split('\n')[0]));
+    return { lost: [...new Set(out)], added: [...new Set(added)] };
   }
 
   /** The AI's version of a part, if it's still one whole element of the same kind: `{ html }`, or `{ problem }`. */

@@ -439,10 +439,9 @@ class CosBackend {
 }
 
 const MANIFEST_KEY = '_meta/manifest.json';
-/** What a save is about to put live, there only while it runs: see settleInterrupted. */
-const SAVING_KEY = '_meta/saving.json';
-/** Another instance's save that has been going on for longer than this is taken to have broken off, and is stopped. */
-const SAVE_MAY_TAKE_MS = 30_000;
+/** The version that is known to be live, all of it. Not the current one? Then a save is still running, or it stopped halfway. */
+const LIVE_KEY = '_meta/live.json';
+const HISTORY_KEY = '_meta/versions.json';
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 /**
@@ -478,9 +477,9 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
   const lock = createMutex();
   // Design-system write gate (Carbon mode). Checks only the HTML files a write creates or changes.
   const designGate = createDesignGate(config);
-  const instanceId = crypto.randomBytes(8).toString('hex');
-  // Whether a save may have broken off halfway: after a failed one, and when the app starts.
-  let unsure = !readOnly;
+  // The version this instance has seen live as a whole, and whether it stopped while it put one live.
+  let liveVersion = null;
+  let halfway = false;
 
   function assertWritable() {
     if (readOnly) throw httpError(403, 'This app instance is read-only');
@@ -544,8 +543,8 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const first = await readManifestOrThrow();
     if (first.exists) {
       if (isValidManifest(first.value)) {
-        // Before anyone reads a file that an unfinished save left behind. If it can't be done now, the next save does it.
-        if (unsure) await lock.run(settleInterrupted).catch((err) => logError('Clearing up after an unfinished save failed', err));
+        // Before anyone reads a file that an unfinished save didn't get to. If it can't be done now, the next request does it.
+        if (!(await isLive(first.value.versionId))) await lock.run(finishLive).catch((err) => logError('Finishing a save failed', err));
         return first.value;
       }
       throw storageUnavailable(new Error('Manifest is present but unreadable'));
@@ -636,42 +635,76 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
   }
 
   /**
-   * The site's files for a save that keeps most of them. A file that another instance's unfinished save has put live
-   * already comes from the current version instead, and goes into `guards`, so this save puts it back.
+   * The site's files as the current version has them, for a save that keeps most of them. (A live file can be behind
+   * while another instance finishes a save.)
    */
-  async function loadForSave(manifest) {
+  async function loadCurrent(manifest) {
     const files = await loadLiveUnlocked(manifest);
-    const guards = new Map();
-    let note;
     for (const meta of manifest.files) {
       const buf = files.get(meta.path);
-      if (!buf || !meta.sha || sha256(buf) === meta.sha) continue;
-      note ??= (await readJson(SAVING_KEY, null)) || {};
-      const live = note.files?.some((f) => f.path === meta.path && f.sha === sha256(buf)) ? await backend.getObjectWithEtag(`live/${meta.path}`) : null;
-      const body = live && await backend.getObject(`versions/${manifest.versionId}/files/${meta.path}`);
-      if (!body) continue;
-      files.set(meta.path, body);
-      guards.set(meta.path, live);
+      if (buf && (!meta.sha || sha256(buf) === meta.sha)) continue;
+      const body = await backend.getObject(`versions/${manifest.versionId}/files/${meta.path}`);
+      if (body) files.set(meta.path, body);
     }
-    return { files, guards };
+    return files;
+  }
+
+  /** Is all of this version live? Also asked when another instance saved it: that one may have stopped halfway. */
+  async function isLive(versionId) {
+    if (readOnly || (!halfway && liveVersion === versionId)) return true;
+    if (halfway || (await readJson(LIVE_KEY, null))?.versionId !== versionId) return false;
+    liveVersion = versionId;
+    return true;
   }
 
   /**
-   * Writes one live file only if it is still the object that was read (`live`, null when there was none), so a
-   * refused save never goes live, also when another instance saves at the same time.
+   * Makes the live files those of the current version, from its snapshot. A save commits its manifest first, so this only
+   * goes forward: there's nothing to take back, and it can be done again, also by several instances at once. Each one
+   * looks at the manifest again after its last write, so one that was overtaken puts the newer version live.
+   * Call it with the lock held.
    */
-  const putGuarded = (safePath, live, buf) =>
-    backend.putObject(`live/${safePath}`, buf, getMimeType(safePath), live ? { ifMatch: live.etag } : { ifNoneMatch: '*' });
+  async function finishLive() {
+    halfway = true;
+    for (let round = 0; round < 8; round += 1) {
+      const { value: current } = await readManifestOrThrow();
+      if (!isValidManifest(current)) throw storageUnavailable(new Error('No current version'));
+      let changedMeanwhile = false;
+      for (const f of current.files) {
+        const key = `live/${sanitizeRelativePath(f.path)}`;
+        const live = await backend.getObjectWithEtag(key);
+        if (live && (!f.sha || sha256(live.body) === f.sha)) continue;
+        const body = await backend.getObject(`versions/${current.versionId}/files/${f.path}`);
+        if (!body) continue;
+        try {
+          await backend.putObject(key, body, getMimeType(f.path), live ? { ifMatch: live.etag } : { ifNoneMatch: '*' });
+        } catch (err) {
+          if (err.statusCode !== 409) throw err;
+          changedMeanwhile = true;
+        }
+      }
+      const keep = new Set(current.files.map((f) => `live/${f.path}`));
+      for (const key of await backend.listKeys('live/')) if (!keep.has(key)) await backend.deleteObject(key);
+      if (changedMeanwhile || (await readManifestOrThrow()).value?.versionId !== current.versionId) continue;
+      await addToHistory(current); // if the save stopped before it got to that
+      await writeJson(LIVE_KEY, { versionId: current.versionId });
+      liveVersion = current.versionId;
+      halfway = false;
+      return;
+    }
+    throw storageUnavailable(new Error('The site kept changing'));
+  }
 
   /**
-   * Was this version committed? After a "no" it can't be any more: the manifest is written again with another ETag, so a
-   * save that is still running, or a write that is still on its way, gets a 409.
+   * The answer to a commit got lost. Was this version committed? After a "no" it can't be any more: the manifest is written
+   * again with another ETag, so a write that is still on its way gets a 409.
    */
   async function committedOrStopped(versionId) {
     for (let tries = 0; tries < 5; tries += 1) {
       const { value: current, etag } = await readManifestOrThrow();
       if (!current) return false;
       if (current.versionId === versionId) return true;
+      // Another instance may have saved on top of it.
+      if ((await readHistory()).list.some((v) => v.versionId === versionId)) return true;
       try {
         await writeJson(MANIFEST_KEY, { ...current, settled: crypto.randomUUID() }, { ifMatch: etag, must: true });
         return false;
@@ -683,71 +716,12 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     throw storageUnavailable(new Error('The manifest kept changing'));
   }
 
-  /**
-   * Takes back what a save that wasn't committed put live: changed files go back to the current version, new ones are
-   * removed. Only files that still are what that save wrote, and that no other save has written just the same.
-   */
-  async function putBack(saving, left = new Map(saving.files.map((f) => [f.path, f.sha]))) {
-    const unlessChanged = (put) => put.catch((err) => {
-      if (err.statusCode !== 409) throw err;
-      return null; // it's someone else's file now
+  async function readHistory() {
+    const { value, etag } = await readJsonStrict(HISTORY_KEY).catch((err) => {
+      if (err.cause instanceof SyntaxError) return { value: null, etag: null }; // unreadable: start again
+      throw err;
     });
-    // left: each file as this save left it (null: removed).
-    // Another save may commit, or write its files, while this goes on: an ETag says what's in a file, not who wrote it,
-    // and a removal has no condition at all. So look again until nothing moves. (Snapshots are there before the note.)
-    for (let round = 0; round < 8; round += 1) {
-      // The note first: a save that finishes in between is then in the manifest.
-      const note = await readJson(SAVING_KEY, null);
-      const { value: current } = await readManifestOrThrow();
-      if (!current) return;
-      let moved = false;
-      for (const f of saving.files) {
-        const now = left.get(f.path);
-        const named = (files) => files?.find((x) => x.path === f.path);
-        const theirs = note && note.versionId !== saving.versionId ? named(note.files) : null;
-        const [want, from] = theirs && (!now || [now, f.sha].includes(theirs.sha)) ? [theirs, note.versionId] : [named(current.files), current.versionId];
-        if (now === (want ? want.sha : null)) continue;
-        const key = `live/${sanitizeRelativePath(f.path)}`;
-        const live = await backend.getObjectWithEtag(key);
-        if ((live ? sha256(live.body) : null) !== now) continue; // someone else's file now
-        const body = want ? await backend.getObject(`versions/${from}/files/${f.path}`) : null;
-        if (want && (!body || sha256(body) === now || !(await unlessChanged(putGuarded(f.path, live, body))))) continue;
-        if (!want) await backend.deleteObject(key);
-        left.set(f.path, body ? sha256(body) : null);
-        moved = true;
-      }
-      if (!moved) return;
-    }
-    throw storageUnavailable(new Error('The site kept changing'));
-  }
-
-  /** Removes the note of a save, unless another save has written its own since. */
-  async function dropNote(versionId) {
-    const note = await readJson(SAVING_KEY, null);
-    if (note && note.versionId === versionId) await backend.deleteObject(SAVING_KEY);
-  }
-
-  /** Takes back a save for good. Once more without its note: until then another save may have kept a file for its sake. */
-  async function undoSave(saving) {
-    const left = new Map(saving.files.map((f) => [f.path, f.sha]));
-    await putBack(saving, left);
-    await dropNote(saving.versionId);
-    await putBack(saving, left);
-  }
-
-  /**
-   * After a save that broke off (storage failed, or the app stopped): if its version was committed there's nothing to do.
-   * If not, it can't be any more, and its files are taken back. Call it with the lock held.
-   */
-  async function settleInterrupted() {
-    const saving = await readJson(SAVING_KEY, null);
-    if (saving && Array.isArray(saving.files)) {
-      // Another instance may be in the middle of it. A slower one is stopped: it then says that nothing was saved.
-      if (saving.by !== instanceId && Date.now() - Date.parse(saving.at) < SAVE_MAY_TAKE_MS) return;
-      if (await committedOrStopped(saving.versionId)) await dropNote(saving.versionId);
-      else await undoSave(saving);
-    } else if (saving) await backend.deleteObject(SAVING_KEY);
-    unsure = false;
+    return { list: Array.isArray(value) ? value : [], etag };
   }
 
   const historyEntry = (m) => ({
@@ -759,6 +733,41 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     actor: m.actor,
     fileCount: m.files.length
   });
+
+  async function addToHistory(manifest, previous = null) {
+    let removed = [];
+    for (let tries = 0; ; tries += 1) {
+      const { list: known, etag } = await readHistory();
+      const isKnown = (m) => known.some((v) => v.versionId === m.versionId);
+      if (isKnown(manifest)) return; // by the save that came right after it
+      // The version before this one, if writing it down failed then.
+      const missed = isValidManifest(previous) && previous.versionId && !isKnown(previous) ? [historyEntry(previous)] : [];
+      // Keep every pinned version plus the newest MAX_VERSIONS unpinned ones.
+      const pruned = [];
+      removed = [];
+      let unpinned = 0;
+      for (const entry of [historyEntry(manifest), ...missed, ...known]) {
+        if (entry.pinned) pruned.push(entry);
+        else if (unpinned < MAX_VERSIONS) {
+          pruned.push(entry);
+          unpinned += 1;
+        } else removed.push(entry);
+      }
+      try {
+        await writeJson(HISTORY_KEY, pruned, etag ? { ifMatch: etag } : undefined);
+        break;
+      } catch (err) {
+        if (err.statusCode !== 409 || tries >= 4) throw err; // else another instance wrote it: look again
+      }
+    }
+    for (const oldVer of removed) {
+      try {
+        for (const oldKey of await backend.listKeys(`versions/${oldVer.versionId}/`)) await backend.deleteObject(oldKey);
+      } catch (err) {
+        logError(`Snapshot pruning failed for ${oldVer.versionId}`, err);
+      }
+    }
+  }
 
   async function saveUnlocked(fileMap, meta = {}) {
     assertWritable();
@@ -793,13 +802,9 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const versionId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}`;
     const fileMetaList = [];
 
-    // 1. Write the new live objects and the snapshot BEFORE removing anything stale.
-    //    A guarded save (meta.guards: path → the live object that was read) touches only those live files, conditionally
-    //    and after the snapshot: see putGuarded.
+    // 1. Write the snapshot. Nothing is live yet, so a save that fails or is refused up to here changes nothing.
     for (const [safePath, buf] of normalized.entries()) {
       const mime = getMimeType(safePath);
-      // (An index.html made up above isn't in fileMap: it is always written.)
-      if (!meta.guards || (!meta.guards.has(safePath) && !fileMap.has(safePath))) await backend.putObject(`live/${safePath}`, buf, mime);
       await backend.putObject(`versions/${versionId}/files/${safePath}`, buf, mime);
       fileMetaList.push({
         path: safePath,
@@ -828,35 +833,6 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     };
 
     await writeJson(`versions/${versionId}/manifest.json`, manifest);
-    const guarded = [...(meta.guards || [])].filter(([safePath]) => normalized.has(safePath)); // the others are deleted: see 3
-    const saving = { versionId, by: instanceId, at: new Date().toISOString(), files: guarded.map(([p]) => ({ path: p, sha: sha256(normalized.get(p)) })) };
-    /** All of the files, or none. What can't be taken back now is put right before the next read or save. */
-    const giveUp = async (err) => {
-      const before = unsure;
-      unsure = true;
-      try {
-        await undoSave(saving);
-        unsure = before;
-      } catch (e) {
-        logError('Clearing up after a failed save failed', e);
-      }
-      throw err;
-    };
-    if (guarded.length) {
-      try {
-        // One such save at a time: the note of another one stays.
-        await writeJson(SAVING_KEY, saving, { ifNoneMatch: '*' }).catch((err) => {
-          if (err.statusCode === 409) saving.refused = true;
-          throw err;
-        });
-        for (const [safePath, live] of guarded) await putGuarded(safePath, live, normalized.get(safePath));
-      } catch (err) {
-        if (!saving.refused) await giveUp(err);
-        unsure = true; // whose note is it? The next read or save looks.
-        throw err;
-      }
-    }
-
     // 2. Commit the manifest (conditional on the ETag we read, where the backend supports it).
     const conditions = current.exists
       ? (current.etag ? { ifMatch: current.etag } : undefined)
@@ -864,77 +840,23 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     try {
       await writeJson(MANIFEST_KEY, manifest, conditions);
     } catch (err) {
-      if (!guarded.length) throw err;
-      // A refusal is clear. Anything else may have been saved all the same: look.
-      let committed = false;
-      if (err.statusCode !== 409) {
-        try {
-          committed = await committedOrStopped(versionId);
-        } catch {
-          unsure = true; // can't tell: the next read or save finds out
-          throw err;
-        }
-      }
-      if (!committed) await giveUp(err);
-    }
-    if (guarded.length) {
-      await dropNote(versionId).catch((err) => {
-        unsure = true;
-        logError('Removing the note of a finished save failed', err);
-      });
+      // A refusal is clear. Anything else may have been saved all the same.
+      if (err.statusCode === 409 || !(await committedOrStopped(versionId))) throw err;
     }
 
-    // 3. Best-effort removal of live objects no longer in the workspace.
+    // 3. Version history + best-effort snapshot pruning (never fails the save).
     try {
-      const existingLiveKeys = await backend.listKeys('live/');
-      const gone = [];
-      for (const key of existingLiveKeys) {
-        const rel = key.slice('live/'.length);
-        if (!normalized.has(rel)) {
-          try {
-            await backend.deleteObject(key);
-            gone.push({ path: rel, sha: null });
-          } catch (err) {
-            logError(`Stale live object cleanup failed for ${key}`, err);
-          }
-        }
-      }
-      if (gone.length) await putBack({ versionId, files: gone }); // what another save has added since
-    } catch (err) {
-      logError('Stale live object cleanup failed', err);
-    }
-
-    // 4. Version history + best-effort snapshot pruning (never fails the save).
-    try {
-      const history = (await readJson('_meta/versions.json', [])) || [];
-      const known = Array.isArray(history) ? history : [];
-      // The version before this one, if writing it down failed then.
-      const missed = isValidManifest(current.value) && current.value.versionId && !known.some((v) => v.versionId === current.value.versionId) ? [historyEntry(current.value)] : [];
-      const nextHistory = [historyEntry(manifest), ...missed, ...known];
-      // Keep every pinned version plus the newest MAX_VERSIONS unpinned ones.
-      const pruned = [];
-      const removed = [];
-      let unpinned = 0;
-      for (const entry of nextHistory) {
-        if (entry.pinned) pruned.push(entry);
-        else if (unpinned < MAX_VERSIONS) {
-          pruned.push(entry);
-          unpinned += 1;
-        } else removed.push(entry);
-      }
-      await writeJson('_meta/versions.json', pruned);
-      for (const oldVer of removed) {
-        try {
-          const oldKeys = await backend.listKeys(`versions/${oldVer.versionId}/`);
-          for (const oldKey of oldKeys) {
-            await backend.deleteObject(oldKey);
-          }
-        } catch (err) {
-          logError(`Snapshot pruning failed for ${oldVer.versionId}`, err);
-        }
-      }
+      await addToHistory(manifest, current.value);
     } catch (err) {
       logError('Version history update failed', err);
+    }
+
+    // 4. Put it live. If that stops halfway, the next request of any instance goes on with it.
+    try {
+      await finishLive();
+    } catch (err) {
+      logError('Putting a saved version live failed', err);
+      throw Object.assign(httpError(503, 'This was saved as a new version, but storage failed before all of it was live. The rest goes live the next time the studio can reach storage.', { expose: true }), { code: 'saved_not_live', cause: err });
     }
 
     return manifest;
@@ -971,20 +893,16 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const designReport = designGate.check([...changes].filter(([, buf]) => buf !== null), { source: 'editor' });
     await ensureInitialized();
     const manifest = await lock.run(async () => {
-      if (unsure) await settleInterrupted(); // never on top of half a save
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
-      const { files, guards: halfSaved } = await loadForSave(current.value);
-      const guards = new Map();
-      for (const safePath of shas.size || changes.size > 1 ? changes.keys() : []) {
-        // The object itself, like GET /api/site/file: a deleted file's object can outlive the manifest.
-        const live = await backend.getObjectWithEtag(`live/${safePath}`);
-        guards.set(safePath, live);
-        if (shas.has(safePath) && (live ? sha256(live.body) : null) !== shas.get(safePath)) {
+      const files = await loadCurrent(current.value);
+      for (const [safePath, baseSha] of shas) {
+        // Like GET /api/site/file: a deleted file's object can outlive the manifest.
+        const now = files.get(safePath) ?? await backend.getObject(`live/${safePath}`);
+        if ((now ? sha256(now) : null) !== baseSha) {
           throw Object.assign(httpError(409, `${safePath} changed since you read it, so nothing was saved. Read it again first.`), { code: 'file_changed' });
         }
       }
-      if (guards.size) for (const [safePath, live] of halfSaved) if (!guards.has(safePath)) guards.set(safePath, live);
       for (const [safePath, buf] of changes) {
         if (buf === null) files.delete(safePath);
         else files.set(safePath, buf);
@@ -994,7 +912,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
         source: 'editor',
         summary: summary || (changes.size > 1 ? `Updated ${changes.size} files` : `Updated ${first}`),
         actor,
-        ...(guards.size ? { guards, onlyAfter: current.value.versionId } : {})
+        onlyAfter: current.value.versionId
       });
     });
     return attachDesignReport(manifest, designReport);
@@ -1008,10 +926,9 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     }
     await ensureInitialized();
     return lock.run(async () => {
-      if (unsure) await settleInterrupted();
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
-      const { files } = await loadForSave(current.value);
+      const files = await loadCurrent(current.value);
       if (!files.has(safePath)) {
         throw httpError(404, `File not found: ${safePath}`);
       }
@@ -1019,14 +936,15 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       return saveUnlocked(files, {
         source: 'editor',
         summary: `Deleted ${safePath}`,
-        actor
+        actor,
+        onlyAfter: current.value.versionId
       });
     });
   }
 
   async function listVersions() {
     await ensureInitialized();
-    const list = await readJson('_meta/versions.json', []);
+    const list = await readJson(HISTORY_KEY, []);
     return Array.isArray(list) ? list : [];
   }
 
@@ -1057,7 +975,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
   }
 
   async function describeVersion(versionId) {
-    const history = (await readJson('_meta/versions.json', [])) || [];
+    const history = (await readJson(HISTORY_KEY, [])) || [];
     const entry = Array.isArray(history) ? history.find((v) => v.versionId === versionId) : null;
     return entry?.summary ? `"${String(entry.summary).slice(0, 80)}"` : `version ${versionId}`;
   }
@@ -1098,7 +1016,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     assertVersionId(versionId);
     await ensureInitialized();
     return lock.run(async () => {
-      const history = (await readJson('_meta/versions.json', [])) || [];
+      const history = (await readJson(HISTORY_KEY, [])) || [];
       const list = Array.isArray(history) ? history : [];
       const entry = list.find((v) => v.versionId === versionId);
       if (!entry) throw httpError(404, `Version not found: ${versionId}`);
@@ -1107,7 +1025,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       }
       if (pinned) entry.pinned = true;
       else delete entry.pinned;
-      await writeJson('_meta/versions.json', list);
+      await writeJson(HISTORY_KEY, list);
       return list;
     });
   }
