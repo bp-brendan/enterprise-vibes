@@ -13,6 +13,7 @@ import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { ephemeralPolicy } from './ephemeral.js';
 import { cleanGroupList } from './resourceGroups.js';
 import { createMutex } from './mutex.js';
+import { outageError } from './outage.js';
 import { sniffImage } from './urlPreview.js';
 import { agentContext, agentMeta, sanitizeAgentsPolicy } from './agentActions.js';
 import { hasTeamSettings, normalizeCatalogConfigVars, sanitizeTeamSettings } from './services/ibmCatalog.js';
@@ -258,9 +259,10 @@ class CosBackend {
     return { body: Buffer.from(arr), etag: res.headers?.get?.('etag') || null };
   }
 
-  async putObject(key, buffer, contentType = 'application/octet-stream', { ifMatch, ifNoneMatch } = {}) {
+  /** `must`: the conditions decide who gets in, so never save without them, whatever the bucket supports. */
+  async putObject(key, buffer, contentType = 'application/octet-stream', { ifMatch, ifNoneMatch, must = false } = {}) {
     const extra = { 'Content-Type': contentType };
-    const conditional = this.supportsConditionalWrites && (ifMatch || ifNoneMatch);
+    const conditional = (must || this.supportsConditionalWrites) && (ifMatch || ifNoneMatch);
     if (conditional && ifMatch) extra['If-Match'] = ifMatch;
     if (conditional && ifNoneMatch) extra['If-None-Match'] = ifNoneMatch;
     const res = await this.fetchImpl(this._objectUrl(key), {
@@ -269,7 +271,7 @@ class CosBackend {
       body: buffer
     });
     if (res.status === 412 && conditional) throw conflictError();
-    if (res.status === 501 && conditional) {
+    if (res.status === 501 && conditional && !must) {
       this.supportsConditionalWrites = false;
       return this.putObject(key, buffer, contentType);
     }
@@ -763,6 +765,8 @@ const LAST_SEEN_KEY = '_meta/last-seen.json';
 const BROADCAST_KEY = '_meta/broadcast.json';
 // Admin and member entries are kept separately, so member activity never pushes Admin actions out of the log.
 const MAX_AUDIT_ENTRIES_PER_KIND = 200;
+const PASSKEYS_KEY = '_meta/passkeys.json';
+const MAX_CONFLICT_RETRIES = 6;
 const REVOKED_SESSIONS_KEY = '_meta/revoked-sessions.json';
 const MAX_REVOKED_SESSIONS = 2000;
 const ROLE_CACHE_KEY = '_meta/verified-roles.json';
@@ -1264,6 +1268,50 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       const next = (await getSessionEpoch()) + 1;
       await writeJson(SESSION_EPOCH_KEY, { epoch: next, updatedAt: new Date().toISOString() });
       return next;
+    });
+  }
+
+  /* Passkeys, sign-in links and used launch links (src/passkeys.js). Unlike the other files here, reading is strict and
+     saving is always conditional: an unreadable file or a write that may not have been saved lets nobody in. Never part
+     of the team repo, snapshots, AI context or MCP. */
+  function passkeysUnavailable(cause) {
+    logError('Passkey records', cause);
+    return outageError('cos', cause?.upstream || {}, 'Workplane');
+  }
+
+  async function readPasskeys() {
+    let current;
+    let doc;
+    try {
+      current = await backend.getObjectWithEtag(PASSKEYS_KEY);
+      doc = current ? JSON.parse(current.body.toString('utf8')) : { version: 1, accounts: [], invites: [], launchUsed: [], answered: [] };
+    } catch (err) {
+      throw passkeysUnavailable(err);
+    }
+    if (!doc || !['accounts', 'invites', 'launchUsed', 'answered'].every((k) => Array.isArray(doc[k]))) throw passkeysUnavailable(new Error('passkeys.json is not readable'));
+    if (current && !current.etag) throw passkeysUnavailable(new Error('passkeys.json came without an ETag'));
+    return { doc, etag: current?.etag || '' };
+  }
+
+  const getPasskeys = async () => (await readPasskeys()).doc;
+
+  /**
+   * One conditional write: what `mutator(doc)` checked still holds when it's saved, on every instance, so saving a
+   * passkey and using up its link are one change. The mutator throws to refuse, and may run again.
+   */
+  async function updatePasskeys(mutator) {
+    return writeLock.run(async () => {
+      for (let attempt = 0; attempt < MAX_CONFLICT_RETRIES; attempt += 1) {
+        const { doc, etag } = await readPasskeys();
+        const next = { ...mutator(doc), version: 1, updatedAt: new Date().toISOString() };
+        try {
+          await writeJson(PASSKEYS_KEY, next, { ...(etag ? { ifMatch: etag } : { ifNoneMatch: '*' }), must: true });
+          return next;
+        } catch (err) {
+          if (err.statusCode !== 409) throw passkeysUnavailable(err);
+        }
+      }
+      throw passkeysUnavailable(new Error('passkeys.json kept changing'));
     });
   }
 
@@ -1967,6 +2015,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     addTokenUsage,
     getSessionEpoch,
     bumpSessionEpoch,
+    getPasskeys,
+    updatePasskeys,
     isBootstrapConsumed,
     consumeBootstrap,
     getMcpTokens,
