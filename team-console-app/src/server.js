@@ -1182,13 +1182,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /**
    * Passkeys: whoever opens an invite link becomes the person it's for, so someone who loses the Admin role may have kept a
-   * way in as somebody else. Ends the sign-in, and the agents' keys, of everyone who got in through their links, except the
-   * people the Admin doing this vouches for (`keepSignIn`). `remove`: their own too. Returns the addresses.
+   * way in as somebody else. Takes the role away (`act`, which asks IBM Cloud), then ends the sign-in, and the agents' keys,
+   * of everyone who got in through their links, except the people the Admin doing this vouches for (`keepSignIn`). Until
+   * then nobody can use that person's links; if IBM Cloud refuses, nobody is reset. `gone`: they leave the team, so what they
+   * sign in with goes first. Returns { out, reset }: what `act` said and the addresses that were reset.
    */
-  async function endInvited(session, email, body, { remove }) {
-    const reset = await passkeys.endInvited(session, email, { remove, keep: Array.isArray(body?.keepSignIn) ? body.keepSignIn : [] });
+  async function endAdmin(session, email, body, { gone = false } = {}, act = async () => null) {
+    const hold = await passkeys.holdInvites(session, email, { gone, keep: body?.keepSignIn });
+    const out = await act().catch(async (err) => {
+      await passkeys.letGo(hold).catch((e) => logError('Letting someone invite again after a failed role change (in 10 minutes they can)', e));
+      throw err;
+    });
+    const reset = await passkeys.endInvited(session, hold);
     for (const whose of reset) await auth.revokeTokensForOwner(whose).catch((err) => logError('Revoking agent keys after a sign-in reset', err));
-    return reset;
+    return { out, reset };
   }
 
   /**
@@ -3260,11 +3267,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const body = await readJsonBody(req);
           const memberId = decodeURIComponent(memberMatch[1]);
           const target = await guardAdminChange(req, memberId, body.role === 'admin' ? 'promote' : 'demote');
-          // Before they stop being an Admin, so that it can be tried again: the people who got in through their invites.
-          const reset = passkeyMode && body.role !== 'admin' && target?.email ? await endInvited(session, target.email, body, { remove: false }) : [];
-          const member = await iamService.setMemberRole(memberId, body.role);
-          // Not an Admin any more: so are the invite links they made. (Using one also asks whether its maker still is.)
-          if (passkeyMode && member.role !== 'admin' && target?.email) await passkeys.dropInvites(target.email).catch((err) => logError('Dropping invite links after a role change', err));
+          const act = () => iamService.setMemberRole(memberId, body.role);
+          const { out: member, reset } = passkeyMode && body.role !== 'admin' && target?.email
+            ? await endAdmin(session, target.email, body, {}, act)
+            : { out: await act(), reset: [] };
           await recordEdit(session, `${body.role === 'admin' ? 'made' : 'changed'} ${target?.email || memberId} ${body.role === 'admin' ? 'an Admin' : 'to a Member'}`, { action: 'team-member' });
           return sendJson(res, 200, { member, ...(reset.length ? { reset } : {}) });
         }
@@ -3274,10 +3280,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const body = req.headers['content-type'] ? await readJsonBody(req) : {};
           const memberId = decodeURIComponent(memberMatch[1]);
           const removedMember = await guardAdminChange(req, memberId, 'remove', session);
-          // First what they sign in with: if that can't be taken away, they're still in the list to try again.
-          const reset = passkeyMode && removedMember?.email ? await endInvited(session, removedMember.email, body, { remove: true }) : [];
           if (!passkeyMode && removedMember?.email) await forgetPasskeys(store, removedMember.email).catch((err) => logError('Clearing passkeys of a removed person (passkeys are off)', err));
-          const out = await iamService.removeMember(memberId);
+          const act = () => iamService.removeMember(memberId);
+          // First what they sign in with: if that can't be taken away, they're still in the list to try again.
+          const { out, reset } = passkeyMode && removedMember?.email
+            ? await endAdmin(session, removedMember.email, body, { gone: true }, act)
+            : { out: await act(), reset: [] };
           if (removedMember?.email) await auth.revokeTokensForOwner(removedMember.email).catch(() => 0);
           await recordEdit(session, `removed ${removedMember?.email || memberId} from the team`, { action: 'team-member' });
           await notify('team.memberRemoved', { key: `${memberId}|${Date.now()}`, summary: `${notifyName(session)} removed a ${removedMember?.role === 'admin' ? 'Admin' : 'Member'} from the team.`, path: '/' });

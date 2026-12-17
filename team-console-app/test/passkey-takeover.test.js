@@ -499,3 +499,110 @@ test('an Admin who left in IBM Cloud itself: Manage team says whose passkeys cam
     assert.equal((await by()).admin, false);
   }, t);
 });
+
+const ASLEEP = 'never-came@corp.example';
+const LATER = 'later@corp.example';
+const change = (who, email, body = { role: 'user' }) => who.json(`/api/team/members/IBMid-${email}`, { method: 'PATCH', body });
+const withAsleep = (t) => ({ t, groups: accessGroups({ ...roles, [ASLEEP]: 'admin', [LATER]: 'user' }) });
+/** Runs `act` while IBM Cloud is changing someone's role, then makes the change, or fails it. */
+const duringRoleChange = (groups, act, { fails = false } = {}) => {
+  const { setMemberRole } = groups.iam;
+  groups.iam.setMemberRole = async (...args) => {
+    groups.iam.setMemberRole = setMemberRole;
+    await act();
+    if (fails) throw Object.assign(new Error('IAM said 502'), { statusCode: 502 });
+    return setMemberRole(...args);
+  };
+};
+
+for (const [saved, strip] of Object.entries({
+  'saved now': () => {},
+  'saved before accounts kept the whole chain': (doc) => { for (const a of doc.accounts) delete a.invitedBy?.chain; return doc; }
+})) {
+  test(`resetting someone in the middle doesn’t hide whom an Admin let in behind them (${saved})`, async (t) => {
+    await pair(async ({ a, admin, other, people }) => {
+      const asAsleep = await invited(other, ASLEEP, a);
+      const viaAsleep = await invited(asAsleep, LATER, a);
+      const deepest = await invited(asAsleep, MEMBER, a);
+      await a.store.updatePasskeys((doc) => strip(doc) || null);
+      assert.equal((await reset(other, ASLEEP)).status, 200);
+      assert.equal(await viaAsleep.me(), `user ${LATER}`);
+      const { signIn } = await admin.json('/api/team');
+      assert.deepEqual(signIn.find((p) => p.email === OTHER).invited, [{ email: LATER, by: ASLEEP }, { email: MEMBER, by: ASLEEP }]);
+      const done = await remove(admin, OTHER);
+      assert.deepEqual([done.status, done.reset], [200, [LATER, MEMBER]]);
+      assert.deepEqual([await viaAsleep.me(), await deepest.me()], [401, 401]);
+      assert.deepEqual(await people(), [ADMIN]);
+    }, t, withAsleep(t));
+  });
+}
+
+test('a launch link next to a passkey someone else made, or resetting that someone first, doesn’t hide where it came from', async (t) => {
+  await pair(async ({ a, again, admin, other, clock, people }) => {
+    const asAsleep = await invited(other, ASLEEP, a);
+    // The real person comes in with a launch link: the passkey the other Admin made is still there too.
+    const next = await again({ BOOTSTRAP_TOKEN: 'another-launch-token', BOOTSTRAP_TOKEN_ISSUED_AT: new Date(clock.at).toISOString(), ADMIN_EMAILS: `${ADMIN},${ASLEEP}` });
+    assert.equal((await browser(next).create({ launch: 'another-launch-token', email: ASLEEP })).status, 200);
+    assert.equal(await asAsleep.me(), `admin ${ASLEEP}`);
+    // Resetting the Admin first takes their account away, and still says whom they let in.
+    assert.equal((await reset(admin, OTHER)).status, 200);
+    const { signIn } = await admin.json('/api/team');
+    assert.deepEqual(signIn.find((p) => p.email === OTHER)?.invited, [{ email: ASLEEP, by: OTHER }]);
+    assert.deepEqual((await remove(admin, OTHER)).reset, [ASLEEP]);
+    assert.equal(await asAsleep.me(), 401);
+    assert.deepEqual(await people(), [ADMIN]);
+  }, t, withAsleep(t));
+});
+
+test('while IBM Cloud is taking the Admin role away, they can’t get in as someone else', async (t) => {
+  await pair(async ({ a, b, admin, other, groups, people }) => {
+    const early = await link(other, MEMBER);
+    const asAsleep = await invited(other, ASLEEP, a);
+    const known = await invited(other, LATER, a);
+    groups.roles.set('new@corp.example', 'user');
+    const tried = {};
+    duringRoleChange(groups, async () => {
+      tried.link = await post(twin(other, b), '/api/team/sign-in-link', { email: 'new@corp.example' });
+      tried.behind = await post(twin(asAsleep, b), '/api/team/sign-in-link', { email: 'new@corp.example' });
+      tried.use = await browser(b).create({ invite: early });
+      // The one the Admin vouches for, taken over in the same moment; and the Admin who is doing this, thrown out.
+      tried.takeOver = await reset(twin(asAsleep, b), LATER);
+      tried.again = await post(twin(asAsleep, b), '/api/team/sign-in-link', { email: LATER });
+      tried.back = await remove(twin(other, b), ADMIN);
+      tried.out = await reset(twin(asAsleep, b), ADMIN);
+    });
+    const done = await change(admin, OTHER, { role: 'user', keepSignIn: [LATER] });
+    for (const what of ['link', 'behind', 'use', 'again', 'back']) assert.deepEqual([what, tried[what].status, tried[what].code], [what, 409, 'role_changing']);
+    assert.equal(done.status, 200);
+    assert.ok(done.reset.includes(ASLEEP));
+    assert.deepEqual([await asAsleep.me(), await known.me()], [401, 401]);
+    assert.equal((await people()).some((p) => [ASLEEP, MEMBER, LATER, 'new@corp.example'].includes(p)), false);
+    assert.equal((await browser(b).create({ invite: early })).code, 'invite_gone');
+    assert.deepEqual((await a.store.getPasskeys()).invites, []);
+  }, t, withAsleep(t));
+});
+
+for (const [how, act, fail] of [
+  ['role change', (admin) => change(admin, OTHER), (groups) => duringRoleChange(groups, async () => {}, { fails: true })],
+  ['removal', (admin) => remove(admin, OTHER), (groups) => {
+    const { removeMember } = groups.iam;
+    groups.iam.removeMember = async () => { groups.iam.removeMember = removeMember; throw Object.assign(new Error('IAM said 502'), { statusCode: 502 }); };
+  }]
+]) {
+  test(`a ${how} IBM Cloud refuses leaves the people they invited as they were`, async (t) => {
+    await pair(async ({ a, b, admin, other, groups, people }) => {
+      const asAsleep = await invited(other, ASLEEP, a);
+      const key = await asAsleep.json('/api/mcp-tokens', { method: 'POST', body: { label: 'k', ttlDays: 7 } });
+      assert.equal(key.status, 201);
+      fail(groups);
+      assert.ok((await act(admin)).status >= 500);
+      assert.equal(await asAsleep.me(), `admin ${ASLEEP}`);
+      assert.equal((await a.auth.listMcpTokens()).filter((k) => k.active).length, 1);
+      // Nobody is stopped from inviting any more, and a second try works.
+      assert.equal((await invited(twin(asAsleep, b), LATER, b)).made.status, 200);
+      const done = await act(admin);
+      assert.deepEqual([done.status, done.reset], [200, [ASLEEP, LATER]]);
+      assert.equal((await people()).includes(ASLEEP), false);
+    }, t, withAsleep(t));
+  });
+}
