@@ -290,14 +290,14 @@ const MODES = ['passkey', 'app-id'];
 async function pair(signinMethod, fn, t) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'evibes-guard-'));
   for (const level of ['log', 'error', 'warn']) t.mock.method(console, level, () => {});
-  const common = { storageMode: 'local', localDataDir: dir, signinMethod, shareSecret: 'share', adminEmail: OWNER, shareMode: 'users', colleagueAccess: 'invite', dataEnabled: true };
+  const common = { storageMode: 'local', localDataDir: dir, signinMethod, shareSecret: 'share', adminEmail: OWNER, shareMode: 'users', colleagueAccess: 'invite', dataEnabled: true }; // pragma: allowlist secret
   const open = [];
   const start = async (more) => {
     const srv = await listen(createApp({ ...common, ...more }));
     open.push(srv);
     return srv;
   };
-  const studio = { appRole: 'studio', sessionSecret: 'session', publicBaseUrl: STUDIO, siteOrigin: SITE, bootstrapToken: 'launch', bootstrapTokenIssuedAt: new Date().toISOString() };
+  const studio = { appRole: 'studio', sessionSecret: 'session', publicBaseUrl: STUDIO, siteOrigin: SITE, bootstrapToken: 'launch', bootstrapTokenIssuedAt: new Date().toISOString() }; // pragma: allowlist secret
   const cookieName = signinMethod === 'passkey' ? '__Host-ev_session' : 'ev_session';
   try {
     const [a, b] = [await start(studio), await start(studio)];

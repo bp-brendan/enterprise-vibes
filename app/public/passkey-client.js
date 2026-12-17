@@ -68,7 +68,7 @@
     try {
       res = await fetch(`/api/auth/passkey/${action}`, {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: 'same-origin', // pragma: allowlist secret
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(body)
       });

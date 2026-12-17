@@ -65,7 +65,7 @@ export async function postPasskey(action, body = {}) {
   try {
     res = await fetch(`/auth/passkey/${action}`, {
       method: 'POST',
-      credentials: 'same-origin',
+      credentials: 'same-origin', // pragma: allowlist secret
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body)
     });

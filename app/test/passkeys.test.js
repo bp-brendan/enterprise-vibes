@@ -19,7 +19,7 @@ async function studio(fn, { config = {}, deps = {}, t } = {}) {
   const clock = { at: Date.now(), now: () => clock.at };
   const lines = [];
   if (t) for (const level of ['log', 'error', 'warn']) t.mock.method(console, level, (...args) => lines.push(args.join(' ')));
-  const common = { storageMode: 'local', localDataDir: dir, signinMethod: 'passkey', shareSecret: 'share-secret', sessionSecret: 'session-secret', usersCacheMs: 0, passkeysCacheMs: 0, ...config };
+  const common = { storageMode: 'local', localDataDir: dir, signinMethod: 'passkey', shareSecret: 'share-secret', sessionSecret: 'session-secret', usersCacheMs: 0, passkeysCacheMs: 0, ...config }; // pragma: allowlist secret
   const open = [];
   const start = async (more = {}, moreDeps = {}) => {
     const srv = await listen(createApp({
