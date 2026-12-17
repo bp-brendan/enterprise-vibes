@@ -6,7 +6,7 @@ process.on('unhandledRejection', (reason) => {
   logError('Unhandled promise rejection', reason instanceof Error ? reason : new Error(String(reason)));
 });
 
-const { server, config, storage } = createApp();
+const { server, config, storage, deploy } = createApp();
 
 // The studio seeds the starter site on boot, so a fresh deployment's site app (read-only; it never seeds)
 // has pages to serve before anyone opens the studio. It also seeds on first use if every retry fails.
@@ -14,6 +14,7 @@ if (config.appRole === 'studio') {
   seedWorkspaceOnBoot(storage, {
     onError: (err, attempt) => logError(`Seeding the workspace on startup failed (attempt ${attempt})`, err)
   }).catch((err) => logError('Seeding the workspace on startup failed', err));
+  deploy.sealStoredSecret().catch((err) => logError('Encrypting the stored webhook secret failed (it is tried again at the next start)', err));
 }
 
 server.listen(config.port, '0.0.0.0', () => {

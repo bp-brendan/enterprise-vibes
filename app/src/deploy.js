@@ -3,6 +3,7 @@
 // the snapshot history, the Carbon gate and the data-backup rules all apply unchanged.
 import crypto from 'node:crypto';
 import { httpError, logError } from './errors.js';
+import { createSecretBox } from './secret-box.js';
 import { extractTarGz, normalizeSubfolder } from './tar.js';
 import { MAX_UNCOMPRESSED_BYTES, MAX_ZIP_FILES } from './zip.js';
 
@@ -77,6 +78,8 @@ export function parseDeployInfo(body, fallbackRepo) {
 export function deploySummary({ repo, commit, ref }) {
   return `Deployed from ${repo}${commit ? `@${commit.slice(0, 7)}` : ''}${ref ? ` (${ref})` : ''}`;
 }
+
+const RECONNECT = "The studio can't read this webhook's secret any more, because its SESSION_SECRET changed. Connect the repo again: in the studio, open Upload, Connect a repo, click Regenerate secret, and paste the new secret into the webhook in GitHub.";
 
 /** Stable, CI-friendly error body: always { ok:false, error, code, errors:[{message,…}] }. */
 export function deployErrorBody(err) {
@@ -229,6 +232,25 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
   }
 
   // ---------- watch a public GitHub repo ----------
+  // GitHub signs with a secret the studio has to know as it is. The site app can read the bucket, so it's kept encrypted.
+  const box = createSecretBox({ sessionSecret: config.sessionSecret, purpose: 'repo-webhook-secret' });
+  const withSealedSecret = ({ secret, ...w }) => (typeof secret === 'string' ? { ...w, sealed: box.seal(secret) } : w);
+  /** The webhook's secret. Null when SESSION_SECRET isn't the one it was saved with: the repo has to be connected again. */
+  const secretOf = (w) => (typeof w?.secret === 'string' ? w.secret : w?.sealed ? box.open(w.sealed) : null);
+
+  const updateWatch = (mutator) => storage.updateRepoWatch(async (current) => {
+    const next = await mutator(current);
+    return next ? withSealedSecret(next) : next;
+  });
+
+  /** At start: encrypts a secret that an earlier version kept as it was. */
+  async function sealStoredSecret() {
+    const watch = await storage.getRepoWatch();
+    if (!watch) return;
+    if (typeof watch.secret === 'string') await updateWatch((current) => current || undefined);
+    else if (secretOf(watch) === null) logError('Watching a repo', new Error(RECONNECT));
+  }
+
   function publicWatch(w, { includeSecret = false } = {}) {
     if (!w) return null;
     return {
@@ -240,7 +262,8 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
       updatedAt: w.updatedAt,
       secretSetAt: w.secretSetAt,
       lastDelivery: w.lastDelivery || null,
-      ...(includeSecret ? { secret: w.secret } : {})
+      ...(secretOf(w) === null ? { reconnect: true } : {}),
+      ...(includeSecret ? { secret: secretOf(w) } : {})
     };
   }
 
@@ -286,7 +309,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
     return base64Url(crypto.randomBytes(32));
   }
 
-  /** Creates or updates the watched repo. A new watch (or a different repo) always gets a new secret. */
+  /** Creates or updates the watched repo. A new watch, a different repo or one to connect again always gets a new secret. */
   async function setWatch(body) {
     const repo = String(body?.repo || '').trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
     if (!GITHUB_REPO_RE.test(repo) || repo.includes('..')) throw httpError(400, 'Enter the repo as owner/name, for example "my-org/my-site".');
@@ -297,16 +320,17 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
     const canonical = await checkPublicRepo(repo, branch);
     const iso = new Date(now()).toISOString();
     let created = false;
-    const saved = await storage.updateRepoWatch((current) => {
+    const saved = await updateWatch((current) => {
       const sameRepo = current && current.repo.toLowerCase() === canonical.toLowerCase();
-      created = !sameRepo;
+      const secret = sameRepo ? secretOf(current) : null;
+      created = !secret;
       return {
         repo: canonical,
         branch,
         subfolder,
         note,
-        secret: sameRepo ? current.secret : newSecret(),
-        secretSetAt: sameRepo ? current.secretSetAt : iso,
+        secret: secret || newSecret(),
+        secretSetAt: secret ? current.secretSetAt : iso,
         createdAt: sameRepo ? current.createdAt : iso,
         updatedAt: iso,
         lastDelivery: sameRepo ? current.lastDelivery || null : null,
@@ -319,7 +343,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
 
   async function regenerateSecret() {
     const iso = new Date(now()).toISOString();
-    const saved = await storage.updateRepoWatch((current) => {
+    const saved = await updateWatch((current) => {
       if (!current) throw httpError(404, 'No repo is being watched.');
       return { ...current, secret: newSecret(), secretSetAt: iso, updatedAt: iso };
     });
@@ -327,7 +351,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
   }
 
   async function removeWatch() {
-    await storage.updateRepoWatch(() => null);
+    await updateWatch(() => null);
     return { ok: true };
   }
 
@@ -342,7 +366,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
   /** Merges `result` into lastDelivery (and optional extra watch fields). Never throws. */
   async function recordDelivery(result, extra = () => ({})) {
     try {
-      await storage.updateRepoWatch((current) => (current ? { ...current, ...extra(current), lastDelivery: { at: new Date(now()).toISOString(), ...result } } : undefined));
+      await updateWatch((current) => (current ? { ...current, ...extra(current), lastDelivery: { at: new Date(now()).toISOString(), ...result } } : undefined));
     } catch (err) {
       logError('Recording the webhook result failed', err);
     }
@@ -435,7 +459,9 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
   async function handleGithubHook({ rawBody, event, signature, contentType, deliveryId }) {
     const watch = await storage.getRepoWatch();
     if (!watch) return { status: 404, body: { ok: false, code: 'not_configured', error: 'No repo is being watched by this studio.', errors: [{ message: 'No repo is being watched by this studio.' }] } };
-    if (!signatureMatches(watch.secret, rawBody, signature)) {
+    const secret = secretOf(watch);
+    if (secret === null) return { status: 503, body: { ok: false, code: 'reconnect', error: RECONNECT, errors: [{ message: RECONNECT }] } };
+    if (!signatureMatches(secret, rawBody, signature)) {
       return { status: 401, body: { ok: false, code: 'bad_signature', error: 'Invalid or missing X-Hub-Signature-256.', errors: [{ message: 'Invalid or missing X-Hub-Signature-256.' }] } };
     }
     const ev = String(event || '').toLowerCase();
@@ -460,7 +486,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
     // Duplicates (GitHub redelivery, or the same commit pushed again) are answered 200 without using quota.
     const delivery = cleanText(deliveryId, 80) || null;
     let duplicate = null;
-    const accepted = await storage.updateRepoWatch((current) => {
+    const accepted = await updateWatch((current) => {
       if (!current || current.repo !== watch.repo) return undefined;
       const recent = Array.isArray(current.recentDeliveries) ? current.recentDeliveries : [];
       if (delivery && recent.includes(delivery)) {
@@ -501,6 +527,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
     regenerateSecret,
     removeWatch,
     handleGithubHook,
+    sealStoredSecret,
     signatureMatches,
     idle
   };

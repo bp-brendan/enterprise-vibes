@@ -19,7 +19,7 @@ A few values must exist at runtime. Terraform generates or receives them and kee
 
 | Secret | Product | Purpose |
 | --- | --- | --- |
-| Session secret | Both | Signs session cookies and short-lived state |
+| Session secret | Both | Signs session cookies and short-lived state. In Clubhouse also the source of the key that encrypts a watched repo's webhook secret. Only the studio app has it, never the site app |
 | One-time launch token | Both | The first sign-in and recovery (`rotate_bootstrap_token` issues a new one) |
 | App ID client secret (only with `signin_method = "app-id"`) | Both | Sign-in through App ID |
 | GitHub token (optional) | Workplane | Fine-grained token for `team_repo` only (Contents and Pull requests). This is the one deliberate exception to "no stored keys": GitHub has no IBM Trusted Profile equivalent. Leave it empty and Workplane only reads a public repo. |

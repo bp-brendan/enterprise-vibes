@@ -215,7 +215,8 @@ test('only sessionGuard.js reads the epoch or signs a session', async () => {
     'site-auth.js' // the ticket and cookie for the tools, with a secret that can't sign a studio session; carries the stamp
   ]);
   assert.deepEqual(await uses(/\bguard\.issue\(/), ['auth.js']);
-  assert.deepEqual(await uses(/SESSION_SECRET|sessionSecret/), ['auth.js', 'config.js', 'server.js', 'share.js', 'site-auth.js']);
+  // secret-box.js derives a key of its own from it (HKDF), to encrypt the webhook secret for deploy.js.
+  assert.deepEqual(await uses(/SESSION_SECRET|sessionSecret/), ['auth.js', 'config.js', 'deploy.js', 'secret-box.js', 'server.js', 'share.js', 'site-auth.js']);
 });
 
 /** Every route that isn't a read, from the source: { method, path }. `left`: lines it couldn't place. */

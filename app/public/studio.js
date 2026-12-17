@@ -3177,7 +3177,9 @@
       else if (last.ok) lastText = ` Last deploy ${formatWhen(last.at)}: ${sha7}, ${last.files} files.`;
       else lastText = ` Last push ${sha7} ${formatWhen(last.at)} failed: ${last.error}`;
     }
-    repoEls.watchStatus.textContent = where + lastText;
+    repoEls.watchStatus.textContent = watch.reconnect
+      ? `${where} Pushes don't deploy any more: the studio can't read this webhook's secret, because its SESSION_SECRET changed. Click Regenerate secret, then paste the new one into the webhook in GitHub.`
+      : where + lastText;
   }
 
   function showSecret(watch) {

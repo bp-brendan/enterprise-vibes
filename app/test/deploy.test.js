@@ -571,8 +571,7 @@ test('webhook: public-repo check, signature, ping, ignored events and branches, 
     assert.notEqual(regen.watch.secret, secret);
     assert.equal((await hook(srv, '{}', { event: 'ping', secret })).status, 401);
     assert.equal((await hook(srv, '{}', { event: 'ping', secret: regen.watch.secret })).status, 200);
-    const stored = JSON.parse(await fs.readFile(path.join(srv.dir, '_meta', 'repo-watch.json'), 'utf8'));
-    assert.equal(stored.secret, regen.watch.secret, 'raw secret kept in _meta (HMAC needs it)');
+    assert.equal((await fs.readFile(path.join(srv.dir, '_meta', 'repo-watch.json'), 'utf8')).includes(regen.watch.secret), false, 'never in _meta as it is');
 
     // Agent tokens can't touch the watch; stopping it disables the hook.
     const agent = await (await owner(srv, '/api/agent/tokens', { method: 'POST', body: { label: 'bot', ttlDays: 7 } })).json();
@@ -580,6 +579,55 @@ test('webhook: public-repo check, signature, ping, ignored events and branches, 
     assert.equal((await owner(srv, '/api/deploy/watch', { method: 'DELETE' })).status, 200);
     assert.equal((await hook(srv, '{}', { event: 'ping', secret: regen.watch.secret })).status, 404);
   });
+});
+
+test('webhook secret: whoever reads the bucket, as the public site may, can not use it; one kept as it is gets encrypted at the next start', async () => {
+  const gh = githubMock({ tarball: makeTarGz([{ name: `site-${SHA}/index.html`, data: PAGE }]) });
+  await withServer({ shareSecret: 'what-the-site-app-has' }, { fetchImpl: gh.fetchImpl }, async (srv) => { // pragma: allowlist secret
+    const file = path.join(srv.dir, '_meta', 'repo-watch.json');
+    const watch = () => owner(srv, '/api/deploy/watch', { method: 'PUT', body: { repo: 'octo/site', branch: 'main' } }).then((r) => r.json());
+    const { secret } = (await watch()).watch;
+    const inBucket = async () => JSON.parse(await fs.readFile(file, 'utf8'));
+    const stored = await inBucket();
+    for (const form of [secret, Buffer.from(secret).toString('base64'), Buffer.from(secret).toString('hex')]) assert.equal(JSON.stringify(stored).includes(form), false);
+    assert.equal((await hook(srv, '{}', { event: 'ping', secret })).status, 200);
+    // Every saved change keeps it that way, and a large push from GitHub is taken.
+    const large = pushPayload({ commits: [{ message: 'x'.repeat(3_000_000) }] });
+    assert.equal((await hook(srv, large, { secret })).status, 202);
+    await srv.deploy.idle();
+    assert.equal((await fs.readFile(file, 'utf8')).includes(secret), false);
+
+    // From a version that kept it as it was.
+    const { sealed, ...rest } = await inBucket();
+    assert.ok(sealed);
+    await fs.writeFile(file, JSON.stringify({ ...rest, secret }));
+    const again = createApp({ ...srv.config }, { fetchImpl: gh.fetchImpl });
+    await again.deploy.sealStoredSecret();
+    assert.equal((await fs.readFile(file, 'utf8')).includes(secret), false);
+    assert.equal((await hook(srv, '{}', { event: 'ping', secret })).status, 200);
+
+    // Another SESSION_SECRET: it can't be read, and everything says what to do.
+    const other = createApp({ ...srv.config, sessionSecret: 'another-session-secret' }, { fetchImpl: gh.fetchImpl }); // pragma: allowlist secret
+    await other.deploy.sealStoredSecret();
+    const body = Buffer.from('{}');
+    const refused = await other.deploy.handleGithubHook({ rawBody: body, event: 'ping', signature: sign(secret, body) });
+    assert.deepEqual([refused.status, refused.body.code], [503, 'reconnect']);
+    assert.match(refused.body.error, /connect the repo again/i);
+    assert.equal((await other.deploy.getWatch()).reconnect, true);
+    const back = await other.deploy.setWatch({ repo: 'octo/site', branch: 'main' });
+    assert.equal(back.secretShown, true);
+    assert.equal(back.watch.reconnect, undefined);
+    assert.equal((await other.deploy.handleGithubHook({ rawBody: body, event: 'ping', signature: sign(back.watch.secret, body) })).status, 200);
+  });
+});
+
+test('SESSION_SECRET is for the studio alone: the site app is never given it', async () => {
+  const tf = await fs.readFile(new URL('../../solutions/quickstart/main.tf', import.meta.url), 'utf8');
+  const app = (name) => tf.slice(tf.indexOf(`resource "ibm_code_engine_app" "${name}"`)).split(/\n}\n/)[0];
+  assert.match(app('studio'), /"SESSION_SECRET"/);
+  const site = app('site').replace(/#.*$/gm, '');
+  assert.match(site, /"SHARE_SECRET"/);
+  assert.doesNotMatch(site, /SESSION_SECRET|session_secret|secret_full_reference/);
 });
 
 test('webhook: private repos are refused at setup; Carbon failures and bad tarballs are reported as JSON', async () => {

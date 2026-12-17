@@ -9,7 +9,7 @@ There are two ways to connect:
 | Private repos | Yes | No |
 | Build step (`npm run build`, etc.) | Yes | No: the files in the repo are published as they are |
 | What you add to GitHub | A secret and a workflow file | A webhook |
-| What the studio stores | A hash of the deploy key | The repo name, branch, folder and the webhook secret |
+| What the studio stores | A hash of the deploy key | The repo name, branch, folder and the webhook secret, encrypted |
 
 ---
 
@@ -92,6 +92,8 @@ What happens on a push:
 
 The panel shows the last push and its outcome: *deploying* (accepted), *deployed* (commit and file count) or *failed* (with the reason, for example a rate limit, a Carbon error or a bad archive). The outcome is stored in the bucket, so it survives restarts and scale to zero. GitHub's **Recent Deliveries** list shows only that the push was accepted; check the panel for the result.
 
+**"The studio can't read this webhook's secret any more"?** The deployment's `SESSION_SECRET` changed, and the stored secret can't be decrypted without the old one. Pushes don't deploy until you connect the repo again: click **Regenerate secret** and paste the new secret into the webhook in GitHub.
+
 **Stop watching** turns the webhook off in the studio; remove it in GitHub too.
 
 ---
@@ -99,7 +101,7 @@ The panel shows the last push and its outcome: *deploying* (accepted), *deployed
 ## Limits
 
 - **Each deploy replaces the whole site.** Files that aren't in the upload are removed from the live site. `index.html` is required (if there isn't one, the first `.html` file becomes it).
-- **Size:** at most 100 files and 15 MB unpacked; the upload request is at most 20 MB, which leaves room for a zip of about 14.5 MB once base64-encoded. A watched repo's download is capped at 15 MB compressed and 15 MB unpacked (the whole archive, not just your subfolder).
+- **Size:** at most 100 files and 15 MB unpacked; the upload request is at most 20 MB, which leaves room for a zip of about 14.5 MB once base64-encoded, and has 100 seconds to arrive. A watched repo's download is capped at 15 MB compressed and 15 MB unpacked (the whole archive, not just your subfolder).
 - **Allowed files:** `.html .htm .css .js .mjs .json .svg .png .jpg .jpeg .gif .webp .ico .txt .md .woff .woff2 .xml`.
 - **Snapshots:** the last 15 are kept, deploys included. A busy repo can push older edits out of the history, so **Export ZIP** before big changes.
 - **Rate limits:** one deploy a minute for each deploy key (and one a minute for the webhook), and 30 a day for the whole studio (a rolling 24 hours). An attempt counts once its fields check out, even if the ZIP or the Carbon check then refuses it; a request with a bad `commit`, `ref` or file type doesn't count. Limits are stored in the bucket, so restarts don't reset them.
@@ -110,7 +112,7 @@ The panel shows the last push and its outcome: *deploying* (accepted), *deployed
 
 - **A deploy key can do two things only:** upload a whole site (`.zip` or `.html`) and list versions. Every other route, including MCP, file edits and deletes, restores, exports, sharing, People, Data, the AI assistant, posture and the agent guide, answers `403`. Only you, signed in to the studio, can create or revoke deploy keys; agent tokens and deploy keys can't.
 - **Keys are stored as SHA-256 hashes** (`_meta/deploy-keys.json`), like agent tokens. A leaked key can replace your site until you revoke it; every deploy is a snapshot you can restore.
-- **The webhook secret is stored as is** in `_meta/repo-watch.json` in your private bucket, because checking GitHub's HMAC signature needs the original secret (a hash wouldn't do). Only this deployment's two trusted profiles can read that object (the studio's and, read-only, the site's), and the site app never serves `_meta/`. With it, someone could make the studio publish any commit GitHub serves for that repo, including one from a fork, but nothing else. If you think it has leaked, click **Regenerate secret**.
+- **The webhook secret is stored encrypted** in `_meta/repo-watch.json` in your private bucket (AES-256-GCM). Checking GitHub's signature needs the secret itself, so a hash wouldn't do. The key comes from `SESSION_SECRET`, which only the studio has: the site app can read the bucket, but not this secret. An earlier version stored it unencrypted; the studio encrypts it at its next start. To be sure nobody kept a copy, click **Regenerate secret** once after that update. With the secret, someone could make the studio publish any commit GitHub serves for that repo, including one from a fork, but nothing else. If you think it has leaked, click **Regenerate secret**.
 - **No GitHub token is stored or used.** The public-repo check uses GitHub's unauthenticated API, and the download uses the public `codeload.github.com` address.
 - **Pinned commits:** the webhook deploys the commit named in the signed push, so a later push can't swap what gets published mid-deploy.
 - In Carbon `enforce` mode, a failing deploy publishes nothing, like any other save.

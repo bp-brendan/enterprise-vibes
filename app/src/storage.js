@@ -1359,7 +1359,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     });
   }
 
-  /** The watched public GitHub repo, or null. Holds the raw webhook secret (HMAC needs it). */
+  /** The watched public GitHub repo, or null. Its webhook secret is encrypted (deploy.js). */
   async function getRepoWatch() {
     const data = await readJson('_meta/repo-watch.json', null);
     return data && typeof data === 'object' && !Array.isArray(data) && data.repo ? data : null;
