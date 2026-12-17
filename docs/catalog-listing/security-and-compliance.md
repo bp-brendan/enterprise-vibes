@@ -17,29 +17,43 @@ Reviewing Workplane instead? See [its access guide](../access-lifecycle.md).
 
 ## 2. Only the owner can sign in
 
-**What you get:** one owner, no self sign-up, and a sign-in that fails closed.
+**What you get:** one owner who signs in with a passkey (Face ID, Touch ID, security key or device PIN), no passwords, no self sign-up, and a sign-in that fails closed.
+
+### Passkeys (default)
+
+- **Creating one needs proof.** Only the one-time launch link (owner), a one-time invite link (a colleague, for the tools only) or a passkey sign-in less than 10 minutes old (a second device) can add a passkey. Knowing an email address is never enough.
+- **Checked on the server, every time:** a fresh single-use challenge, the exact studio address, the signature, and that the device unlocked itself (face, finger or PIN). A passkey belongs to the studio's exact address, so it can't be used on a look-alike page.
+- **What is stored:** the public key, its name and when it was used, in the site bucket (`_meta/passkeys.json`). Never a password, biometric or private key. Invite and launch links are stored only as SHA-256 hashes.
+- **Links stay out of request logs.** The secret is after the `#` in the link, which browsers don't send to the server. Opening a link doesn't use it up; saving the passkey does, in one step, so two people can't both use it.
+- **Fails closed.** If the passkey list can't be read or is damaged, everyone is refused, launch links included. How an account admin recovers: [README](../../README.md#nobody-can-sign-in-and-a-new-launch-link-doesnt-work-either).
+- **No App ID resource, access policy or setting exists in this mode.**
+
+### App ID (`signin_method = "app-id"`, company SSO, or an existing App ID instance)
 
 - App ID (`graduated-tier`) with owner sign-in by Google and/or Cloud Directory email and password (`owner_signin`, default both): self sign-up off, Facebook sign-in off, themed login page, optional email MFA (`owner_mfa`). The studio accepts only Cloud Directory or Google tokens carrying the owner's email (Google's must not be unverified). The unauthenticated set-password button takes no address and only emails the owner, rate-limited; it relies on the studio's App ID `Writer` policy (dropped with `owner_signin = "google"`).
 - **Company SSO (SAML, optional, off by default).** A SAML token (`amr` contains `saml`) is accepted only while App ID's SAML provider is active, which the studio reads from `GET /config/idps/saml` with its trusted profile (cached 60 s; any read failure refuses SAML sign-ins), and only with an email that matches the owner (or, for Internal Tools, the invite list). `email_verified` is not required for SAML because the company identity provider asserts the email; Facebook, anonymous, IBMid and custom tokens stay refused. See [sso.md](../sso.md).
 - OIDC Authorization Code + PKCE. State, PKCE verifier and nonce live in a short-lived, signed, browser-bound cookie, so a sign-in started in another browser is rejected.
 - The `id_token` is verified: RS256 signature against App ID's published keys, issuer, audience, expiry, issued-at time and nonce. Its email must match the owner email (timing-safe compare). An email App ID reports as unverified is accepted only for that exact owner email signing in through Cloud Directory (`amr` contains `cloud_directory`), because users created through the management API can be unverified; unverified emails from any other provider are refused.
 - **Fail-closed owner:** the owner is `ADMIN_EMAIL` or, if empty, the email claimed once in the studio. While no owner is set, App ID sign-in is refused.
+
+### Sessions, either way
+
 - Sessions: HMAC-signed, `HttpOnly`, `SameSite=Lax`, `Secure` cookie, 12-hour lifetime. **Sign Out** bumps a stored session epoch, which invalidates every outstanding **studio** session cookie, not just the current one. It doesn't end a hosted-tool sign-in on the site address, which lasts up to 8 hours.
 
 ## 3. The one-time launch link
 
 - Terraform creates a 40-character random `BOOTSTRAP_TOKEN` in a Code Engine secret and the sensitive `studio_launch_url` output.
-- Opening the link shows a confirmation page with a **Continue to studio** button. Only the button's `POST` (same-origin checked) uses up the token, so link-preview bots and email scanners can't burn it.
-- The token is checked with a timing-safe compare and marked used in the bucket (`_meta/bootstrap.json`, which stores a SHA-256 hash of the token, never the token), so it can't be replayed across restarts or replicas.
+- With passkeys, opening the link shows **Create your passkey**, and only saving the passkey uses up the link. With App ID, it shows a **Continue to studio** button, and only the button's `POST` (same-origin checked) does. Link-preview bots and email scanners can't burn it either way.
+- The token is checked with a timing-safe compare and marked used in the bucket (as a SHA-256 hash, never the token), so it can't be replayed across restarts or replicas.
 - **It expires 7 days after it was issued**, so a link nobody used doesn't stay valid. Terraform records the issue time with the token (`time_static.bootstrap_issued`) and the app checks it against the server's clock; nothing in the request can extend it. A missing or invalid time counts as expired. On deployments made before this existed, the 7 days start at the upgrade.
-- Setting `rotate_bootstrap_token` in Projects generates a new token with its own 7 days. Because the marker records which token used the link, the new token works once; the old one stays invalid. Only someone who can change and deploy the Projects configuration can do this, and such a person can already change `admin_email`. It is also the way back in for an owner who can't sign in. Clearing the input after it was set also issues a new link.
+- Setting `rotate_bootstrap_token` in Projects generates a new token with its own 7 days. Because the marker records which token used the link, the new token works once; the old one stays invalid. Only someone who can change and deploy the Projects configuration can do this, and such a person can already change `admin_email`. It is also the way back in for an owner who can't sign in. Clearing the input after it was set also issues a new link, and so does changing the sign-in method.
 - A new link doesn't end sessions the old one started (up to 12 hours). If a link may have been stolen, also end every session: **Sign Out** in the studio, or **Sign everyone out** (Admins, profile menu) in Workplane.
-- Workplane's `workplane_launch_url` works the same way: a button, one use, 7 days, and its own `rotate_bootstrap_token`. It signs in as an Admin.
-- **No password in the outputs.** App ID needs a password to create the owner's user, so Terraform generates a random one and never prints or outputs it; like every generated secret it is in the Terraform state. The owner signs in with Google or sets their own password, which a redeploy leaves alone. `rotate_admin_password` replaces the current password with another random one nobody can see.
+- Workplane's `workplane_launch_url` works the same way: one use, 7 days, and its own `rotate_bootstrap_token`. It is for an Admin.
+- **No password in the outputs.** With passkeys there is no password. App ID needs a password to create the owner's user, so Terraform generates a random one and never prints or outputs it; like every generated secret it is in the Terraform state. The owner signs in with Google or sets their own password, which a redeploy leaves alone. `rotate_admin_password` replaces the current password with another random one nobody can see.
 
-## 4. First-run owner claim
+## 4. First-run owner claim (App ID only)
 
-When Projects deploys with a trusted profile or service ID, there is no email to use. Then:
+With passkeys, whoever opens the launch link first and saves a passkey is the owner; the email is only a label, needed for Internal Tools. With App ID, when Projects deploys with a trusted profile or service ID, there is no email to use. Then:
 
 - After the launch link, the studio offers **Set up sign-in**. The signed-in owner enters an email once; a lock makes the claim one-time and race-free.
 - The studio creates the App ID Cloud Directory user and shows a generated 20-character password once.
@@ -48,9 +62,9 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 ## 5. No stored cloud API keys
 
 - Both apps set `run_compute_resource_token_enabled`. Code Engine mounts a short-lived token that the app exchanges at IAM (`grant_type=urn:ibm:params:oauth:grant-type:cr-token`) for its own trusted profile (`cr_type = "CE"`, `component_type = "application"`).
-- **Studio profile:** COS `Writer` on **the site bucket only** (list, read, write, delete objects; no bucket create or delete), watsonx.ai Runtime `Viewer` + `Writer` on its instance (inference only), and App ID `Writer` on its own instance while it is needed (first-run claim, set-your-password email unless `owner_signin = "google"`, colleague invites), otherwise App ID `Reader` (to check whether company SSO is on).
+- **Studio profile:** COS `Writer` on **the site bucket only** (list, read, write, delete objects; no bucket create or delete), watsonx.ai Runtime `Viewer` + `Writer` on its instance (inference only), and, only with App ID sign-in, App ID `Writer` on its own instance while it is needed (first-run claim, set-your-password email unless `owner_signin = "google"`, colleague invites), otherwise App ID `Reader` (to check whether company SSO is on).
 - **Site profile:** COS `Content Reader` on the site bucket only, plus Cloudant `Writer` on this deployment's database when Vibes Data is on.
-- Secrets that do exist (`SESSION_SECRET`, `SHARE_SECRET`, `BOOTSTRAP_TOKEN`, App ID client secret) are in a Code Engine secret, never in outputs except the sensitive launch URL.
+- Secrets that do exist (`SESSION_SECRET`, `SHARE_SECRET`, `BOOTSTRAP_TOKEN`, and with App ID its client secret) are in a Code Engine secret, never in outputs except the sensitive launch URL.
 
 ## 6. Network rule (on by default)
 
@@ -86,9 +100,9 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 **What you get:** colleagues can use your hosted tools without ever getting studio access, and saved data follows the rules you set.
 
 - **Separate sign-in for the site.** A colleague's sign-in ends in a site-only cookie (`ev_site_user`: `HttpOnly`, `SameSite=Lax`, host-only, 8 hours), signed with the share key the site app holds, with its own purpose label. The site app still never holds `SESSION_SECRET`, so it can't create studio sessions; the studio ignores the site cookie and the site ignores the studio cookie.
-- **Ticket hand-off.** After App ID sign-in the studio issues a ticket that names the person and role, expires after 60 seconds, is single-use, and is bound to the browser that started the sign-in (a hash of a nonce kept in a site cookie), so a leaked ticket URL can't be replayed elsewhere. Return paths are same-site only.
-- **Fail-closed allow-list.** Only the owner and emails on the invite list (`_meta/users.json`) get a ticket; an unreadable list admits only the owner. Every request re-checks the list (cached at most 30 seconds), so removed colleagues lose access within 30 seconds. Colleague accounts created by the studio may be unverified in App ID; they are accepted only through Cloud Directory, because the colleague set their password from the email App ID sent.
-- **Colleagues never reach the studio.** Studio sign-in still requires the owner email; `/api/*`, MCP, agent tokens, People and Data APIs and `/api/vibe` all need the owner's studio session or the owner's agent token.
+- **Ticket hand-off.** After sign-in the studio issues a ticket that names the person and role, expires after 60 seconds, is single-use, and is bound to the browser that started the sign-in (a hash of a nonce kept in a site cookie), so a leaked ticket URL can't be replayed elsewhere. Return paths are same-site only.
+- **Fail-closed allow-list.** Only the owner and emails on the invite list (`_meta/users.json`) get a ticket; an unreadable list admits only the owner. Every request re-checks the list (cached at most 30 seconds), so removed colleagues lose access within 30 seconds. With passkeys, a removed colleague's passkey signs nobody in. With App ID, colleague accounts created by the studio may be unverified; they are accepted only through Cloud Directory, because the colleague set their password from the email App ID sent.
+- **Colleagues never reach the studio.** Studio sign-in still requires the owner; `/api/*`, MCP, agent tokens, People and Data APIs and `/api/vibe` all need the owner's studio session or the owner's agent token.
 - **Data rules on the server.** Every `/_data` request goes through one rules check (`private`, `users-read`, `users-write`, `submit-only`, `public-read`). The server sets `_owner`, `_created` and `_updated`; people change or delete only their own items unless the rule allows otherwise; unknown collections don't exist. Requests must be same-origin JSON; queries are built from a whitelisted subset (equality on top-level fields, one sort field, limit ≤ 100), so no client JSON reaches Cloudant's query language. Items are capped at 64 KB, collections at 50, and each person's requests are rate-limited.
 - **IAM only.** The Cloudant instance has no legacy credentials. Both trusted profiles get **Writer** on this deployment's database only (document read/write, no index or database management).
 - **Backups stay private.** `_vibes/data.json` in an Export ZIP is never published as a site file when the ZIP is uploaded, and the Revibe bundle never includes data.

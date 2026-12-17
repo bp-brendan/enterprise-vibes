@@ -12,8 +12,8 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
 
 ## What you get
 
-- **A studio only you can sign in to.** Upload, edit, preview at phone, tablet or desktop widths, and publish with one save. The studio itself works on phones and tablets.
-  <sub>IBM Cloud Code Engine · IBM Cloud App ID (sign-up turned off, one owner)</sub>
+- **A studio only you can sign in to, with your passkey** (Face ID, Touch ID, security key or device PIN). No password. Upload, edit, preview at phone, tablet or desktop widths, and publish with one save. The studio itself works on phones and tablets.
+  <sub>IBM Cloud Code Engine · passkeys checked by the studio itself · IBM Cloud App ID if you need company SSO</sub>
 - **Share without going public.** By default your site is reachable only through links you create. Each link expires (1, 7, 30 or 90 days) and can be revoked. A *Revibe* link also lets people read the source and download a copy to remix. See the [sharing guide](docs/sharing.md).
   <sub>A second Code Engine app serves your pages on their own web address, apart from the studio</sub>
 - **An AI assistant that shows its changes.** Ask for an edit and it goes live with a line-by-line diff (+/−) and an **Undo**. Turn off **Apply changes automatically** to review each diff first and choose **Apply & Deploy** or **Reject**. A change to the menu, header or footer that your pages share is asked for once and goes to every page in one save. A meter shows how much of the free monthly allowance you have used.
@@ -34,13 +34,13 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
 
 **Build the small tools your team keeps asking for, and let colleagues use them by signing in.** Pick the **Internal Tools Studio** flavor and you get:
 
-- **Tools your colleagues sign in to, without ever seeing your studio.** Invite people by email in the studio's **⋮ → People** panel; App ID emails them a link to set a password. Removing someone ends their access within 30 seconds.
+- **Tools your colleagues sign in to, without ever seeing your studio.** Invite people in the studio's **⋮ → People** panel: you get a one-time link, good for 7 days, to copy and send. They open it and create a passkey. Removing someone ends their access within 30 seconds.
 - **Saved data with rules you set.** Pages save items into collections through a small API on the site (`_data/`), with a ready-made browser client. Choose per collection: only you, colleagues read, colleagues write their own, submit-only (a form nobody else can read), or public read.
 - **Two tools to start from:** a request form with your review table, and a team tracker with an inline status.
 - **Pages that stay consistent and work on phones.** Carbon in enforce mode refuses a save that breaks the design or layout rules.
 - **Backups that include the data,** in the same **Export ZIP**.
 
-Still \$0 on free plans: the data lives in IBM Cloudant Lite (1 GB), and App ID's first 1,000 sign-in events and 1,000 users a month are free. IBM may delete Lite instances after 30 days without activity, so export often. Owner guide, including building tools with IBM Bob or Claude Code: [docs/internal-tools.md](docs/internal-tools.md).
+Still \$0 on free plans: the data lives in IBM Cloudant Lite (1 GB), and signing in with passkeys uses no extra service. IBM may delete Lite instances after 30 days without activity, so export often. Owner guide, including building tools with IBM Bob or Claude Code: [docs/internal-tools.md](docs/internal-tools.md).
 
 <sub>A third catalog flavor of the same Terraform: `share_mode = "users"`, `colleague_access = "invite"`, `enable_vibes_data = true`, Carbon `enforce`. Each can also be turned on in the other flavors.</sub>
 
@@ -49,7 +49,7 @@ Still \$0 on free plans: the data lives in IBM Cloudant Lite (1 GB), and App ID'
 ## Before you deploy
 
 - **A Pay-As-You-Go (or Subscription) IBM Cloud account.** Code Engine is not available on Lite or trial accounts. Everything this deploys uses free plans by default.
-- **Account administrator, or these IAM roles:** Administrator on Cloud Object Storage, watsonx.ai Runtime (`pm-20`), App ID and IAM Identity; Administrator on Context-Based Restrictions (not needed with `enable_cbr = false`); Administrator and Manager on Cloudant when Vibes Data is on (the Internal Tools flavor); Manager on Cloud Object Storage and App ID; Editor on watsonx.ai Studio; Editor + Manager on Code Engine; Viewer on the resource group (Editor on Resource group management if the deployment creates its own group). The authoritative list is `iam_permissions` in [`ibm_catalog.json`](ibm_catalog.json).
+- **Account administrator, or these IAM roles:** Administrator on Cloud Object Storage, watsonx.ai Runtime (`pm-20`) and IAM Identity; Administrator on Context-Based Restrictions (not needed with `enable_cbr = false`); Administrator and Manager on Cloudant when Vibes Data is on (the Internal Tools flavor); Manager on Cloud Object Storage; Editor on watsonx.ai Studio; Editor + Manager on Code Engine; Viewer on the resource group (Editor on Resource group management if the deployment creates its own group). Administrator and Manager on App ID are needed only with `signin_method = "app-id"`, or to remove an App ID instance an earlier version created. The authoritative list is `iam_permissions` in [`ibm_catalog.json`](ibm_catalog.json).
 - **One free Lite slot each for Cloud Object Storage and watsonx.ai.** IBM allows one Lite instance of each per account. If you already have them, they are found and reused automatically (a new bucket and project are added; your instances are not changed). Cloudant works the same way when Vibes Data is on.
 - **watsonx.ai setup changes one account-wide setting.** It turns on `force_account_scope` for your account in watsonx, which limits watsonx resources to your own account, and registers the deploying user in watsonx. Both stay after you undeploy. Set `enable_watsonx_ai = false` to leave watsonx alone.
 - **First load after idle takes 10–20 seconds.** Both apps scale to zero when nobody is using them, which is what keeps them free.
@@ -76,13 +76,34 @@ Prefer Terraform? See [`solutions/quickstart/README.md`](solutions/quickstart/RE
 ## After you deploy
 
 1. **Open your studio.** When the deploy finishes, IBM Cloud Projects shows the configuration's next steps with an **Open your studio** link (the `next_step_primary_url` output). If you don't see it, open the configuration's **Outputs** and use `studio_url`; `site_url` is your hosted site. The `next_steps_text` output repeats these steps. (`hosted_site_url` still works as a deprecated alias of `site_url`.)
-2. **First visit: use the one-time launch link.** The `studio_launch_url` output is marked sensitive, so Projects hides its value. Find it in the configuration's outputs and use the reveal control to show it (the exact control varies by console version; you need access to the project). Open it and click **Continue to studio**. The button is there so link scanners in chat or email tools cannot use up the link. It works once and expires 7 days after it was issued. Came back later? [Get a new one](#lost-the-launch-link-and-the-password).
-3. **Set up sign-in if asked.** If no owner email was known at deploy time (common when Projects deploys with a trusted profile), the studio shows **Set up sign-in**. Enter your email; the studio creates your App ID user and shows a password **once**. Save it.
-4. **Later visits:** go to `studio_url` (bookmark it) and sign in with Google if you use Google for IBM Cloud, or with your email and password. To set your password, use the link in the email you get after deploying (check spam), or **Email me a link to set my password** on the sign-in page. Studio sessions last 12 hours; **Sign Out** ends every studio session, on every device. Signing in to your hosted tools (Internal Tools) is separate: that sign-in lasts up to 8 hours on the site address and Sign Out doesn't end it.
+2. **First visit: use the one-time launch link.** The `studio_launch_url` output is marked sensitive, so Projects hides its value. Find it in the configuration's outputs and use the reveal control to show it (the exact control varies by console version; you need access to the project). Open it and **create your passkey**: that makes you the owner and signs you in. Opening the page doesn't use up the link, so link scanners and a cancelled prompt can't either; saving the passkey does. It expires 7 days after it was issued. Whoever uses it first becomes the owner, so don't share it. Came back later? [Get a new one](#lost-your-passkey-or-the-launch-link).
+3. **Add a second device.** In the studio, **⋮ → Your Passkeys** adds another phone, computer or security key (up to 10). Then losing one device doesn't lock you out. Passkeys kept in a password manager, such as iCloud Keychain or Google Password Manager, are on your other devices already.
+4. **Later visits:** go to `studio_url` (bookmark it) and sign in with your passkey. Studio sessions last 12 hours; **Sign Out** ends every studio session, on every device. Signing in to your hosted tools (Internal Tools) is separate: that sign-in lasts up to 8 hours on the site address and Sign Out doesn't end it.
 
 ### Sign-in options
 
-You choose how you sign in with the hidden input `owner_signin`:
+You choose how people sign in with the hidden input `signin_method`:
+
+| `signin_method` | People sign in with | Cost |
+| --- | --- | --- |
+| `passkey` (default) | A passkey: Face ID, Touch ID, security key or device PIN | Nothing extra; the studio checks it itself |
+| `app-id` | IBM Cloud App ID: company SSO (SAML), Google, or email and password | From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier). Until then, the first 1,000 authentication events and 1,000 users a month are free |
+
+- **App ID is also used when you ask for something only it can do:** any `sso_idp_*` input for company SSO, or your own instance in `existing_appid_instance_crn`, whatever `signin_method` says.
+- **Changing the method issues a new `studio_launch_url`,** so a change never locks you out. Reveal it after the deploy and open it. Colleagues you invited need a new link from **⋮ → People**.
+- **Your own address (custom domain):** a passkey belongs to the exact address it was made at, and this deployment sets passkeys up for `studio_url`. Open the studio there. If that address ever changes (another region, or a new Code Engine project), old passkeys stop working: [get a new launch link](#lost-your-passkey-or-the-launch-link) and create a new one, and send colleagues new invite links.
+
+#### Updating a deployment that uses App ID
+
+Versions before passkeys always signed you in with App ID. **If you update and keep the default, the deploy deletes the App ID instance this deployment created**, with its users, passwords and Google or company SSO setup, and you create a passkey with the new `studio_launch_url`. Your site, versions and saved data stay.
+
+- **To keep App ID,** set `signin_method = "app-id"` in the same edit, before you deploy the update. Nothing about your App ID instance, password or launch link then changes.
+- **Company SSO set with the `sso_idp_*` inputs, or your own App ID instance** (`existing_appid_instance_crn`): App ID stays without doing anything.
+- **Company SSO set with the separate add-on:** set `signin_method = "app-id"` first. Your main deployment can't see the add-on, and would otherwise remove the App ID instance it needs.
+
+#### With App ID: Google, or email and password
+
+With `signin_method = "app-id"`, the hidden input `owner_signin` sets what the owner can use:
 
 | `owner_signin` | You sign in with | Set-your-password email |
 | --- | --- | --- |
@@ -90,36 +111,57 @@ You choose how you sign in with the hidden input `owner_signin`:
 | `google` | Google | Not sent. **Forgot password?** on the App ID sign-in page still works as a fallback |
 | `password` | Your email and password | Sent after deploy, and on request from the sign-in page |
 
+- **The first visit is the same:** open `studio_launch_url` and click **Continue to studio**. If no owner email was known at deploy time (common when Projects deploys with a trusted profile), the studio then shows **Set up sign-in**: enter your email, and it creates your App ID user and shows a password **once**. Save it.
 - **Only the owner gets in, whichever way.** A Google sign-in must carry the owner's email (`admin_email`), verified by Google. Facebook and anonymous sign-in are always refused, even on an App ID instance that allows them. Company sign-in (SAML) is accepted only while you have it turned on (below).
 - **IBM's shared Google credentials.** Out of the box, Google sign-in uses App ID's shared development credentials: the Google consent screen names IBM rather than your studio, and App ID allows **20 Google sign-ins a day** per instance. For a single owner that is usually fine.
 - **Your own Google client.** In the Google Cloud console, create an OAuth client ID (type *Web application*) and add the `google_oauth_redirect_uri` output as an authorized redirect URI. Then set the hidden inputs `google_client_id` and `google_client_secret` (both, or neither) and deploy.
-- **The set-your-password email** comes from App ID's email service (the deploy log prints the sender App ID uses; check spam), says "Set your Enterprise Vibes Clubhouse password" (invited colleagues get the same email), and its link works once and expires (the email says when). The deploy sends it once, when your sign-in is created. For a new one, use the sign-in page button (at most one every 2 minutes, 5 a day), or set `resend_owner_password_email` to any new value and deploy. No email? See [below](#lost-the-launch-link-and-the-password).
-- **Optional email code (MFA).** Set `owner_mfa = true` to have password sign-ins also ask for a 6-digit code sent to your email. Google sign-ins rely on Google's own 2-Step Verification. App ID bills MFA as advanced security events, which are outside its free allowance.
+- **The set-your-password email** comes from App ID's email service (the deploy log prints the sender App ID uses; check spam), says "Set your Enterprise Vibes Clubhouse password" (invited colleagues get the same email), and its link works once and expires (the email says when). The deploy sends it once, when your sign-in is created. For a new one, use the sign-in page button (at most one every 2 minutes, 5 a day), or set `resend_owner_password_email` to any new value and deploy.
+- **Optional email code (MFA).** Set `owner_mfa = true` to have password sign-ins also ask for a 6-digit code sent to your email. Google sign-ins rely on Google's own 2-Step Verification. App ID bills MFA as advanced security events, on top of its instance price.
 - **Google and the email template are only set on App ID instances this deployment manages** (new instances, or `manage_existing_appid_settings = true`). On a reused instance left alone, Google works only if you turn it on in App ID yourself.
-- **Coming later:** GitHub sign-in is planned; it is not in this release.
 
 ### Company sign-in (SAML SSO)
 
-Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS and other SAML 2.0 identity providers). It's off by default and the one-click deploy is unchanged. Two ways to turn it on, using the same Terraform module:
+Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS and other SAML 2.0 identity providers). It's off by default, and it uses App ID. From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier). Two ways to turn it on, using the same Terraform module:
 
-- **Edit your deployment:** paste your identity provider's metadata XML into the input `sso_idp_metadata_xml` (hidden in Quickstart) (optionally `sso_display_name` for the button name), deploy, and give your IT team the `sso_sp_metadata` output. Clear the input and deploy to remove it.
-- **Add the "Company SSO (SAML)" add-on** as a second configuration in the same project. It reads the App ID instance from your deployment's `appid_tenant_id` and `appid_region` outputs. Undeploy it before the main deployment.
+- **Edit your deployment:** paste your identity provider's metadata XML into the input `sso_idp_metadata_xml` (hidden in Quickstart) (optionally `sso_display_name` for the button name), deploy, and give your IT team the `sso_sp_metadata` output. Sign-in switches to App ID by itself, with a new `studio_launch_url` for you. Clear the input and deploy to turn it off; with the default `signin_method`, that goes back to passkeys and removes the App ID instance this deployment created.
+- **Add the "Company SSO (SAML)" add-on** as a second configuration in the same project. Set `signin_method = "app-id"` on your Clubhouse deployment and deploy it first: the add-on reads the App ID instance from its `appid_tenant_id` and `appid_region` outputs, which are empty with passkeys. Undeploy the add-on before the main deployment.
 
-Company sign-in never widens access: the studio still admits only you, and Internal Tools only the colleagues you invited. The studio checks App ID every minute and refuses SAML sign-ins whenever it can't confirm SSO is on. SAML sign-ins count toward App ID's 1,000 free authentication events a month; SAML is not one of App ID's paid advanced security features. Guide: [docs/sso.md](docs/sso.md).
+Company sign-in never widens access: the studio still admits only you, and Internal Tools only the colleagues you invited. The studio checks App ID every minute and refuses SAML sign-ins whenever it can't confirm SSO is on. Guide: [docs/sso.md](docs/sso.md).
 
-### Lost the launch link and the password?
+<a id="lost-the-launch-link-and-the-password"></a>
+
+### Lost your passkey or the launch link?
 
 You can always get back in: anyone who can edit and deploy the configuration in IBM Cloud Projects can issue a new launch link.
 
+- **Lost one device?** Sign in on another device that has a passkey, then remove the lost one in **⋮ → Your Passkeys**. Its sessions end too.
+- **Lost every device with a passkey,** or the launch link was used or expired before you made one: in Projects, set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), validate and deploy, then reveal the new `studio_launch_url`, open it and create a new passkey. It works once, for 7 days. Your site stays as it is. Then remove the old passkeys in **⋮ → Your Passkeys**. Don't clear the input afterwards: that issues a new link too.
 - **An unused launch link** is still in the `studio_launch_url` output for 7 days after it was issued; reveal it again.
-- **Get a new launch link** when the old one was used or expired and you can't sign in: in Projects, set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), validate and deploy, then reveal the new `studio_launch_url`. It works once, for 7 days. Your site and password stay as they are. Don't clear the input afterwards: that issues a new link too.
-- **Think someone else used or copied your launch link?** A new link stops the old one, but not a session it already started. Get a new link, open it, and choose **Sign Out** in the studio: that ends every studio session, on every device.
+- **Think someone else used or copied your launch link?** A new link stops the old one, but not a passkey or session it already made. Get a new link, open it, remove every passkey you don't recognise in **⋮ → Your Passkeys**, and choose **Sign Out**, which ends every studio session on every device.
+- **A colleague lost their device, or their invite link expired:** **⋮ → People → New link** gives you a new one-time link to send them. It replaces the last one.
+- **Your site content is never tied to sign-in.** It stays in the bucket, and any exported ZIP can be uploaded to a fresh deployment.
+
+#### Nobody can sign in, and a new launch link doesn't work either
+
+The studio keeps passkeys and invites in one object in its bucket, `_meta/passkeys.json`. If that object is damaged (for example, edited by hand), the studio refuses everyone, launch links included, and says storage is temporarily unavailable. That's on purpose: a damaged list can't show who is allowed in or which links were already used.
+
+First rule out an outage: check IBM Cloud status, and wait a few minutes. If it isn't one, someone with access to the storage fixes the object, usually an account admin:
+
+1. In IBM Cloud, open **Resource list → Storage**, the Object Storage instance, then the bucket named in the `cos_bucket_name` output. If the console refuses you, the network rule is doing its job: add your IP address to the hidden input `allowed_admin_ips` and deploy, and take it out afterwards.
+2. Download `_meta/passkeys.json` and keep that copy.
+3. **Have a good copy?** Upload it under the same name. Everyone's passkeys work again. Bucket versioning isn't turned on by this deployment, so there is a good copy only if you kept one.
+4. **No good copy?** Start clean. First change `rotate_bootstrap_token` and deploy, because deleting the object also deletes the record of used launch links, and an old link less than 7 days old could then work again. Then delete that one object. **Every passkey and every invite link is gone**, yours and your colleagues'.
+5. Open the new `studio_launch_url` right away and create your passkey. Then send each colleague a new link from **⋮ → People**.
+
+#### With App ID
+
+With `signin_method = "app-id"`, a new launch link (above) always gets you in too. Also:
+
 - **No password yet, or forgot it:** on the studio sign-in page, use **Email me a link to set my password** (or **Forgot password?** on the App ID sign-in page). App ID emails a link to the owner address (from IBM's sender, so check spam). There is no password to look up: the one App ID's user is created with is random and never shown.
 - **No email arrives:** sign in with Google using the owner's address, if it has a Google account and `owner_signin` allows it. Otherwise get a new launch link to get in now (the session lasts 12 hours), and set the hidden input `admin_email` to a different address, one that can receive email or sign in with Google, and deploy. Then use **Email me a link to set my password** or Google with the new address. It replaces an owner set up in the studio too.
-- **Sign-in was never set up** (the studio says "Sign-in not set up yet", for example because no owner email was known at deploy time and the launch-link session ended before you finished **Set up sign-in**): get a new launch link and finish it. Afterwards, set `owner_claim_window_open = false` and deploy to remove the studio's App ID user-creation access.
+- **Sign-in was never set up** (the studio says "Sign-in not set up yet"): get a new launch link and finish **Set up sign-in**. Afterwards, set `owner_claim_window_open = false` and deploy to remove the studio's App ID user-creation access.
 - **You signed in with the generated password (`admin_initial_password`, up to v2.5.0):** it still works after you update, but the output is gone. Set your own password with **Email me a link to set my password**; that also stops the old one. To stop the old one without setting your own, change the hidden input `rotate_admin_password` and deploy, then sign in with Google or by email link.
 - **Upgraded from v1 where the owner was `owner@enterprise-vibes.local`:** that App ID user is kept. Get a new launch link, then in **Set up sign-in** enter your real email (a new App ID user and password are created). Enter `owner@enterprise-vibes.local` only if you know its password, because that address can't receive email.
-- **Your site content is never tied to the password.** It stays in the bucket, and any exported ZIP can be uploaded to a fresh deployment.
 
 ---
 
@@ -145,7 +187,8 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 | Studio and site apps | Code Engine | Free tier: 100,000 vCPU-seconds, 200,000 GB-seconds and 100,000 HTTP requests per month; scale to zero |
 | Site files and 15 versions | Cloud Object Storage | `lite`, 25 GB |
 | AI assistant | watsonx.ai Runtime + Studio | `lite` (300,000 tokens a month) + `free-v1` |
-| Owner sign-in (and invited colleagues) | App ID | `graduated-tier`: first 1,000 authentication events and 1,000 authorized users free each month |
+| Your sign-in (and invited colleagues) | Built into the studio (passkeys) | No service, no charge |
+| Company SSO, Google or passwords (only with `signin_method = "app-id"`) | App ID | `graduated-tier`. From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier) |
 | Saved data for tools (Vibes Data, off unless enabled) | Cloudant | `lite`: 1 GB; 20 reads, 10 writes and 5 queries a second |
 | No stored keys, network rule | IAM Trusted Profiles, Context-Based Restrictions | Platform features, no charge |
 
@@ -154,7 +197,7 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 ## How it's protected, plainly
 
 - **Your pages can't use your studio session.** They are served by a separate app on a separate web address that never gets your studio cookie, has no studio API and can only read your site files. It holds only the key that signs share links, not the one that signs your sign-in. With Internal Tools on, that address also has its own sign-in (a site-only cookie) and the `/_data` API, which can write to this deployment's Cloudant database under your collection rules.
-- **Only you can sign in to the studio.** Self sign-up and Facebook sign-in are off, and Google sign-in follows `owner_signin`. The sign-in response is checked (signature, issuer, audience, expiry, nonce), must come from Google or your email and password, and must match the owner email; if no owner is known, App ID sign-in is refused until you set one up. The set-your-password button never takes an address: it can only email the owner.
+- **Only you can sign in to the studio.** A passkey can be created only with your one-time launch link, or by you within 10 minutes of signing in. The studio stores its public key, never a password or anything from your device, and it works only on the studio's own address, so a look-alike page can't use it. With `signin_method = "app-id"`, self sign-up and Facebook sign-in are off, the sign-in response is checked (signature, issuer, audience, expiry, nonce) and it must match the owner email.
 - **Colleagues reach only your tools.** With invites on, an invited colleague's sign-in gives them a cookie for the site address only, through a one-minute, single-use ticket tied to their browser. It never works on the studio, and your studio sign-in never works on the site. Saved data goes through per-collection rules on the server; a page can't set who owns an item.
 - **Uploads are checked.** Static file types only, at most 100 files and 15 MB unpacked per ZIP, 20 MB per upload request. Paths that try to escape the site folder are rejected.
 - **Network rule is on.** A Context-Based Restrictions rule lets only the apps, IBM Cloud Projects and the IPs in `allowed_admin_ips` reach the bucket. Set `cbr_enforcement_mode = "report"` to log without blocking. With `enable_cbr = false` there is no rule, and access to the bucket is limited by IAM alone.

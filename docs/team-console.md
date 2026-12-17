@@ -30,9 +30,28 @@ Workplane is your team's home page for IBM Cloud work, and it gives every teamma
 ### Open Workplane after you deploy
 
 1. When the deploy finishes in IBM Cloud Projects, the configuration shows its next steps with an **Open Workplane** link (the `next_step_primary_url` output) and an **Open the Team Catalog** link. If you don't see them, open the configuration's **Outputs**: `workplane_url` is the address to bookmark and share with your team, and `next_steps_text` repeats these steps.
-2. **First visit:** `workplane_launch_url` is a sensitive output, so Projects hides it. Reveal it in the Outputs list, open it and click **Continue to Workplane**: it signs the deployer in once as Admin, without a password. It expires 7 days after it was issued.
-3. **Later visits:** sign in at `workplane_url` with your IBM Cloud email (Google, or email and password). Only people in the Workplane `Users` or `Admins` access group get in; invite teammates from the **Team** panel.
-4. **Can't sign in?** Set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), deploy, and open the new `workplane_launch_url`. This works at any time, even if the old link was used or expired; settings, notes and team members stay as they are. Don't clear the input afterwards: that issues a new link too.
+2. **First visit:** `workplane_launch_url` is a sensitive output, so Projects hides it. Reveal it in the Outputs list, open it and create your passkey (Face ID, Touch ID, security key or device PIN). You're then signed in as Admin. It works once and expires 7 days after it was issued.
+3. **Later visits:** sign in at `workplane_url` with your passkey. Add a second device too, so losing one doesn't lock you out. Only people in the Workplane `Users` or `Admins` access group get in; invite teammates from the **Team** panel and send each one their invite link.
+4. **Can't sign in, or lost every device with your passkey?** Set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), deploy, and open the new `workplane_launch_url`. This works at any time, even if the old link was used or expired; settings, notes and team members stay as they are. Don't clear the input afterwards: that issues a new link too.
+
+### Sign-in methods
+
+The hidden input `signin_method` decides how your team signs in. Who gets in is the same either way: the IBM Cloud access groups decide, on every request.
+
+| `signin_method` | Your team signs in with | Cost |
+| --- | --- | --- |
+| `passkey` (default) | A passkey: Face ID, Touch ID, security key or device PIN. Workplane checks it itself | Nothing extra |
+| `app-id` (preset in the Company SSO edition) | IBM Cloud App ID: company SSO (SAML), Google, or email and password | From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier) |
+
+Any `sso_idp_*` input, or your own App ID instance in `existing_appid_instance_crn`, also means App ID. To switch to company SSO, set `sso_idp_metadata_xml` and deploy.
+
+**With passkeys:**
+- **Invite links:** an Admin creates one for a teammate's email, copies it and sends it. It works once, for 7 days; a new one replaces it. The link only lets them create a passkey. Their access still comes from the access groups.
+- **A teammate lost their device:** an Admin creates a new invite link for them. **Reset sign-in** also removes their old passkeys and ends their sessions.
+- **The last Admin lost every device:** use a new launch link (step 4 above).
+- **Your address changed:** a passkey belongs to the exact address it was made at. If `workplane_url` changes, for example because you deployed again in another region, open a new launch link and send teammates new invite links. Sign in at `workplane_url`, not through a custom domain of your own.
+
+**Updating a Workplane that signs in with App ID:** if you keep the default, **the update deletes the App ID instance this deployment created**, with its users, passwords and Google setup. You open the new `workplane_launch_url`, then send teammates invite links. To keep App ID, set `signin_method = "app-id"` in the same edit, before you deploy. Company SSO set in the inputs and your own App ID instance stay without doing anything. Any change of method, in either direction, issues a new launch link.
 
 
 ### What a fresh deploy looks like
@@ -125,8 +144,8 @@ All three cost $0 on free plans, in a **Pay-As-You-Go (or Subscription) account*
 
 | Variation | What it sets up |
 | --- | --- |
-| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Workplane - Users (a1b2)`, so one account can hold more than one console), a team catalog, reused Lite Object Storage and watsonx.ai instances, and a context-based restriction so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage (`cbr_enforcement_mode = "enabled"`; set `disabled` if the deployer lacks the account-level role). |
-| **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0). |
+| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, passkey sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Workplane - Users (a1b2)`, so one account can hold more than one console), a team catalog, reused Lite Object Storage and watsonx.ai instances, and a context-based restriction so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage (`cbr_enforcement_mode = "enabled"`; set `disabled` if the deployer lacks the account-level role). |
+| **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0) through App ID (`signin_method` preset to `app-id`). From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier), also before you add your identity provider. |
 | **Demo (sample content, 24-hour self-destruct)** (`demo`) | Everything in Quickstart, ready to show in a borrowed or used account: Demo mode on, the two [starter templates](#starter-templates) in the team catalog (One click deploy, self-destruct allowed), the network rule off (borrowed accounts often lack the role), teardown on with a 24-hour default timer, 72 hours at most and no Never, and an optional `orchestrate_instance_crn`. `console_keep_warm` stays off ($0), so open Workplane a minute before a live Orchestrate demo. Script: [demo-script.md](demo-script.md). |
 
 ### Resource groups
@@ -149,7 +168,7 @@ Existing deployments never move. Workplane looks for a group this configuration 
 - **Sign in (recommended):** Claude Code (copy `claude mcp add --transport http workplane <console URL>/mcp`), Cursor (**Add to Cursor**, Cursor's MCP install link `cursor://anysphere.cursor-deeplink/mcp/install?name=workplane&config=<base64 of {"url": "<console URL>/mcp"}>`), VS Code (**Add to VS Code**, `vscode:mcp/install?<URL-encoded {"name":"workplane","type":"http","url":"<console URL>/mcp"}>`), IBM Bob (a copyable `.bob/mcp.json` with server `workplane`, `type: streamable-http` and the URL, no key: save it as `.bob/mcp.json` in your project) and any other MCP client (copy the URL, Streamable HTTP).
 - **Use a key:** watsonx Orchestrate (guided steps and a key made at once, see [below](#watsonx-orchestrate)), CI / scripts and a client that can't sign in (a key made at once, with the `WORKPLANE_MCP_TOKEN` note). Write access shows inline only where an Admin's policy allows it.
 
-Sign in when your agent asks: the agent opens your browser, you sign in to Workplane as usual (App ID or company SSO) and approve it on a consent screen that names the app, where it will send you back, and what it asks for: `mcp:read`, plus `mcp:write` only when an Admin turned on [agent actions](#agent-actions-governed-writes) and you may create write keys. There's no key to copy or store. While Connect is open it checks every 3 seconds, for up to 10 minutes, for a new sign-in or key use by you: "Waiting for your agent…" turns into "Connected ✓ <client>, just now" with **See it in Access**. The **Agent Kit** (skills and docs as files) is a small download under the picker.
+Sign in when your agent asks: the agent opens your browser, you sign in to Workplane as usual (passkey, App ID or company SSO) and approve it on a consent screen that names the app, where it will send you back, and what it asks for: `mcp:read`, plus `mcp:write` only when an Admin turned on [agent actions](#agent-actions-governed-writes) and you may create write keys. There's no key to copy or store. While Connect is open it checks every 3 seconds, for up to 10 minutes, for a new sign-in or key use by you: "Waiting for your agent…" turns into "Connected ✓ <client>, just now" with **See it in Access**. The **Agent Kit** (skills and docs as files) is a small download under the picker.
 
 **Keys made for you.** A key way creates its key at once with safe defaults: read-only, 7 days, named after the client and the date (for example "watsonx Orchestrate · 14 Dec 2026"). It's shown once with **Copy**; there's no separate Create step. At a key limit, Workplane offers to replace your oldest unused key (`POST /api/mcp-tokens` with `replaceOldestUnused: true`; the error says which key, `code: "key_cap"`), and the replacement is audited.
 
@@ -717,7 +736,7 @@ Workplane runs on free IBM Cloud plans and inside your IAM rules, so it relies o
 
 | Limit | Set by | What Workplane does |
 | --- | --- | --- |
-| One Lite instance per service per account (watsonx.ai, Object Storage, App ID, Event Notifications) | IBM Cloud | Reuses the account's Lite instances. A template that tries to create a second one fails in IBM Cloud; Workplane says the account already has its free instance and to reuse it. |
+| One Lite instance per service per account (watsonx.ai, Object Storage, Event Notifications) | IBM Cloud | Reuses the account's Lite instances. A template that tries to create a second one fails in IBM Cloud; Workplane says the account already has its free instance and to reuse it. |
 | watsonx.ai Lite: 300,000 tokens a month for the account | IBM Cloud | Meters Ask per person and for the team and stops before the cap. If other apps in the account use the allowance up first, Ask says so and when it resets. |
 | Ask allowance per person each month | Your Admins | Checked before every Ask; the meter under Ask shows what's left and members can ask for more. |
 | Event Notifications Lite: 10 topics, 5 destinations, 10 subscriptions, 20 outbound webhooks | IBM Cloud | Creates one topic per event group only when routed, and only workplane- destinations. At a cap it says which one and to remove an unused destination or move to Standard. |
@@ -738,7 +757,7 @@ Workplane can't check these ahead, so it explains them when IBM Cloud answers: w
 The console runs as its own identity (an IBM Cloud trusted profile), not as you. That identity can only:
 - **manage its two team access groups** (`Users` and `Admins`), adding and removing members;
 - **invite people into the account**, only when invites are on (the default);
-- **manage its own App ID instance**, for sign-in options and the sign-in page's look;
+- **manage its own App ID instance**, only when `signin_method` is `app-id`, for sign-in options and the sign-in page's look;
 - **see, deploy, tag and undeploy projects in its resource group**, which takes Viewer on the group itself as well as Projects Editor (and, with `enable_project_discovery = true`, see every project in the account read-only, as suggestions for Admins);
 - **create projects** anywhere in the account, which IBM Cloud doesn't let it limit to a group ([Creating projects](#creating-projects); off with `create_projects = false`). Whatever its access allows, Workplane lists only projects in its own resource group and the ones an Admin added;
 - **use Schematics in its resource group** (Editor and Manager, which IBM documents for creating projects; they cover every workspace in the group). Workplane's code only reads workspace state, for live architecture diagrams and the self-destruct timer (it keeps only resource types, names and dependencies, never values);
@@ -778,7 +797,7 @@ Set it back to `true` and deploy again to turn invites on.
 Reviewing Workplane's access? [Who can do what, from spin up to spin down](access-lifecycle.md) follows every identity through a deploy and its removal, with the exact roles, the switches that narrow them and what to check afterwards.
 
 - **Sign-in sessions last 12 hours.** After that, people sign in again. **Log out** ends only your own session (it needs a signed-in, same-origin request, so another site can't sign anyone out). Admins also have **Sign everyone out** (profile menu), which ends every session and is recorded in Activity.
-- **One-time launch link:** `workplane_launch_url` works once, for 7 days after it was issued. Opening it only shows a button, so link scanners and chat previews can't use it up. The server checks the age against its own clock, and a missing or invalid issue time counts as expired. A redeploy doesn't extend it; `rotate_bootstrap_token` issues a new one, and so does clearing that input once it was set. A new link doesn't end sessions the old one started: if a link may have been stolen, also choose **Sign everyone out** in the profile menu.
+- **One-time launch link:** `workplane_launch_url` works once, for 7 days after it was issued. Opening it doesn't use it up, so link scanners and chat previews can't use it up. The server checks the age against its own clock, and a missing or invalid issue time counts as expired. A redeploy doesn't extend it; `rotate_bootstrap_token` issues a new one, and so does clearing that input once it was set, or changing `signin_method`. A new link doesn't end sessions the old one started: if a link may have been stolen, also choose **Sign everyone out** in the profile menu.
 - **Fail-closed sign-in:** every `/api/*` route needs a session whose email is in the team's `Users` or `Admins` access group. Anyone else gets `403`, and requests that aren't signed in get `401`. Without a users access group (`USERS_ACCESS_GROUP_ID` empty) sign-in is closed, except for Admins listed in `admin_emails`, instead of letting everyone in as a Member.
 - **Admins stay in charge:** the last Admin can't be demoted or removed, and Admins set by the deployment's `admin_emails` input can't be demoted in Workplane (change `admin_emails` instead).
 - **In Workplane, projects start only from the team catalog**, for Admins too, and members can't go around it: they are view-only in IBM Cloud Projects (see [What members and Admins get](#what-members-and-admins-get-in-ibm-cloud) and **Governed deploys** below). On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.
@@ -798,7 +817,7 @@ Reviewing Workplane's access? [Who can do what, from spin up to spin down](acces
   - `cloud-object-storage` Writer on the config bucket only;
   - `codeengine` Writer on its own Code Engine project;
   - watsonx.ai (`pm-20`) Viewer and Writer;
-  - App ID Manager;
+  - App ID Manager, only when `signin_method` is `app-id`;
   - `user-management` Editor, to invite people into the account (Viewer when `enable_invites = false`);
   - `iam-identity` Editor on the one click deploy profile only (to add each new project to its trust), when `one_click_deploy_profile` is on;
   - optional: `secrets-manager` SecretsReader on the one `llm_api_key_secret_crn` secret, and `event-notifications` Publisher (or Manager) on its Event Notifications instance.
@@ -810,14 +829,13 @@ Reviewing Workplane's access? [Who can do what, from spin up to spin down](acces
 
 ## What it costs
 
-$0 on free plans for a typical team. The one allowance to watch is App ID sign-in:
-- App ID (`graduated-tier`) gives the first **1,000 authentication events** and the first **1,000 authorized users** free each month. Every sign-in is an event.
-- A console session lasts 12 hours, so most people sign in about once a working day. A team of 20 doing that uses roughly 440 events a month (20 × 22 working days), well inside the free 1,000.
-- A team of about 46 or more signing in every working day passes 1,000; App ID then bills per event. Company SSO (SAML) sign-ins count the same way and cost nothing extra.
+$0 on free plans for a typical team:
+- **Passkey sign-in** (the default) needs no extra service, whatever the size of your team.
+- **App ID**, for company SSO, Google or passwords: from January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier). That includes the Company SSO edition. Company SSO (SAML) sign-ins cost nothing extra on top.
 - watsonx.ai Lite, Object Storage Lite and the Code Engine free tier stop or scale to zero rather than bill; see [AI allowance](#ai-allowance).
 - `console_keep_warm` (off by default) is the one input that leaves the free tier: one always-on Workplane instance, roughly US$20–25 a month.
 
-Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalog/services/app-id>.
+Check App ID's current price on IBM's catalog page: <https://cloud.ibm.com/catalog/services/app-id>.
 
 ### Workplane subscription (coming soon, not available yet)
 

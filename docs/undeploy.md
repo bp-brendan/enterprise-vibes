@@ -24,7 +24,8 @@ Undeploying a deployment that only *reuses* instances is safe for the others: it
 ## What is deleted
 
 - Both Code Engine apps and their project, the site bucket with all versions, and the Vibes Data database.
-- The App ID instance, if this deployment created it, with every account in it.
+- Everyone's passkeys and invite links, which live in the bucket. The passkey entries people still have on their devices then open nothing and can be deleted.
+- The App ID instance, if this deployment created one (`signin_method = "app-id"`), with every account in it. **Switching an existing deployment to passkeys deletes it too.**
 - The trusted profiles, their access policies, and the network rule (CBR) if there is one.
 - The AI project this deployment made, if watsonx allows it ([when it stays](#the-ai-project)).
 - **Every Lite instance this deployment created**, with everything inside.
