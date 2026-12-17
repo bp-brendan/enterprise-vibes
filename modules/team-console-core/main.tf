@@ -399,6 +399,31 @@ module "watsonx_project" {
   known_project_id = local.watsonx_known_project_id
 }
 
+# On an undeploy, tries to delete that project; it never fails the undeploy. No count, also with the AI off or the owner's own
+# project: going from one to none would count as an undeploy. Everything it depends on is removed after it: watsonx may
+# need the Runtime, the storage and the app's access to still be there.
+module "watsonx_project_cleanup" {
+  source = "../watsonx-project/cleanup"
+
+  managed          = local.create_watsonx_ai
+  name             = local.watsonx_project_name
+  known_project_id = local.watsonx_known_project_id
+  app_profile_id   = ibm_iam_trusted_profile.console.id
+  cos_crn          = local.cos_crn
+  dataplatform_api = local.dataplatform_api
+  dataplatform_ui  = local.dataplatform_ui
+
+  depends_on = [
+    module.watsonx_ai,
+    module.watsonx_project,
+    ibm_resource_instance.cos,
+    ibm_cos_bucket.config,
+    ibm_iam_trusted_profile_policy.console_cos,
+    ibm_iam_trusted_profile_policy.console_watsonx,
+    ibm_iam_trusted_profile_link.console_ce
+  ]
+}
+
 # The ID an earlier release used. This resource added the app to the project then, and its triggers, kept as they are in the
 # state, still name it. The app goes on with that ID, so an update doesn't depend on finding the project, and the deploy
 # makes no second one beside it. "" otherwise.

@@ -933,7 +933,7 @@
             },
             {
               "key": "watsonx_ai_project_name",
-              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. An undeploy tries to delete it; if watsonx refuses, or it holds work of your own, it stays."
             },
             {
               "key": "watsonx_ai_project_id",
@@ -1860,7 +1860,7 @@
             },
             {
               "key": "watsonx_ai_project_name",
-              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. An undeploy tries to delete it; if watsonx refuses, or it holds work of your own, it stays."
             },
             {
               "key": "watsonx_ai_project_id",
@@ -2787,7 +2787,7 @@
             },
             {
               "key": "watsonx_ai_project_name",
-              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. It stays after an undeploy unless you delete it in the studio first."
+              "description": "Name of the watsonx.ai project this deployment makes for the AI assistant. An undeploy tries to delete it; if watsonx refuses, or it holds work of your own, it stays."
             },
             {
               "key": "watsonx_ai_project_id",

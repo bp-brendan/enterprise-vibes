@@ -2,6 +2,10 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **An undeploy tries to delete the AI project behind Ask too, and never fails because of it.** watsonx may refuse, for a reason we don't know; then it stays, costs nothing by itself, and the undeploy's log says how to delete it. It also stays if it holds work of your own or another app uses it. [When it stays](../docs/undeploy.md#the-ai-project). To be sure, delete it first in **Customize → AI → Team AI assistant**.
+
 ## v2.9.0
 
 - **Ask answers with live cards, and you can keep them on Home** ([docs](../docs/team-console.md#cards-in-ask-and-on-home)). Ask "Which projects failed?" and the answer has a card under it with your team's data. Workplane fills in every figure; the AI model never does.

@@ -437,12 +437,21 @@ test('an app update does not run the step, and both solutions hand it the ID the
   }
 });
 
-test('nothing in Terraform deletes the project or reads it: only the script asks watsonx, and only when deploying', async () => {
-  const tf = await fs.readFile(path.join(ROOT, 'modules/watsonx-project/main.tf'), 'utf8');
-  assert.doesNotMatch(tf, /when\s*=\s*destroy|restapi_object|data "http"|timestamp\(\)/);
+test('Terraform holds nothing of the project; only an undeploy tries to delete it, and that can never fail or run on an update', async () => {
+  const read = (f) => fs.readFile(path.join(ROOT, f), 'utf8');
+  const code = async (f) => (await read(f)).replace(/^\s*#.*$/gm, '');
+  assert.doesNotMatch(await code('modules/watsonx-project/main.tf'), /when\s*=\s*destroy|restapi_object|data "http"|timestamp\(\)/);
+  // A destroy-time provisioner also runs on replacement, so nothing may replace this one. ci/tftest/check_cleanup.sh runs it.
+  const cleanup = await code('modules/watsonx-project/cleanup/main.tf');
+  assert.match(cleanup, /when\s+= destroy\s+on_failure = continue/);
+  assert.doesNotMatch(cleanup, /triggers_replace|replace_triggered_by|count|for_each|token|key\b/i);
   for (const f of ['solutions/quickstart/main.tf', 'modules/team-console-core/main.tf']) {
-    const s = await fs.readFile(path.join(ROOT, f), 'utf8');
+    const s = await read(f);
     assert.match(s, /create_watsonx_ai_project\s+= false/);
     assert.match(s, /from = restapi_object\.watsonx_project_released\s+lifecycle \{\s+destroy = false/);
+    const call = s.match(/module "watsonx_project_cleanup" \{[^]*?\n\}/)[0];
+    assert.doesNotMatch(call, /count|for_each|token/);
+    assert.match(call, /managed\s+= local\.create_watsonx_ai\n/, "never the owner's own project");
+    for (const after of ['module.watsonx_ai', 'module.watsonx_project', 'ibm_resource_instance.cos', '_watsonx|watsonx_access', 'ibm_iam_trusted_profile_link']) assert.match(call.split('depends_on')[1], new RegExp(after), `${f}: before ${after}`);
   }
 });

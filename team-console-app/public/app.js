@@ -8338,7 +8338,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           showProvider(null);
         });
 
-      // The watsonx.ai project behind Ask. An undeploy leaves it, so Admins can open and delete it from here.
+      // The watsonx.ai project behind Ask. An undeploy tries to delete it, but watsonx may refuse, so Admins can do it from here.
       const aiProjectBox = el('div', { class: 'tc-field', style: 'overflow-wrap:anywhere;', hidden: true });
       const showAiProject = async (said = '') => {
         const { project: p } = await api('/api/ai/project').catch(() => ({ project: null }));
@@ -8364,7 +8364,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         });
         aiProjectBox.replaceChildren(...[
           el('span', { class: 'tc-label', text: 'AI project' }),
-          el('span', { class: 'tc-muted-sm', text: [p.name ? `${p.name}.` : '', p.message, p.deleteNote, p.canDelete && 'Deleting it turns Ask off until someone changes the hidden input renew_ai_project and deploys Workplane.', p.offer].filter(Boolean).join(' ') }),
+          el('span', { class: 'tc-muted-sm', text: [p.name ? `${p.name}.` : '', p.message, p.deleteNote, p.canDelete && 'Deleting it here also deletes work of your own in it, and turns Ask off until someone changes the hidden input renew_ai_project and deploys Workplane.', p.offer].filter(Boolean).join(' ') }),
           p.joinSteps && el('span', { class: 'tc-muted-sm', text: p.joinSteps }),
           p.peopleNote && el('span', { class: 'tc-muted-sm', text: p.peopleNote }),
           el('span', { class: 'tc-muted-sm', role: 'status', text: said }),
