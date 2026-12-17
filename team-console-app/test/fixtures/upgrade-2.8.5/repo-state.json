@@ -146,22 +146,22 @@
     }
   },
   "emptyFolder": false,
-  "headSha": "f1172d09bed6c921b934cd6899a9699db7a431c4",
+  "headSha": "0000000000000000000000000000000000000000",
   "lastSyncAt": "2026-12-17T00:02:13.113Z",
   "lastError": null,
   "warnings": [],
   "lastApplied": {
-    "commitSha": "f1172d09bed6c921b934cd6899a9699db7a431c4",
+    "commitSha": "0000000000000000000000000000000000000000",
     "shortSha": "f1172d0",
     "author": "admin",
     "message": "Workplane: sync look (by admin)",
-    "url": "https://github.com/acme/workplane-config/commit/f1172d09bed6c921b934cd6899a9699db7a431c4",
+    "url": "https://github.com/acme/workplane-config/commit/0000000000000000000000000000000000000000",
     "appliedAt": "2026-12-17T00:02:14.319Z"
   },
   "lastBackgroundSync": {
     "at": "2026-12-17T00:02:14.319Z",
     "by": "admin",
-    "commitSha": "f1172d09bed6c921b934cd6899a9699db7a431c4",
+    "commitSha": "0000000000000000000000000000000000000000",
     "error": null,
     "skipped": null,
     "ok": true
