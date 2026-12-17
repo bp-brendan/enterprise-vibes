@@ -193,12 +193,16 @@ export function signInControls({ api, email, name, status, links, changed }) {
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Send it to ${name} yourself: Workplane sends no email, and shows it only once. Whoever opens it first becomes ${name} here, so send it to them directly. It works once, until ${day(link.expiresAt)}.` }),
       ui.copyField(link.url, { ariaLabel: `Copy the invite link for ${name}` })
     ];
-    if (link.inTeam === false) lines.push(el('p', { class: 'tc-passkey-msg', text: `${email} isn’t in this team yet, so the link alone gives them no access. Add them to the team too.` }));
-    if (link.inTeam === null) lines.push(el('p', { class: 'tc-passkey-msg', text: `IBM Cloud didn’t answer, so Workplane can’t say whether ${email} is in this team. The link alone gives no access.` }));
+    if (link.inTeam === false) lines.push(el('p', { class: 'tc-passkey-msg', text: `${email} isn’t in this team yet. The link only works once they are: add them, and if IBM Cloud emails them an invitation, they accept that first.` }));
+    if (link.inTeam === null) lines.push(el('p', { class: 'tc-passkey-msg', text: `IBM Cloud didn’t answer, so Workplane can’t say whether ${email} is in this team. The link only works once they are.` }));
     return ui.notice({ title: `Invite link for ${name}`, children: lines });
   }
+  const from = status?.invitedBy;
+  const doubt = passkeys && from && !from.admin
+    ? el('p', { class: 'tc-passkey-msg', text: `They got in through an invite link from ${from.name || from.email}, who isn’t an Admin any more. If you’re not sure it was ${name} who opened it, use Reset sign-in.` })
+    : null;
   const asking = el('div', { hidden: true });
-  const box = el('div', { class: 'tc-signin-box' }, [links.has(email) && !passkeys ? linkNotice(links.get(email)) : null, asking, ...msg.nodes]);
+  const box = el('div', { class: 'tc-signin-box' }, [doubt, links.has(email) && !passkeys ? linkNotice(links.get(email)) : null, asking, ...msg.nodes]);
 
   const create = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: waiting ? 'New invite link' : 'Invite link', 'aria-label': `${waiting ? 'New invite link' : 'Invite link'} for ${name}` });
   create.addEventListener('click', async () => {
@@ -262,4 +266,47 @@ export function signInControls({ api, email, name, status, links, changed }) {
   }
   reset?.addEventListener('click', () => (asking.hidden ? askReset() : asking.querySelector('button + button')?.click()));
   return { line, buttons: [passkeys ? null : create, reset].filter(Boolean), box, say: msg.say };
+}
+
+/**
+ * Manage team: before someone stops being an Admin or leaves the team, the people who got in through their invite links.
+ * Whoever opens a link becomes the person it's for, so each of them is reset unless the Admin unticks them. `people`:
+ * [{ email, name, by }]; `send(body)` makes the change; `done(answer)` and `cancel()` close this.
+ */
+export function inviterPanel({ name, action, people, send, done, cancel }) {
+  const msg = messages();
+  const rows = people.map((p) => ({ ...p, box: el('input', { type: 'checkbox', checked: true }) }));
+  const doing = action === 'remove' ? { title: `Remove ${name} from the team?`, go: 'Remove', going: 'Removing…' } : { title: `Make ${name} a user?`, go: 'Make user', going: 'Changing the role…' };
+  const go = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-btn-danger', text: doing.go });
+  const back = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: cancel });
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    msg.say(doing.going);
+    try {
+      await done(await confirmed(() => send({ keepSignIn: rows.filter((r) => !r.box.checked).map((r) => r.email) }), msg, doing.going));
+    } catch (err) {
+      msg.fail(err.confirming ? `Nothing was changed. ${explainPasskey(err)}` : err.message);
+      go.disabled = false;
+      go.focus();
+    }
+  });
+  const panel = ui.notice({
+    tone: 'warning',
+    title: doing.title,
+    text: `${people.length === 1 ? 'Someone' : `${people.length} people`} got in through ${name}’s invite links. Whoever opens a link first becomes the person it’s for, and that could have been ${name}. Untick only people you know opened theirs themselves.`,
+    children: [
+      el('fieldset', { class: 'tc-invited' }, [
+        el('legend', { class: 'tc-muted-sm', text: 'Also reset sign-in for' }),
+        ...rows.map((r) => el('label', { class: 'tc-check' }, [r.box, el('span', {}, [
+          el('strong', { text: r.name }),
+          el('span', { class: 'tc-muted-sm', text: [r.name === r.email ? '' : r.email, r.by ? `invited by ${r.by}` : ''].filter(Boolean).map((t) => ` · ${t}`).join('') })
+        ])]))
+      ]),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'This removes their passkeys and agent keys and signs them out. They stay in the team and need a new invite link.' }),
+      el('div', { class: 'tc-btn-group' }, [go, back]),
+      ...msg.nodes
+    ]
+  });
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); } });
+  return { panel, focus: () => go.focus() };
 }

@@ -28,7 +28,11 @@ async function start(dir, roles) {
       invitesEnabled: true,
       listTeam: async () => ({ usersGroupId: 'AccessGroupId-users', adminsGroupId: 'AccessGroupId-admins', members: people() }),
       listAccountUsers: async () => people(),
-      resolveMembership: async (email) => roles.get(email) || 'none'
+      resolveMembership: async (email) => roles.get(email) || 'none',
+      setMemberRole: async (iamId, role) => {
+        roles.set(iamId.replace('IBMid-', ''), role);
+        return { iamId, role };
+      }
     }
   });
   await new Promise((resolve) => server.listen(8198, resolve));
@@ -179,6 +183,7 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await blake.page.locator('#si-next').click();
       await text(blake.page, '#tc-broadcast', 'reset your sign-in');
       await axe(blake.page, `${at} notice`);
+      check('a nearly empty Home doesn’t scroll sideways', await blake.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), await blake.page.evaluate(() => document.documentElement.scrollWidth));
       await shot(blake.page, 'workplane', vp, 'passkey-notice');
       await blake.page.locator('#tc-broadcast button', { hasText: 'Review passkeys' }).click();
       await text(blake.page, mine, 'What Admins changed');
@@ -190,6 +195,32 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await blake.page.locator('#tc-broadcast button', { hasText: 'Got it' }).click();
       await blake.page.reload({ waitUntil: 'networkidle' });
       check('seen once is enough', !/reset your sign-in/.test(await blake.page.locator('#tc-broadcast').textContent()));
+
+      // Blake, an Admin for a while, opens the link made for Sam. When Blake stops being one, Sam's sign-in goes too.
+      roles.set(BLAKE, 'admin');
+      await blake.page.reload({ waitUntil: 'networkidle' });
+      await blake.page.locator('#tc-btn-team').click();
+      const forSam = blake.page.locator(`[data-member-email="${SAM}"]`);
+      await forSam.locator('button', { hasText: 'Invite link' }).click();
+      const samLink = await forSam.locator('.tc-copy-field-text').textContent();
+      const asSam = await person();
+      await addDevice(asSam.page);
+      await asSam.page.goto(samLink);
+      await asSam.page.locator('#si-go').click();
+      await text(asSam.page, '#si-title', 'You’re signed in');
+      await page.reload({ waitUntil: 'networkidle' });
+      await team();
+      await row(BLAKE).locator('button', { hasText: 'Make user' }).click();
+      check('whoever got in through their links is reset unless unticked', await row(BLAKE).getByRole('checkbox', { name: 'Sam' }).isChecked());
+      await drawerDone();
+      await axe(page, `${at} an Admin stops being one`, '#tc-drawer');
+      await row(BLAKE).scrollIntoViewIfNeeded();
+      await shot(page, 'workplane', vp, 'passkey-inviter');
+      await page.keyboard.press('Enter');
+      await text(page, `[data-member-email="${SAM}"]`, 'No passkey yet');
+      await text(page, `[data-member-email="${BLAKE}"]`, 'User');
+      await asSam.page.goto(`${HOME}/`);
+      await text(asSam.page, '#si-title', 'Sign in');
       await key.remove();
       for (const e of [...errors, ...blake.errors]) if (!/40[13]/.test(e)) fail(`${at}: ${e}`);
 

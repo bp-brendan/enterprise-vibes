@@ -10,7 +10,7 @@ import { createStore } from '../src/store.js';
 import { installDom } from './dom-shim.js';
 
 const doc = installDom();
-const { passkeySection, signInControls, signInNotice } = await import('../public/passkeyPanel.js');
+const { inviterPanel, passkeySection, signInControls, signInNotice } = await import('../public/passkeyPanel.js');
 const { buildDefaultConfig, SIGN_IN_FOOTNOTES } = await import('../src/defaults.js');
 const read = (f) => fs.readFile(new URL(`../${f}`, import.meta.url), 'utf8');
 const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -108,8 +108,8 @@ test('Manage team: nothing to reset without a passkey or link; the link is shown
 test('Manage team: a link for someone outside the team, or when IBM Cloud didn’t answer, says it gives no access', () => {
   const link = { url: 'https://wp.example/auth/passkey#invite=abc', expiresAt: '2026-12-24T12:00:00Z' };
   const show = (inTeam) => controls({ links: new Map([['blake@workplane.example', { ...link, inTeam }]]) }).root.textContent;
-  assert.match(show(false), /blake@workplane\.example isn’t in this team yet, so the link alone gives them no access/);
-  assert.match(show(null), /IBM Cloud didn’t answer.*The link alone gives no access/);
+  assert.match(show(false), /blake@workplane\.example isn’t in this team yet\. The link only works once they are/);
+  assert.match(show(null), /IBM Cloud didn’t answer.*The link only works once they are/);
 });
 
 test('Manage team: Reset sign-in asks first, and revokes agent keys unless that is unticked', async () => {
@@ -145,6 +145,38 @@ test('Manage team: Reset sign-in asks first, and revokes agent keys unless that 
   assert.equal(bad.said.length, 0);
   assert.equal(bad.go.disabled, false);
   assert.equal(bad.root.querySelector('[role="alert"]').textContent, 'Please try again.');
+});
+
+test('Manage team: before an Admin goes, the people who got in through their links are reset unless unticked', async () => {
+  const people = [{ email: 'b@workplane.example', name: 'Blake', by: '' }, { email: 'c@workplane.example', name: 'c@workplane.example', by: 'Blake' }];
+  const sent = [];
+  let closed = 0;
+  const open = (send, done = () => {}) => {
+    const { panel } = inviterPanel({ name: 'Kim', action: 'remove', people, send, done, cancel: () => { closed += 1; } });
+    const root = mount([panel]);
+    return { root, go: buttons(root, 'Remove')[0], boxes: root.querySelectorAll('input') };
+  };
+  const first = open(async (body) => { sent.push(body); return { reset: [] }; }, (answer) => sent.push(answer));
+  assert.match(first.root.textContent, /2 people got in through Kim’s invite links.*that could have been Kim/);
+  assert.match(first.root.textContent, /Blake · b@workplane\.example/);
+  assert.match(first.root.textContent, /c@workplane\.example · invited by Blake/);
+  assert.deepEqual([...first.boxes].map((b) => b.checked), [true, true]);
+  first.boxes[1].checked = false;
+  first.go.click();
+  await tick();
+  assert.deepEqual(sent, [{ keepSignIn: ['c@workplane.example'] }, { reset: [] }]);
+  const bad = open(async () => { throw new Error('Please try again.'); });
+  bad.go.click();
+  await tick();
+  assert.deepEqual([bad.go.disabled, bad.root.querySelector('[role="alert"]').textContent], [false, 'Please try again.']);
+  buttons(bad.root, 'Cancel')[0].click();
+  assert.equal(closed, 1);
+});
+
+test('Manage team: a passkey from an Admin who isn’t one any more is pointed out', () => {
+  const show = (admin) => controls({ status: { passkeys: 1, inviteExpiresAt: null, invitedBy: { email: 'k@workplane.example', name: 'Kim', admin } } }).root.textContent;
+  assert.match(show(false), /invite link from Kim, who isn’t an Admin any more.*use Reset sign-in/);
+  assert.doesNotMatch(show(true), /Kim/);
 });
 
 test('what an Admin changed: a notice with who and when until it’s put away, and a list in the profile', async () => {

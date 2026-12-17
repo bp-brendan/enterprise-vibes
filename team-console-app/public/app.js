@@ -28,7 +28,7 @@ import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MA
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 import { renderNotificationsTab } from './notificationsPanel.js';
 import { memberCapabilities } from './memberCapabilities.js';
-import { passkeySection, signInControls, signInNotice } from './passkeyPanel.js';
+import { inviterPanel, passkeySection, signInControls, signInNotice } from './passkeyPanel.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -1480,7 +1480,7 @@ function renderBrandAndHeader() {
   roleChip.title = canSwitch ? 'Switch between Admin view and User view' : 'You are a member of this Workplane';
   roleChip.querySelector('.tc-role-caret')?.toggleAttribute('hidden', !canSwitch);
 
-  $('tc-team-count').textContent = String(state.team?.members?.length || 0);
+  showTeamCount();
   renderAvatarContent($('tc-user-avatar'), {
     name: user?.name,
     email: user?.email,
@@ -6586,7 +6586,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       const inTeam = onTeamTab || addingHere || !item.inTeamCatalog
         ? null
         : mineInTeam.length
-          ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: mineInTeam.some((d) => d.importState === 'failed') ? 'Import didn’t finish' : 'In team catalog ✓', 'aria-label': `${item.label}: show it in the team catalog tab`, onClick: () => showInTeam(mineInTeam[mineInTeam.length - 1].id) })
+          ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: mineInTeam.some((d) => d.importState === 'failed') ? 'Import didn’t finish' : 'In team catalog ✓', 'aria-label': `${mineInTeam.some((d) => d.importState === 'failed') ? 'Import didn’t finish' : 'In team catalog'}: show ${item.label} there`, onClick: () => showInTeam(mineInTeam[mineInTeam.length - 1].id) })
           : el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' });
       const hint = !primary && !inTeam ? el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add it to the team catalog.' }) : null;
       // Status line under the tile's actions (fixed place, so nothing jumps as it changes).
@@ -6841,6 +6841,13 @@ function spotlightMember(root, email) {
   return true;
 }
 
+/** The number on the header's Team button, which phones show without its text. */
+function showTeamCount() {
+  const count = String(state.team?.members?.length || 0);
+  $('tc-team-count').textContent = count;
+  $('tc-btn-team').setAttribute('aria-label', `Team (${count})`);
+}
+
 /** Activity → actor name (Admins): open Manage team on that person, or say they've left. */
 function openTeamMember(email, name) {
   const em = String(email || '').trim().toLowerCase();
@@ -6970,11 +6977,39 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
       const others = (state.team?.signIn || []).filter((p) => !inTeam.has(p.email) && p.email !== selfEmail);
       if (!others.length) return;
       listWrap.appendChild(el('h3', { class: 'tc-signin-others', text: 'Not in the team' }));
-      listWrap.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'They have a passkey or an invite link, but no access until someone adds them to the team.' }));
+      listWrap.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'They have a passkey or an invite link, but neither works until someone adds them to the team.' }));
       for (const p of others) {
         const row = signInRow(p.email, p.email);
         listWrap.appendChild(el('div', { class: 'tc-list-box', 'data-signin-email': p.email }, [el('strong', { class: 'tc-member-name', title: p.email, text: p.email }), row.line, el('div', { class: 'tc-btn-group tc-member-actions' }, row.buttons), row.box]));
       }
+    }
+
+    /** Who got in through this person's invite links, by name: asked about before they're demoted or removed. */
+    function invitedBy(member) {
+      const nameOf = (email) => (state.team?.members || []).find((x) => String(x.email || '').toLowerCase() === email)?.name || email;
+      const email = String(member.email || '').toLowerCase();
+      return (signInStatus(email)?.invited || []).filter((p) => p.email !== selfEmail).map((p) => ({ email: p.email, name: nameOf(p.email), by: p.by === email ? '' : nameOf(p.by) }));
+    }
+    function askInviter(member, action, box, opener) {
+      const url = `/api/team/members/${encodeURIComponent(member.iamId)}`;
+      const { panel, focus } = inviterPanel({
+        name: member.name || member.email,
+        action,
+        people: invitedBy(member),
+        send: (body) => api(url, action === 'remove' ? { method: 'DELETE', body: JSON.stringify(body) } : { method: 'PATCH', body: JSON.stringify({ ...body, role: 'user' }) }),
+        done: async ({ reset = [] }) => {
+          await loadTeam();
+          drawMembers();
+          showToast(`${action === 'remove' ? `Removed ${member.name}` : `${member.name} is now a User`}${reset.length ? `. Reset sign-in for ${reset.length === 1 ? '1 person' : `${reset.length} people`}` : ''}`);
+          searchIn.focus();
+        },
+        cancel: () => {
+          box.replaceChildren();
+          opener.focus();
+        }
+      });
+      box.replaceChildren(panel);
+      focus();
     }
 
     /** Change the member list at once, call IAM behind it, then reload the list (or put it back). */
@@ -7023,7 +7058,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         return;
       }
       const allMembers = state.team?.members || [];
-      $('tc-team-count').textContent = String(allMembers.length);
+      showTeamCount();
       const q = teamQuery.trim().toLowerCase();
       const members = q
         ? allMembers.filter((m) => `${m.name || ''} ${m.email || ''} ${m.role || ''}`.toLowerCase().includes(q))
@@ -7073,6 +7108,8 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         const actions = el('div', { class: 'tc-btn-group tc-member-actions' });
         const signIn = admin && byPasskey() && state.team?.signIn && !m.pending && !isSelf && ui.isEmail(memberEmail) ? signInRow(memberEmail, m.name || memberEmail) : null;
         let roleChange = null;
+        const inviterBox = el('div');
+        const asksFirst = admin && !m.pending && invitedBy(m).length > 0;
         if (admin && !m.pending) {
           const nextRole = m.role === 'admin' ? 'user' : 'admin';
           const busy = isInFlight(`member:${m.iamId}`);
@@ -7087,9 +7124,9 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
               class: 'tc-btn-subtle tc-btn-xs',
               text: m.role === 'admin' ? 'Make user' : 'Make admin',
               disabled: busy || fixed || lastAdmin,
-              ...(fixed ? { title: "Set by the deployment's admin_emails input", 'aria-label': `Make ${m.name} a user: set by the deployment's admin_emails input` } : lastAdmin ? { title: lastAdminReason, 'aria-label': `Make ${m.name} a user: ${lastAdminReason}` } : { 'aria-label': m.role === 'admin' ? `Make ${m.name} a user` : `Make ${m.name} an admin` }),
+              ...(fixed ? { title: "Set by the deployment's admin_emails input", 'aria-label': `Make user: ${m.name}, set by the deployment's admin_emails input` } : lastAdmin ? { title: lastAdminReason, 'aria-label': `Make user: ${m.name}. ${lastAdminReason}` } : { 'aria-label': `${m.role === 'admin' ? 'Make user' : 'Make admin'}: ${m.name}` }),
               onClick: () =>
-                optimisticTeamEdit({
+                m.role === 'admin' && asksFirst ? askInviter(m, 'demote', inviterBox, roleChange) : optimisticTeamEdit({
                   key: `member:${m.iamId}`,
                   change: (members) => members.map((x) => (x.iamId === m.iamId ? { ...x, role: nextRole } : x)),
                   request: () => api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'PATCH', body: JSON.stringify({ role: nextRole }) }),
@@ -7100,8 +7137,11 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
           // Make user / Make admin on the left of Remove, both in the card's bottom action row.
           actions.appendChild(roleChange);
           if (signIn) actions.append(...signIn.buttons);
+          const asking = asksFirst && !isSelf
+            ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', 'aria-label': `Remove ${m.name}${lastAdmin ? `: ${lastAdminReason}` : ''}`, disabled: busy || lastAdmin, onClick: () => askInviter(m, 'remove', inviterBox, asking) })
+            : null;
           actions.appendChild(
-            ui.confirmButton({
+            asking || ui.confirmButton({
               text: 'Remove',
               confirmText: 'Click again to remove',
               ariaLabel: lastAdmin ? `Remove ${m.name}: ${lastAdminReason}` : `Remove ${m.name}`,
@@ -7146,7 +7186,8 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
                 m.status === 'PENDING' ? el('span', { class: 'tc-state-pill tone-yellow', text: 'Pending invite' }) : null
               ])
             ]) : null,
-            signIn?.box
+            signIn?.box,
+            inviterBox
           ])
         );
       }
@@ -7268,7 +7309,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         if (!shown.length) { browseList.replaceChildren(ui.emptyState({ compact: true, text: q ? `No account users match “${q}”.` : 'No account users to show.' })); return; }
         browseList.replaceChildren(...shown.map((u) => {
           const role = memberRole(u.email);
-          const addAs = (r) => el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Add as ${r === 'admin' ? 'Admin' : 'User'}`, 'aria-label': `Add ${u.name || u.email} as ${r === 'admin' ? 'Admin' : 'User'}`, onClick: (e) => submitMember(u.email, r, e.currentTarget) });
+          const addAs = (r) => el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Add as ${r === 'admin' ? 'Admin' : 'User'}`, 'aria-label': `Add as ${r === 'admin' ? 'Admin' : 'User'}: ${u.name || u.email}`, onClick: (e) => submitMember(u.email, r, e.currentTarget) });
           return el('div', { class: 'tc-list-box tc-account-row', role: 'listitem' }, [
             avatarOf(u),
             el('div', { class: 'tc-account-who' }, [el('strong', { style: 'font-size:0.88rem;display:block;', text: u.name || u.email }), el('span', { class: 'tc-muted-sm', text: u.email })]),
