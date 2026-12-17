@@ -52,11 +52,11 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 - **Site profile:** COS `Content Reader` on the site bucket only, plus Cloudant `Writer` on this deployment's database when Vibes Data is on.
 - Secrets that do exist (`SESSION_SECRET`, `SHARE_SECRET`, `BOOTSTRAP_TOKEN`, App ID client secret) are in a Code Engine secret, never in outputs except the sensitive launch URL.
 
-## 6. Network rule (optional, report-only by default)
+## 6. Network rule (on by default)
 
 - A Context-Based Restrictions zone lists the Code Engine project, Schematics (so Projects can still manage the bucket) and any `allowed_admin_ips`. A rule applies to the site bucket.
-- **Default `cbr_enforcement_mode = "report"`: it logs what would be blocked and blocks nothing.** It is a way to see traffic before you enforce, not a barrier.
-- With `enabled`, access from outside the zone is blocked and the apps switch to the COS direct endpoint. Test before enforcing.
+- **Default `cbr_enforcement_mode = "enabled"`: access from outside the zone is blocked, even with a valid IAM key,** and the apps use the COS direct endpoint.
+- `report` logs what would be blocked and blocks nothing. To open the bucket in the console or run Terraform from your own computer, add your IP to `allowed_admin_ips`.
 - With `enable_cbr = false` (for a deployer without a Context-Based Restrictions role, such as Workplane's one click deploy) there is no zone and no rule, so IAM alone limits access to the bucket. The Security Posture panel says so.
 
 ## 7. Requests and uploads
@@ -103,4 +103,4 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 - Keep backups (**Export ZIP**): IBM deletes Lite instances after 30 days without development activity.
 - Treat share links like passwords while they are active; revoke ones you no longer need.
 - Don't put secrets in site files; they are served to anyone who can open the page.
-- Review the CBR report before switching to `enabled`, and pin the image by digest for anything beyond personal use.
+- Pin the image by digest for anything beyond personal use.

@@ -243,8 +243,8 @@ variable "enable_cbr" {
 
 variable "cbr_enforcement_mode" {
   type        = string
-  description = "Context-Based Restrictions (CBR) rule mode for the site bucket: 'report' (default: logs what would be blocked, blocks nothing), 'enabled' (blocks access from outside Code Engine, Schematics and allowed_admin_ips; the apps switch to the COS direct endpoint), or 'disabled'."
-  default     = "report"
+  description = "Context-Based Restrictions (CBR) rule mode for the site bucket: 'enabled' (default: blocks access from outside Code Engine, Schematics and allowed_admin_ips; the apps use the COS direct endpoint), 'report' (logs what would be blocked, blocks nothing), or 'disabled'. Running Terraform on your own computer? Put its IP in allowed_admin_ips first."
+  default     = "enabled"
 
   validation {
     condition     = contains(["report", "enabled", "disabled"], var.cbr_enforcement_mode)

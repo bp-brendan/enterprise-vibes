@@ -57,7 +57,7 @@ output "trusted_profile_id" {
 }
 
 output "cbr_rule_id" {
-  description = "Context-Based Restrictions (CBR) rule ID covering the site bucket (report-only unless cbr_enforcement_mode is 'enabled'). Empty when enable_cbr is false."
+  description = "Context-Based Restrictions (CBR) rule ID covering the site bucket (enforced unless cbr_enforcement_mode says otherwise). Empty when enable_cbr is false."
   value       = var.enable_cbr ? ibm_cbr_rule.cos_guard[0].id : ""
 }
 

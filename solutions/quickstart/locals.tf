@@ -293,13 +293,6 @@ check "sso_needs_managed_appid" {
   }
 }
 
-check "cbr_mode_without_cbr" {
-  assert {
-    condition     = var.enable_cbr || var.cbr_enforcement_mode != "enabled"
-    error_message = "cbr_enforcement_mode is \"enabled\" but enable_cbr is false, so no network rule is created and nothing is blocked. Set enable_cbr = true (the deployer needs the Context-Based Restrictions Administrator role) to enforce it."
-  }
-}
-
 check "deprecated_inputs" {
   assert {
     condition     = !local.deprecated_build_inputs_set

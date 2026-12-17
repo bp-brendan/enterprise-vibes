@@ -125,9 +125,9 @@ All three cost $0 on free plans, in a **Pay-As-You-Go (or Subscription) account*
 
 | Variation | What it sets up |
 | --- | --- |
-| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Workplane - Users (a1b2)`, so one account can hold more than one console), a team catalog, and reused Lite Object Storage and watsonx.ai instances. |
-| **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0) and context-based restrictions turned on (`cbr_enforcement_mode = "enabled"`), so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage. |
-| **Demo (sample content, 24-hour self-destruct)** (`demo`) | Everything in Quickstart, ready to show in a borrowed or used account: Demo mode on, the two [starter templates](#starter-templates) in the team catalog (One click deploy, self-destruct allowed), teardown on with a 24-hour default timer, 72 hours at most and no Never, and an optional `orchestrate_instance_crn`. `console_keep_warm` stays off ($0), so open Workplane a minute before a live Orchestrate demo. Script: [demo-script.md](demo-script.md). |
+| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Workplane - Users (a1b2)`, so one account can hold more than one console), a team catalog, reused Lite Object Storage and watsonx.ai instances, and a context-based restriction so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage (`cbr_enforcement_mode = "enabled"`; set `disabled` if the deployer lacks the account-level role). |
+| **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0). |
+| **Demo (sample content, 24-hour self-destruct)** (`demo`) | Everything in Quickstart, ready to show in a borrowed or used account: Demo mode on, the two [starter templates](#starter-templates) in the team catalog (One click deploy, self-destruct allowed), the network rule off (borrowed accounts often lack the role), teardown on with a 24-hour default timer, 72 hours at most and no Never, and an optional `orchestrate_instance_crn`. `console_keep_warm` stays off ($0), so open Workplane a minute before a live Orchestrate demo. Script: [demo-script.md](demo-script.md). |
 
 ### Resource groups
 

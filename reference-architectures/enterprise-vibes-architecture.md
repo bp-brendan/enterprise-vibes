@@ -16,7 +16,7 @@ A private studio and a separate site host, both scale-to-zero, in the customer's
 | Stores the live site, versions (last 15 plus pinned) and app state | Cloud Object Storage (Lite) bucket: `live/*`, `versions/*`, `_meta/*` |
 | Owner sign-in | App ID `graduated-tier` (Google and/or Cloud Directory email and password per `owner_signin`, sign-up off) |
 | Identity without stored keys | Two IAM Trusted Profiles (studio: bucket `Writer` + watsonx.ai; site: bucket `Content Reader`) |
-| Network rule on the bucket | Context-Based Restrictions, **report-only** by default, left out with `enable_cbr = false` |
+| Network rule on the bucket | Context-Based Restrictions, **enforced** by default, left out with `enable_cbr = false` |
 | AI edits | watsonx.ai Runtime Lite + Studio free plan (Granite) |
 | The app image | `ghcr.io/bp-brendan/enterprise-vibes:v2.5.3` (GitHub Container Registry) |
 | Internal Tools (optional): colleague sign-in and saved data | App ID Cloud Directory users created by the studio; site-user tickets; Cloudant Lite database behind the site's `/_data` API (both trusted profiles: database-scoped `Writer`, IAM only) |

@@ -776,8 +776,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
+              "default_value": "enabled",
+              "description": "CBR rule on the site bucket. enabled (default) blocks access from outside Code Engine, Schematics and allowed_admin_ips; report only logs what would be blocked; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -929,7 +929,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (enforced by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_name",
@@ -1703,8 +1703,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
+              "default_value": "enabled",
+              "description": "CBR rule on the site bucket. enabled (default) blocks access from outside Code Engine, Schematics and allowed_admin_ips; report only logs what would be blocked; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -1856,7 +1856,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (enforced by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_name",
@@ -2630,8 +2630,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
+              "default_value": "enabled",
+              "description": "CBR rule on the site bucket. enabled (default) blocks access from outside Code Engine, Schematics and allowed_admin_ips; report only logs what would be blocked; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -2783,7 +2783,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (enforced by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_name",
@@ -3730,7 +3730,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Quickstart and Company SSO): create the network zone and the config bucket rule."
             },
             {
               "service_name": "watsonx-orchestrate",
@@ -3764,7 +3764,7 @@
               },
               {
                 "title": "Network guardrails",
-                "description": "Off in Quickstart. Set cbr_enforcement_mode to report or enabled to log or limit access to the config bucket."
+                "description": "On: only Workplane, IBM Cloud Projects and the admin IPs you list can reach its storage. Set cbr_enforcement_mode to relax."
               }
             ],
             "diagrams": [
@@ -3928,7 +3928,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "disabled",
+              "default_value": "enabled",
               "description": "Context-Based Restrictions (CBR) rule mode for the Workplane storage bucket ($0).",
               "options": [
                 {
@@ -4801,7 +4801,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Quickstart and Company SSO): create the network zone and the config bucket rule."
             },
             {
               "service_name": "watsonx-orchestrate",
@@ -5872,7 +5872,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Quickstart and Company SSO): create the network zone and the config bucket rule."
             },
             {
               "service_name": "watsonx-orchestrate",

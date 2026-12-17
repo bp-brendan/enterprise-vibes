@@ -51,7 +51,7 @@ Add it to a project, click **Validate** and **Deploy**: every input is prefilled
 
 ### Under the hood
 
-Two IBM Cloud Code Engine apps (studio and site, scale to zero) · Cloud Object Storage Lite · App ID graduated tier (first 1,000 authentication events and 1,000 users free each month) · watsonx.ai Runtime Lite and Studio free plan · IAM Trusted Profiles · a Context-Based Restrictions rule in report-only mode (logs, doesn't block, until you enable it) · managed with IBM Cloud Projects.
+Two IBM Cloud Code Engine apps (studio and site, scale to zero) · Cloud Object Storage Lite · App ID graduated tier (first 1,000 authentication events and 1,000 users free each month) · watsonx.ai Runtime Lite and Studio free plan · IAM Trusted Profiles · a Context-Based Restrictions rule that lets only the apps, Projects and IPs you allow reach the site bucket · managed with IBM Cloud Projects.
 
 ---
 
@@ -76,6 +76,6 @@ Two IBM Cloud Code Engine apps (studio and site, scale to zero) · Cloud Object 
 > - **Cost:** free plans only by default; IBM Cloud Projects shows a \$0 estimate before deploy. We'd only pay if we went past the Code Engine or App ID free allowances. It runs in our own IBM Cloud account on free plans.
 > - **Access:** one owner (me), self sign-up off. Pages run on a separate address that can't use the studio session. No cloud API keys are stored; the apps use short-lived IBM Cloud identities with access to one bucket.
 > - **What leaves the account:** the app has no telemetry. The container image is pulled from GitHub Container Registry (we can pin it by digest).
-> - **Limits to know:** a personal tool, not certified for any compliance framework. The network rule starts in report-only mode. Lite storage can be deleted after 30 days of no development activity, so I'll keep ZIP backups.
+> - **Limits to know:** a personal tool, not certified for any compliance framework. Lite storage can be deleted after 30 days of no development activity, so I'll keep ZIP backups.
 > - **Support:** IBM services under our existing IBM Cloud terms; the app itself is open source with community support.
 > - **Exit:** tear down from IBM Cloud Projects at any time. Check first whether other deployments share its Lite instances. An account-wide watsonx setting stays on afterwards.

@@ -213,8 +213,8 @@ variable "repo_sync_mode" {
 
 variable "cbr_enforcement_mode" {
   type        = string
-  description = "Context-Based Restrictions (CBR) rule mode for the console COS bucket: 'disabled', 'report', or 'enabled'."
-  default     = "disabled"
+  description = "Context-Based Restrictions (CBR) rule mode for the console COS bucket: 'enabled' (default: blocks access from outside Code Engine, Schematics and allowed_admin_ips), 'report' (logs only) or 'disabled' (no zone or rule, for a deployer without the account-level Context-Based Restrictions Administrator role)."
+  default     = "enabled"
 
   validation {
     condition     = contains(["disabled", "report", "enabled"], var.cbr_enforcement_mode)

@@ -229,7 +229,7 @@ def vibes_flavor(carbon_only):
                                              "Vibes Data API at /_data/"], ["Code Engine · trusted profile"], BLUE)
     d.box(1080, 175, 290, 170, "AI helper", ["Granite, owner only"], ["watsonx.ai Lite", "300,000 tokens a month"], MAGENTA)
     d.box(1080, 400, 290, 180, "Files and versions", ["live/ · versions/ · _meta/", "last 15 + up to 10 pinned"],
-          ["Object Storage (Lite)", "CBR rule: report-only"], TEAL)
+          ["Object Storage (Lite)", "CBR rule: enforced"], TEAL)
     if not carbon_only:
         d.box(1080, 630, 290, 170, "Saved data", ["One database, a rule", "per collection"], ["Cloudant (Lite)", "1 GB free"], GREEN)
     d.arrow([(290, 235), (560, 240)]);                 d.label(345, 226, "Sign in", 1)
@@ -281,7 +281,7 @@ def vibes_architecture():
     d.box(790, 530, 270, 170, "Bucket", ["live/ · versions/ ·", "_meta/"], ["Object Storage (Lite)", "25 GB"], TEAL)
     d.box(790, 740, 270, 180, "Saved data", ["Vibes Data for", "Internal Tools"], ["Cloudant (Lite)", "optional"], GREEN, optional=True)
     d.box(1110, 320, 260, 190, "Sign-in", ["Owner; launch link", "once; invited", "colleagues"], ["App ID · SAML add-on"], RED)
-    d.box(1110, 550, 260, 170, "Identity, guardrails", ["2 trusted profiles,", "CBR (report-only)"], ["IAM · no stored keys"], RED)
+    d.box(1110, 550, 260, 170, "Identity, guardrails", ["2 trusted profiles,", "CBR (enforced)"], ["IAM · no stored keys"], RED)
     d.arrow([(290, 215), (400, 215)]);                     d.label(345, 210, "", 1)
     d.arrow([(565, 265), (565, 320)], dashed=True);        d.label(585, 300, "", 2)
     d.arrow([(290, 265), (400, 360)]);                     d.label(345, 300, "", 3)
