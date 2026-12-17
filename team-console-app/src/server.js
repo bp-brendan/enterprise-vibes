@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { buildAgentOauthPrompt, buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd, MCP_TOKEN_CLIENT_NOTES, MCP_TOKEN_ENV, MCP_TOKEN_REF } from './docs.js';
 import { createIamClient } from './iam.js';
 import { createIbmClient, ibmEndpoints } from './services/ibmClient.js';
+import { createCards } from './cards/routes.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { canChangeOwner, isEmail, OWNER_EMAIL_KEY, ownerEmailInput } from '../public/ownerEmail.js';
 import { errorPayload, keepUpstream, shownMessage } from './upstream.js';
@@ -256,6 +257,7 @@ const CONFIG_FIELD_LABELS = {
   mcpUserTokensEnabled: 'MCP member keys',
   activityAdminsOnly: 'Activity visibility',
   activityHiddenTypes: 'Activity visibility',
+  cards: 'cards',
   mcpOauthEnabled: 'MCP OAuth sign-in',
   mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
@@ -1220,6 +1222,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return payload;
   }
 
+  // Cards (src/cards/): small views of what's already here, for Home and Ask.
+  const cards = createCards({
+    store,
+    managedEdit,
+    withRepo,
+    requireAdmin: (session) => auth.requireAdmin(session),
+    requireFreshAdmin,
+    sources: {
+      listProjects: async () => projectsWithDeployments(await projectOwners.withOwners(await projectsService.listProjects())),
+      statusPulse: async (session, cfg) => statusWithRepo(cfg, { viewer: session, apps: cfg.apps, appsCount: cfg.apps.length, scenario: config.demoMode ? 'alerts' : 'live', pinnedAppIds: (await store.getUserPrefs(session.email)).optionalAppIds }),
+      auditLog: () => auditLog(200),
+      teamCatalog: (cfg) => readTeamCatalog(cfg),
+      allowance: (email, cfg) => watsonxService.getAllowance(email, cfg)
+    }
+  });
+
   async function addTeamDaLocally(body, actorEmail) {
     const consoleConfig = await store.getConfig();
     const result = await catalogService.addDaToTeamCatalog({ da: body, consoleConfig, actorEmail });
@@ -1741,7 +1759,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'cardTypes.js', 'cardPhrases.js', 'cards.js', 'cards.css', 'cardsPanel.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1778,14 +1796,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           brandIndexHtml(content.toString('utf8'), cfg)
             .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
             .replace('href="styles.css"', `href="styles.css?v=${v}"`)
+            .replace('href="cards.css"', `href="cards.css?v=${v}"`)
             .replace('src="app.js"', `src="app.js?v=${v}"`)
             // The team's icon pack loads with the page (the app waits for it before drawing icons), so no Carbon flash.
             .replace('<style id="tc-dynamic-tokens">', normalizeIconPack(cfg?.iconPack) === DEFAULT_ICON_PACK ? '<style id="tc-dynamic-tokens">' : `<link rel="modulepreload" href="iconPacks/${normalizeIconPack(cfg.iconPack)}.js?v=${v}" />\n  <style id="tc-dynamic-tokens">`),
           'utf8'
         );
-      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'diagramStage.js' || clean === 'templatePreview.js' || clean === 'notificationsPanel.js') {
+      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'diagramStage.js' || clean === 'templatePreview.js' || clean === 'cards.js' || clean === 'cardsPanel.js' || clean === 'notificationsPanel.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|diagramStage|templatePreview|costEstimate|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|cardTypes|cardPhrases|cards|cardsPanel|architecture|architectureLayout|diagramStage|templatePreview|costEstimate|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -2548,12 +2567,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const filteredShortcuts = isAdmin ? cfg.shortcuts : cfg.shortcuts.filter((s) => !s.adminOnly);
           const filteredApps = applyDirectAppLinks(isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded'), { region: config.region, orchestrateCrn: config.orchestrateInstanceCrn });
           return sendJson(res, 200, {
-            ...cfg,
+            ...(isAdmin ? cfg : await cards.configForMember(cfg, session)),
             apps: filteredApps,
             shortcuts: filteredShortcuts,
             userOptionalApps: userPrefs.optionalAppIds,
             userAppOrder: userPrefs.appOrder,
-            userProjectOrder: userPrefs.projectOrder
+            userProjectOrder: userPrefs.projectOrder,
+            // Home holds a place for the chips while they load only when there are some.
+            userHasChips: userPrefs.cardPins.length + userPrefs.ownCards.length > 0
           });
         }
 
@@ -3118,6 +3139,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, await agentWrites.suggest(session, { name, content }));
         }
 
+        const cardAnswer = await cards.handle({ pathname, method, url, session, readBody: () => readJsonBody(req) });
+        if (cardAnswer !== undefined) return sendJson(res, 200, cardAnswer);
+
         if (pathname === '/api/skills' && method === 'GET') {
           // Skills with `visibility: admin` are for Admins only.
           const skills = (await store.listSkills()).filter((s) => isAdmin || s.visibility !== 'admin');
@@ -3245,13 +3269,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             step = { ...steps[index], index, total: steps.length };
           }
           const stepMeta = step ? { index: step.index, total: step.total, title: step.title, ...(step.link ? { link: step.link, linkLabel: step.linkLabel } : {}), ...(step.open ? { open: step.open } : {}) } : null;
-          const listMode = skill && ['event_list', 'raw_cleanup'].includes(skill.fallbackMode) ? skill.fallbackMode : '';
+          const listMode = skill && ['event_list', 'raw_cleanup', 'card_form'].includes(skill.fallbackMode) ? skill.fallbackMode : '';
           // Every step has its own $0 fallback (its instructions); the event list belongs to the step marked for it.
-          const fallbackMode = step ? (listMode === 'event_list' && step.fallback === 'event_list' ? 'event_list' : 'steps') : listMode;
+          const fallbackMode = step ? (listMode === 'event_list' && step.fallback === 'event_list' ? 'event_list' : 'steps') : listMode || (skill?.cards?.length ? 'cards' : '');
           if (askOff && !fallbackMode) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Workplane admin.' });
           }
 
+          const cardsFor = await cards.forQuestion({ session, cfg: consoleConfig, skill: step ? null : skill, plain: body.detail === true || Boolean(step) || Boolean(attachments), prompt: String(body.prompt || ''), last: body.card && typeof body.card === 'object' ? body.card : null, history: body.history, ctx });
           const skillMeta = skill
             ? {
                 name: skill.name,
@@ -3288,13 +3313,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               await store.markSeen(session.email);
             } else if (fallbackMode === 'steps') {
               reply = stepFallbackReply(step);
+            } else if (fallbackMode === 'card_form') {
+              reply = "Ask can't draft it right now. Build the card in the form: it has the same choices and uses no tokens.";
+              actions.push({ type: 'open-card-form', label: 'Open the form' });
+            } else if (fallbackMode === 'cards') {
+              reply = cardsFor.above.length ? "Ask can't run right now, so here are this skill's cards, from your team's data." : "Ask can't run right now. Try again later.";
             } else {
               reply = rawCleanup(body.prompt);
               if (reply) actions.push({ type: 'save-team-note', label: 'Save to team notes', text: reply });
               else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a team notes entry.`;
             }
             if (attachments) reply = `${reply}\n\n_Your attachments weren't read: they need the AI assistant._`;
-            return attachSkill({ reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
+            return attachSkill({ reply, actions, ...(cardsFor.above.length ? { cards: cardsFor.above } : {}), modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
           };
           if (askOff) return sendJson(res, 200, await fallback('ask-off'));
           // Nothing new since the last catch-up: the $0 reply ("Nothing new since <date>") says so without spending tokens.
@@ -3310,16 +3340,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             : null;
           let result;
           try {
-            result = await watsonxService.chat({
+            result = await cardsFor.finish((cardContext) => watsonxService.chat({
               prompt: body.prompt,
               history: body.history,
               email: session.email,
               detail: body.detail === true,
               skill,
-              contextData: ctx,
+              contextData: { ...ctx, ...cardContext },
               attachments,
               mentionBlock: mentioned?.block || ''
-            });
+            }));
           } catch (err) {
             if (fallbackMode && isAskUnavailable(err)) return sendJson(res, 200, { ...(await fallback(err.code || 'unavailable')), allowance: err.allowance });
             throw err;

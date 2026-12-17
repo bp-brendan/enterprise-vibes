@@ -1,0 +1,71 @@
+/* Cards (public/cards.js, public/cardsPanel.js). "tc-dcard" is a data card; "tc-micro" the one-line kind. */
+#tc-cards { display: flex; flex-direction: column; gap: 0.85rem; }
+.tc-micro-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.tc-micro {
+  --tc-card-cut: var(--tc-surface);
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  min-height: 44px; max-width: 100%; padding: 0.3rem 0.8rem;
+  border: 1px solid var(--tc-border); border-radius: 10px;
+  background: var(--tc-surface); color: var(--tc-ink-primary);
+  font: inherit; font-size: 0.84rem; text-align: left; cursor: pointer;
+}
+span.tc-micro { cursor: default; }
+button.tc-micro:hover { border-color: var(--tc-accent-blue); }
+.tc-micro-icon { display: inline-flex; flex-shrink: 0; }
+.tc-micro-text { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.tc-micro-text strong { font-variant-numeric: tabular-nums; }
+.tc-micro.is-good { --tc-card-cut: var(--tc-status-green-bg); background: var(--tc-status-green-bg); border-color: var(--tc-status-green-border); color: var(--tc-status-green-ink); }
+.tc-micro.is-warning { --tc-card-cut: var(--tc-status-yellow-bg); background: var(--tc-status-yellow-bg); border-color: var(--tc-status-yellow-border); color: var(--tc-status-yellow-ink); }
+.tc-micro.is-bad { --tc-card-cut: var(--tc-status-red-bg); background: var(--tc-status-red-bg); border-color: var(--tc-status-red-border); color: var(--tc-status-red-ink); }
+.tc-micro.is-unknown { border-style: dashed; border-color: var(--tc-ink-secondary); background: var(--tc-surface-subtle); }
+
+.tc-dcard { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; padding: 0.9rem 1rem; border: 1px solid var(--tc-border); border-radius: var(--tc-radius-tile); background: var(--tc-surface); color: var(--tc-ink-primary); }
+.tc-dcard-head { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; min-height: 44px; }
+.tc-dcard-title { min-width: 0; }
+.tc-dcard-title h3 { margin: 0; font-size: 0.92rem; overflow-wrap: anywhere; }
+.tc-dcard-actions { display: flex; flex-shrink: 0; gap: 0.4rem; }
+.tc-dcard-note { margin: 0; }
+.tc-dcard p { margin: 0; }
+.tc-cardnumber strong { font-size: 2rem; line-height: 1.1; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tc-cardlist { margin: 0; padding: 0; list-style: none; }
+.tc-cardlist li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.5rem 0; border-top: 1px solid var(--tc-border); font-size: 0.86rem; overflow-wrap: anywhere; }
+.tc-cardlist li:first-child { border-top: 0; padding-top: 0; }
+.tc-cardlist .tc-link-btn, .tc-cardtable .tc-link-btn { font-size: inherit; font-weight: inherit; text-align: left; min-height: 24px; }
+.tc-cardtable-wrap { overflow-x: auto; }
+.tc-cardtable { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.tc-cardtable th, .tc-cardtable td { padding: 0.45rem 0.6rem 0.45rem 0; border-top: 1px solid var(--tc-border); text-align: left; vertical-align: middle; }
+.tc-cardtable thead th { border-top: 0; color: var(--tc-ink-secondary); font-weight: 500; white-space: nowrap; }
+.tc-cardtable tbody th { font-weight: 600; }
+.tc-cardbars { display: grid; grid-template-columns: minmax(4.5rem, max-content) minmax(0, 1fr) auto; align-items: center; gap: 0.45rem 0.6rem; font-size: 0.84rem; }
+.tc-cardbars-track { display: block; height: 14px; background: var(--tc-surface-subtle); }
+.tc-cardbars-bar { display: block; height: 100%; min-width: 2px; background: var(--tc-accent-blue); }
+.tc-cardbars-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tc-cardchart-svg { display: block; width: 100%; height: auto; }
+.tc-cardchart-bar, .tc-cardchart-dot { fill: var(--tc-accent-blue); }
+.tc-cardchart-line { fill: none; stroke: var(--tc-accent-blue); stroke-width: 2; }
+.tc-cardchart-axis { stroke: var(--tc-border); }
+.tc-cardchart-text { fill: var(--tc-ink-secondary); font-size: 11px; }
+
+/* The Cards panel */
+.tc-cards-panel { display: flex; flex-direction: column; gap: 0.85rem; }
+.tc-cards-item { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.8rem 0.9rem; border: 1px solid var(--tc-border); border-radius: 10px; background: var(--tc-surface); }
+.tc-cards-item-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.5rem; }
+.tc-cards-item-head strong { font-size: 0.9rem; overflow-wrap: anywhere; }
+.tc-cards-acts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tc-cards-form { display: flex; flex-direction: column; gap: 0.85rem; }
+.tc-cards-form fieldset { display: flex; flex-direction: column; gap: 0.4rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.tc-cards-form legend { padding: 0; margin-bottom: 0.3rem; font-size: 0.8rem; font-weight: 600; }
+.tc-cards-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 0 0.6rem; }
+.tc-cards-rule { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; gap: 0.4rem; padding: 0.6rem 0; border-top: 1px solid var(--tc-border); }
+.tc-cards-form :is(input:not([type="checkbox"]), select) { min-height: 44px; }
+.tc-cards-preview { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.8rem; border: 1px dashed var(--tc-border); border-radius: 10px; background: var(--tc-surface-subtle); }
+.tc-cards-problem { margin: 0; font-size: 0.84rem; color: var(--tc-ink-primary); }
+.tc-chat-answer { display: flex; flex-direction: column; gap: 0.5rem; }
+.tc-chat-answer .tc-cards-acts { align-items: center; }
+.tc-chat-answer .tc-chat-chipline { margin: 0; }
+.tc-chat-cards { display: flex; flex-direction: column; gap: 0.6rem; margin: 0.5rem 0; }
+@media (forced-colors: active) { .tc-micro, .tc-dcard { border-color: CanvasText; } .tc-cardbars-bar { background: CanvasText; } }
+/* An answer's own list styles don't apply inside a card. */
+.tc-chat-msg .tc-cardlist, .tc-chat-msg .tc-micro-row { margin: 0; padding: 0; }
+.tc-chat-msg .tc-cardlist li { margin: 0; }
+.tc-cards-preview { margin-top: 0.6rem; }

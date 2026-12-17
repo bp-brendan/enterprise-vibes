@@ -6,6 +6,7 @@
   <title>Workplane</title>
   <link rel="icon" id="tc-favicon" href="" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="cards.css" />
   <style id="tc-dynamic-tokens"></style>
   <style id="tc-dynamic-fonts"></style>
 </head>
@@ -81,6 +82,17 @@
       <p class="tc-ai-meter" id="tc-ai-meter" aria-live="polite" hidden></p>
       <div class="tc-chip-row" id="tc-hero-chips">
       </div>
+    </section>
+
+    <!-- Cards: chips someone pinned; hidden while there are none (cards.js) -->
+    <section class="tc-section" data-home-section="cards" aria-label="Cards" hidden>
+      <div class="tc-section-head">
+        <h2 class="tc-section-title">Cards</h2>
+        <div class="tc-head-actions">
+          <button type="button" class="tc-head-btn" id="tc-btn-cards">Choose cards</button>
+        </div>
+      </div>
+      <div id="tc-cards"></div>
     </section>
 
     <!-- 2. At a Glance: team notes (58%) + status pulse (42%) -->

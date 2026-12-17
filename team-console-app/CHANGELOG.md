@@ -2,8 +2,15 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## v2.9.0
 
+- **Ask answers with live cards, and you can keep them on Home** ([docs](../docs/team-console.md#cards-in-ask-and-on-home)). Ask "Which projects failed?" and the answer has a card under it with your team's data. Workplane fills in every figure; the AI model never does.
+  - **Say "only us-south" or "as a chart"** to change the card you're looking at. A question a card can't answer, such as who owns a project or what it costs, is answered in words.
+  - **Add to my Home** keeps a card as a chip, such as "3 failed deploys", under Ask. Admins can also **Add to everyone's Home**. Nothing is on Home until someone adds it.
+  - **Choose cards** in the `/` menu pins, adds and switches cards, for members too and with AI off. `/make-a-card` drafts one from plain words and saves nothing until you say so.
+  - **Cards are files in your team repo:** `cards/<name>.json`. New and changed cards need a pull request by default; switches and everyone's chips are everyday edits. The Platform Team can set and lock `cards.enabled` and `cards.teamPins`.
+  - **Tokens:** a question a card could answer takes about 560 more tokens. How-to and writing questions take none.
+  - **Going back to 2.8.5 with a team repo?** First remove `cards`, any `"cards"` under `homeLayout`, and any `cards-…` under `governance.prRequiredFor` from `console.json`, and any skill with `fallback_mode: card_form` (such as `skills/make-a-card/`). 2.8.5 refuses the whole folder otherwise. `cards/` can stay.
 - **See what's set up to connect to what** ([docs](../docs/team-console.md#live-architecture)). Project diagrams have a third view, **Connections**. It draws a line only where a setting names the other side, and tells you which. It shows the setup, not real traffic, and lists what it can't place. Setting values never leave the server.
 - **Undeploying Workplane through IBM Cloud Projects works.** It could fail on the watsonx.ai project behind Ask, as it did for Enterprise Vibes Clubhouse. Workplane now looks after that project itself, and neither an update nor an undeploy depends on it.
   - **It stays when you undeploy, unless you delete it first** in **Customize → AI → Team AI assistant**. It costs nothing by itself. If watsonx refuses, Workplane says so and who can delete it, and you can undeploy all the same. [What stays behind](../docs/undeploy.md#what-stays-behind).

@@ -137,6 +137,14 @@ export const PEOPLE_ONLY = new Set([
   'POST /api/catalog/team-das/:id/keep-version',
   'PUT /api/skills/:id/enabled',
   'DELETE /api/skills/:id',
+  // Cards: the team's own and their switches (Admins), a person's pins, and trying one out (it only reads). No agent tool yet.
+  'PUT /api/cards/:id',
+  'PUT /api/cards/:id/enabled',
+  'DELETE /api/cards/:id',
+  'POST /api/cards/preview',
+  'POST /api/cards/keep',
+  'PUT /api/me/card-pins',
+  'PUT /api/me/cards',
   'POST /api/projects/import',
   // Project owners: an Admin's call, never an agent's.
   'POST /api/projects/:id/owner',
