@@ -41,7 +41,7 @@ The hidden input `signin_method` decides how your team signs in. Who gets in is 
 | `signin_method` | Your team signs in with | Cost |
 | --- | --- | --- |
 | `passkey` (default) | A passkey: Face ID, Touch ID, security key or device PIN. Workplane checks it itself | Nothing extra |
-| `app-id` (preset in the Company SSO edition) | IBM Cloud App ID: company SSO (SAML), Google, or email and password | From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier) |
+| `app-id` (preset in the Company SSO edition) | IBM Cloud App ID: company SSO (SAML), Google, or email and password | IBM bills App ID separately and it may not be free: check IBM's current App ID price |
 
 Any `sso_idp_*` input, or your own App ID instance in `existing_appid_instance_crn`, also means App ID. To switch to company SSO, set `sso_idp_metadata_xml` and deploy.
 
@@ -150,7 +150,7 @@ All three cost $0 on free plans, in a **Pay-As-You-Go (or Subscription) account*
 | Variation | What it sets up |
 | --- | --- |
 | **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, passkey sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Workplane - Users (a1b2)`, so one account can hold more than one console), a team catalog, reused Lite Object Storage and watsonx.ai instances, and a context-based restriction so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage (`cbr_enforcement_mode = "enabled"`; set `disabled` if the deployer lacks the account-level role). |
-| **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0) through App ID (`signin_method` preset to `app-id`). From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier), also before you add your identity provider. |
+| **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0) through App ID (`signin_method` preset to `app-id`). IBM bills App ID separately and it may not be free: check IBM's current App ID price. The instance exists even before you add your identity provider. |
 | **Demo (sample content, 24-hour self-destruct)** (`demo`) | Everything in Quickstart, ready to show in a borrowed or used account: Demo mode on, the two [starter templates](#starter-templates) in the team catalog (One click deploy, self-destruct allowed), the network rule off (borrowed accounts often lack the role), teardown on with a 24-hour default timer, 72 hours at most and no Never, and an optional `orchestrate_instance_crn`. `console_keep_warm` stays off ($0), so open Workplane a minute before a live Orchestrate demo. Script: [demo-script.md](demo-script.md). |
 
 ### Resource groups
@@ -836,7 +836,7 @@ Reviewing Workplane's access? [Who can do what, from spin up to spin down](acces
 
 $0 on free plans for a typical team:
 - **Passkey sign-in** (the default) needs no extra service, whatever the size of your team.
-- **App ID**, for company SSO, Google or passwords: from January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier). That includes the Company SSO edition. Company SSO (SAML) sign-ins cost nothing extra on top.
+- **App ID**, for company SSO, Google or passwords: IBM bills App ID separately and it may not be free: check IBM's current App ID price. The Company SSO edition uses it. Company SSO (SAML) sign-ins cost nothing extra on top.
 - watsonx.ai Lite, Object Storage Lite and the Code Engine free tier stop or scale to zero rather than bill; see [AI allowance](#ai-allowance).
 - `console_keep_warm` (off by default) is the one input that leaves the free tier: one always-on Workplane instance, roughly US$20–25 a month.
 

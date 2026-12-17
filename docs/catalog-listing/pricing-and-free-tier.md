@@ -17,15 +17,15 @@ Allowances are from IBM's public pages at the time of writing (see Sources). IBM
 | AI assistant | watsonx.ai Runtime | `lite` | 300,000 tokens a month (shown on the studio's meter) | Lite does not bill; requests stop until the allowance resets. The studio also stops at 300,000 |
 | AI project | watsonx.ai Studio | `free-v1` | Free | Free plan limits apply |
 | Your sign-in, and invited colleagues' (passkeys) | Built into the studio | None | Free: no extra service | Nothing to exceed |
-| Company SSO, Google or passwords (only with `signin_method = "app-id"`, an `sso_idp_*` input or your own App ID instance) | App ID | `graduated-tier` | Until December 31, 2026: first 1,000 authentication events and first 1,000 authorized users each month | From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier). Advanced security events (MFA, runtime activity, advanced password policy) cost extra; this deployment turns MFA on only with `owner_mfa = true` |
+| Company SSO, Google or passwords (only with `signin_method = "app-id"`, an `sso_idp_*` input or your own App ID instance) | App ID | `graduated-tier` | Don't count on one: check IBM's current App ID price | IBM bills App ID separately and it may not be free: check IBM's current App ID price. Advanced security events (MFA, runtime activity, advanced password policy) cost extra; this deployment turns MFA on only with `owner_mfa = true` |
 | Saved data for your tools (only with `enable_vibes_data = true`, on by default in the Internal Tools flavor) | Cloudant | `lite` | 1 GB of data; throughput fixed at 20 reads, 10 writes and 5 global queries per second; documents up to 1 MB (the studio caps them at 64 KB) | Lite does not bill: past 1 GB writes are refused, and past the throughput limits requests get "too many requests" (the tools show "slow down"). `cloudant_plan = "standard"` is paid, provisioned throughput |
 | No stored keys, network rule | IAM Trusted Profiles, Context-Based Restrictions | Platform features | No charge | No charge |
 
-**Why passkeys are the default:** From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier). A passkey (Face ID, Touch ID, security key or device PIN) needs no service at all, so a studio stays at \$0. App ID is there for what needs it: company SSO, Google and passwords.
+**Why passkeys are the default:** IBM bills App ID separately and it may not be free: check IBM's current App ID price. A passkey (Face ID, Touch ID, security key or device PIN) needs no service at all, so a studio stays at \$0. App ID is there for what needs it: company SSO, Google and passwords.
 
 **Inviting colleagues (Internal Tools):** costs nothing with passkeys, up to the studio's limit of 200 people.
 
-**Company sign-in (SAML SSO):** needs App ID. From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier). IBM's App ID pricing lists its paid advanced security features as MFA, runtime activity tracking and password policy management; SAML is not among them.
+**Company sign-in (SAML SSO):** needs App ID. IBM bills App ID separately and it may not be free: check IBM's current App ID price. IBM's App ID pricing lists its paid advanced security features as MFA, runtime activity tracking and password policy management; SAML is not among them.
 
 **How far Cloudant Lite goes:** 1 GB holds hundreds of thousands of small form submissions or tracker items. The fixed throughput (10 writes a second for the whole database) suits a team-sized tool; a busy form used by hundreds of people at the same minute will see "slow down" errors. The studio also limits each person to 30 writes and 120 reads a minute.
 
@@ -58,7 +58,6 @@ IBM allows **one Lite instance per account** of Cloud Object Storage, watsonx.ai
 
 ## Sources
 
-- App ID price from January 1, 2027: IBM's notice to App ID customers.
 - Code Engine free tier: <https://www.ibm.com/products/code-engine> and <https://cloud.ibm.com/codeengine/overview#pricing>
 - App ID plans: <https://cloud.ibm.com/catalog/services/app-id>
 - Lite plan deletion after 30 days without development activity: <https://www.ibm.com/cloud/free>

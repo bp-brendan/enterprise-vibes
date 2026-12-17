@@ -50,7 +50,7 @@ Sign-in to the tools is fail-closed: if the invite list can't be read, nobody bu
 
 ### With App ID instead
 
-Want colleagues to use company SSO, Google or a password? Set `signin_method = "app-id"` (or a `sso_idp_*` input for [company SSO](sso.md)) and deploy. From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier).
+Want colleagues to use company SSO, Google or a password? Set `signin_method = "app-id"` (or a `sso_idp_*` input for [company SSO](sso.md)) and deploy. IBM bills App ID separately and it may not be free: check IBM's current App ID price.
 
 - **Invite** then creates the colleague's App ID account and App ID emails them a set-password link from IBM's sender; ask them to check spam. If they already have an account in your App ID instance, it is reused, and their email must be verified there before they can sign in.
 - **Resend invite** sends that email again (at most once a minute).

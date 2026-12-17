@@ -2,7 +2,7 @@
 
 Sign in to Enterprise Vibes Clubhouse with your company account: Okta, Microsoft Entra ID (Azure AD), Google Workspace, ADFS, PingFederate or any other SAML 2.0 identity provider. The sign-in page gets a button with your company's name next to email and password.
 
-**Company sign-in uses IBM Cloud App ID, which costs money.** From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier). Without it, people sign in with a passkey (Face ID, Touch ID, security key or device PIN), which needs no extra service.
+**Company sign-in uses IBM Cloud App ID.** IBM bills it separately and it may not be free: check IBM's current App ID price. Without it, people sign in with a passkey (Face ID, Touch ID, security key or device PIN), which needs no extra service.
 
 Company sign-in never widens access:
 
@@ -75,7 +75,7 @@ Deploying straight from Terraform: `solutions/saml-sso` takes `appid_tenant_id` 
 
 ## What it costs
 
-- From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier). Until then, its first 1,000 authentication events and 1,000 authorized users each month are free, and each SAML sign-in counts as one event.
+- IBM bills App ID separately and it may not be free: check IBM's current App ID price. Each SAML sign-in counts as one authentication event.
 - IBM's App ID pricing page lists its paid **advanced security** features as multi-factor authentication, runtime activity tracking and password policy management. **SAML isn't one of them**, so company sign-in adds nothing on top of the instance's price.
 - MFA done by your company identity provider is not App ID MFA and isn't billed by App ID.
 

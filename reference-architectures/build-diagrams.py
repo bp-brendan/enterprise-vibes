@@ -355,7 +355,7 @@ def workplane_sso_cbr():
           "workplane/ settings folder: an HMAC-checked webhook imports pushes, everyday edits commit in the background and "
           "governed changes open pull requests. The config bucket sits behind enforced context-based restrictions: only "
           "the Code Engine project, Schematics and optional admin IPs can reach it. Projects, the Team Catalog (private "
-          "catalog) and watsonx.ai Lite complete it. Free plans, except App ID from January 1, 2027.")
+          "catalog) and watsonx.ai Lite complete it. Free plans, except App ID.")
     d.header("Free plans, plus App ID")
     d.actor(40, 180, 250, 120, "Your team", ["company sign-in"], "team", PURPLE)
     d.actor(40, 330, 250, 120, "Company IdP", ["Okta, Entra ID, ADFS"], "cloud", RED)
@@ -388,7 +388,7 @@ def workplane_sso_cbr():
                    "See and start projects from the Team Catalog",
                    "Ask the AI assistant",
                    "Agents connect through Connect AI"],
-             note="Only the Code Engine project, Schematics and optional admin IPs can reach the bucket. Free plans, except App ID from January 1, 2027.")
+             note="Only the Code Engine project, Schematics and optional admin IPs can reach the bucket. Free plans, except App ID.")
     d.write("team-console-sso-cbr.svg")
 
 

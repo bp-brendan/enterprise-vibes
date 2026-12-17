@@ -87,7 +87,7 @@ You choose how people sign in with the hidden input `signin_method`:
 | `signin_method` | People sign in with | Cost |
 | --- | --- | --- |
 | `passkey` (default) | A passkey: Face ID, Touch ID, security key or device PIN | Nothing extra; the studio checks it itself |
-| `app-id` | IBM Cloud App ID: company SSO (SAML), Google, or email and password | From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier). Until then, the first 1,000 authentication events and 1,000 users a month are free |
+| `app-id` | IBM Cloud App ID: company SSO (SAML), Google, or email and password | IBM bills App ID separately and it may not be free: check IBM's current App ID price. |
 
 - **App ID is also used when you ask for something only it can do:** any `sso_idp_*` input for company SSO, or your own instance in `existing_appid_instance_crn`, whatever `signin_method` says.
 - **Changing the method issues a new `studio_launch_url`,** so a change never locks you out. Reveal it after the deploy and open it. Colleagues you invited need a new link from **⋮ → People**.
@@ -121,7 +121,7 @@ With `signin_method = "app-id"`, the hidden input `owner_signin` sets what the o
 
 ### Company sign-in (SAML SSO)
 
-Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS and other SAML 2.0 identity providers). It's off by default, and it uses App ID. From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier). Two ways to turn it on, using the same Terraform module:
+Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS and other SAML 2.0 identity providers). It's off by default, and it uses App ID. IBM bills App ID separately and it may not be free: check IBM's current App ID price. Two ways to turn it on, using the same Terraform module:
 
 - **Edit your deployment:** paste your identity provider's metadata XML into the input `sso_idp_metadata_xml` (hidden in Quickstart) (optionally `sso_display_name` for the button name), deploy, and give your IT team the `sso_sp_metadata` output. Sign-in switches to App ID by itself, with a new `studio_launch_url` for you. Clear the input and deploy to turn it off; with the default `signin_method`, that goes back to passkeys and removes the App ID instance this deployment created.
 - **Add the "Company SSO (SAML)" add-on** as a second configuration in the same project. Set `signin_method = "app-id"` on your Clubhouse deployment and deploy it first: the add-on reads the App ID instance from its `appid_tenant_id` and `appid_region` outputs, which are empty with passkeys. Undeploy the add-on before the main deployment.
@@ -188,7 +188,7 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 | Site files and 15 versions | Cloud Object Storage | `lite`, 25 GB |
 | AI assistant | watsonx.ai Runtime + Studio | `lite` (300,000 tokens a month) + `free-v1` |
 | Your sign-in (and invited colleagues) | Built into the studio (passkeys) | No service, no charge |
-| Company SSO, Google or passwords (only with `signin_method = "app-id"`) | App ID | `graduated-tier`. From January 1, 2027 IBM charges US\$100 a month per App ID instance (graduated tier) |
+| Company SSO, Google or passwords (only with `signin_method = "app-id"`) | App ID | `graduated-tier`. IBM bills App ID separately and it may not be free: check IBM's current App ID price |
 | Saved data for tools (Vibes Data, off unless enabled) | Cloudant | `lite`: 1 GB; 20 reads, 10 writes and 5 queries a second |
 | No stored keys, network rule | IAM Trusted Profiles, Context-Based Restrictions | Platform features, no charge |
 

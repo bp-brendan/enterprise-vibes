@@ -40,7 +40,7 @@ variable "admin_email" {
 
 variable "signin_method" {
   type        = string
-  description = "How people sign in. 'passkey' (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), checked by the studio itself, with no extra IBM Cloud service. 'app-id': IBM Cloud App ID, for company SSO (SAML), Google or email and password. From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier). App ID is also used, whatever this says, when any sso_idp_* input is set or existing_appid_instance_crn is given. UPDATING a deployment that signs in with App ID: the default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup; set 'app-id' before you deploy the update to keep it. Any change of method issues a new one-time studio_launch_url, and invited colleagues need a new invite."
+  description = "How people sign in. 'passkey' (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), checked by the studio itself, with no extra IBM Cloud service. 'app-id': IBM Cloud App ID, for company SSO (SAML), Google or email and password. IBM bills App ID separately and it may not be free: check IBM's current App ID price. App ID is also used, whatever this says, when any sso_idp_* input is set or existing_appid_instance_crn is given. UPDATING a deployment that signs in with App ID: the default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup; set 'app-id' before you deploy the update to keep it. Any change of method issues a new one-time studio_launch_url, and invited colleagues need a new invite."
   default     = "passkey"
   nullable    = false
 
@@ -344,7 +344,7 @@ variable "sso_display_name" {
 
 variable "sso_idp_metadata_xml" {
   type        = string
-  description = "Turns on company SSO, which needs App ID, so sign-in switches to App ID whatever signin_method says (From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier)). Paste your identity provider's SAML 2.0 metadata XML (the whole document, not its URL). The entity ID, sign-in URL and signing certificates are read from it. Empty (default): SSO off. Clearing it (and sso_idp_entity_id) turns SSO off again. See docs/sso.md."
+  description = "Turns on company SSO, which needs App ID, so sign-in switches to App ID whatever signin_method says (IBM bills App ID separately and it may not be free: check IBM's current App ID price). Paste your identity provider's SAML 2.0 metadata XML (the whole document, not its URL). The entity ID, sign-in URL and signing certificates are read from it. Empty (default): SSO off. Clearing it (and sso_idp_entity_id) turns SSO off again. See docs/sso.md."
   default     = ""
   nullable    = false
 }

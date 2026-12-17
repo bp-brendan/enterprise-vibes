@@ -23,7 +23,7 @@ Set `team_repo` (plus `github_token` to save changes) to keep the Workplane conf
    - a Team Catalog;
    - reused Lite Object Storage and watsonx.ai instances;
    - a trusted profile, so no cloud keys are stored.
-2. **Company SSO and Network Guardrails:** Quickstart plus company sign-in (SAML 2.0) through App ID (`signin_method` is preset to `app-id`) and context-based restrictions turned on for the console's storage. From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier), also before you add your identity provider.
+2. **Company SSO and Network Guardrails:** Quickstart plus company sign-in (SAML 2.0) through App ID (`signin_method` is preset to `app-id`) and context-based restrictions turned on for the console's storage. IBM bills App ID separately and it may not be free: check IBM's current App ID price. The instance exists even before you add your identity provider.
 3. **Demo:** Quickstart with sample content and a 24-hour self-destruct.
 
 ## After you deploy
@@ -35,7 +35,7 @@ Set `team_repo` (plus `github_token` to save changes) to keep the Workplane conf
 
 ## Sign-in method
 
-The hidden input `signin_method` is `passkey` by default. Set it to `app-id` for IBM Cloud App ID: company SSO, Google, or email and password. Any `sso_idp_*` input or `existing_appid_instance_crn` also means App ID. From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier).
+The hidden input `signin_method` is `passkey` by default. Set it to `app-id` for IBM Cloud App ID: company SSO, Google, or email and password. Any `sso_idp_*` input or `existing_appid_instance_crn` also means App ID. IBM bills App ID separately and it may not be free: check IBM's current App ID price.
 
 **Updating a Workplane that signs in with App ID:** with the default, the update deletes the App ID instance it created, with its users and passwords. Set `signin_method = "app-id"` before you deploy the update to keep it. Any change of method issues a new `workplane_launch_url`. Details: [Sign-in methods](../../docs/team-console.md#sign-in-methods).
 

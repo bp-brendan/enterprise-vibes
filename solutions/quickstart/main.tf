@@ -175,8 +175,7 @@ removed {
 # =============================================================================
 # IBM Cloud App ID (signin_method = app-id only: company SSO, Google or email and password)
 # =============================================================================
-# Passkeys (the default) create nothing in this section. From January 1, 2027 IBM charges US$100 a month per App ID
-# instance (graduated tier).
+# Passkeys (the default) create nothing in this section. IBM bills App ID separately, and it may not be free.
 resource "ibm_resource_instance" "appid" {
   count             = local.create_appid_instance ? 1 : 0
   name              = "${local.name_prefix}-appid"
