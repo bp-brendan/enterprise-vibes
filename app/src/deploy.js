@@ -215,7 +215,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
         throw rateLimited(`This studio allows ${DEPLOY_DAILY_LIMIT} deploys a day.`, (entries[0].at + DAY_MS - currentMs) / 1000);
       }
       entries.push({ at: currentMs, by });
-      return { entries, lastBy: { ...log.lastBy, [by]: currentMs } };
+      return { ...log, entries, lastBy: { ...log.lastBy, [by]: currentMs } };
     });
   }
 
@@ -236,20 +236,41 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
   const box = createSecretBox({ sessionSecret: config.sessionSecret, purpose: 'repo-webhook-secret' });
   const withSealedSecret = ({ secret, ...w }) => (typeof secret === 'string' ? { ...w, sealed: box.seal(secret) } : w);
   /** The webhook's secret. Null when SESSION_SECRET isn't the one it was saved with: the repo has to be connected again. */
-  const secretOf = (w) => (typeof w?.secret === 'string' ? w.secret : w?.sealed ? box.open(w.sealed) : null);
+  const secretOf = (w) => (w?.sealed ? box.open(w.sealed) : null);
 
-  const updateWatch = (mutator) => storage.updateRepoWatch(async (current) => {
-    const next = await mutator(current);
-    return next ? withSealedSecret(next) : next;
-  });
-
-  /** At start: encrypts a secret that an earlier version kept as it was. */
+  /**
+   * Once: encrypts a secret that an earlier version kept as it was. After that such a secret isn't one this studio saved, so
+   * it's dropped. (The deploy log says it was done: the file itself could be replaced by one without any trace of it.)
+   */
   async function sealStoredSecret() {
-    const watch = await storage.getRepoWatch();
-    if (!watch) return;
-    if (typeof watch.secret === 'string') await updateWatch((current) => current || undefined);
-    else if (secretOf(watch) === null) logError('Watching a repo', new Error(RECONNECT));
+    const { secretsSealed } = await storage.getDeployLog();
+    const watch = await storage.updateRepoWatch((current) => {
+      if (current?.secret === undefined) return undefined;
+      const { secret, ...rest } = current;
+      return rest.sealed || secretsSealed ? rest : withSealedSecret(current);
+    });
+    if (watch && !secretsSealed) await storage.updateDeployLog((log) => ({ ...log, secretsSealed: true }));
+    if (watch && secretOf(watch) === null) logError('Watching a repo', new Error(RECONNECT));
   }
+
+  let sealing = null; // by whoever needs the watched repo first, also before the one at start is done
+  const sealed = () => (sealing ||= sealStoredSecret().catch((err) => {
+    sealing = null;
+    throw err;
+  }));
+
+  const readWatch = async () => {
+    await sealed();
+    return storage.getRepoWatch();
+  };
+  const updateWatch = async (mutator) => {
+    await sealed();
+    return storage.updateRepoWatch(async (current) => {
+      if (current) delete current.secret; // only ever a new one, from here
+      const next = await mutator(current);
+      return next ? withSealedSecret(next) : next;
+    });
+  };
 
   function publicWatch(w, { includeSecret = false } = {}) {
     if (!w) return null;
@@ -268,7 +289,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
   }
 
   async function getWatch() {
-    return publicWatch(await storage.getRepoWatch());
+    return publicWatch(await readWatch());
   }
 
   async function githubGet(path) {
@@ -457,7 +478,7 @@ export function createDeployManager(config, { storage, fetchImpl = globalThis.fe
    * Returns { status, body } and never throws for client-visible outcomes. rawBody is the exact bytes GitHub signed.
    */
   async function handleGithubHook({ rawBody, event, signature, contentType, deliveryId }) {
-    const watch = await storage.getRepoWatch();
+    const watch = await readWatch();
     if (!watch) return { status: 404, body: { ok: false, code: 'not_configured', error: 'No repo is being watched by this studio.', errors: [{ message: 'No repo is being watched by this studio.' }] } };
     const secret = secretOf(watch);
     if (secret === null) return { status: 503, body: { ok: false, code: 'reconnect', error: RECONNECT, errors: [{ message: RECONNECT }] } };

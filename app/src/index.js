@@ -14,7 +14,7 @@ if (config.appRole === 'studio') {
   seedWorkspaceOnBoot(storage, {
     onError: (err, attempt) => logError(`Seeding the workspace on startup failed (attempt ${attempt})`, err)
   }).catch((err) => logError('Seeding the workspace on startup failed', err));
-  deploy.sealStoredSecret().catch((err) => logError('Encrypting the stored webhook secret failed (it is tried again at the next start)', err));
+  deploy.sealStoredSecret().catch((err) => logError('Encrypting the stored webhook secret failed (it is tried again when it is next needed)', err));
 }
 
 server.listen(config.port, '0.0.0.0', () => {

@@ -1385,14 +1385,14 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const data = await readJson('_meta/deploy-log.json', null);
     const entries = Array.isArray(data?.entries) ? data.entries.filter((e) => e && typeof e.at === 'number') : [];
     const lastBy = data?.lastBy && typeof data.lastBy === 'object' && !Array.isArray(data.lastBy) ? data.lastBy : {};
-    return { entries, lastBy };
+    return { entries, lastBy, ...(data?.secretsSealed === true ? { secretsSealed: true } : {}) }; // deploy.js: sealStoredSecret
   }
 
   async function updateDeployLog(mutator) {
     assertWritable();
     return lock.run(async () => {
       const current = await getDeployLog();
-      const next = await mutator({ entries: [...current.entries], lastBy: { ...current.lastBy } });
+      const next = await mutator({ ...current, entries: [...current.entries], lastBy: { ...current.lastBy } });
       if (next && Array.isArray(next.entries)) {
         await writeJson('_meta/deploy-log.json', next);
         return next;

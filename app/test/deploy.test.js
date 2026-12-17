@@ -601,10 +601,29 @@ test('webhook secret: whoever reads the bucket, as the public site may, can not 
     const { sealed, ...rest } = await inBucket();
     assert.ok(sealed);
     await fs.writeFile(file, JSON.stringify({ ...rest, secret }));
+    await fs.rm(path.join(srv.dir, '_meta', 'deploy-log.json')); // where it's noted that this was done
     const again = createApp({ ...srv.config }, { fetchImpl: gh.fetchImpl });
     await again.deploy.sealStoredSecret();
     assert.equal((await fs.readFile(file, 'utf8')).includes(secret), false);
     assert.equal((await hook(srv, '{}', { event: 'ping', secret })).status, 200);
+
+    // After that a secret kept as it is isn't one the studio saved: refused, also by a studio that starts later.
+    const planted = 'a-secret-someone-else-put-there'; // pragma: allowlist secret
+    const good = await inBucket();
+    for (const [doc, real] of [[{ ...good, secret: planted }, 200], [{ ...rest, secret: planted }, 503]]) {
+      await fs.writeFile(file, JSON.stringify(doc));
+      for (const deploy of [srv.deploy, createApp({ ...srv.config }, { fetchImpl: gh.fetchImpl }).deploy]) {
+        const ping = Buffer.from('{}');
+        const ask = async (by) => (await deploy.handleGithubHook({ rawBody: ping, event: 'ping', signature: sign(by, ping) })).status;
+        assert.notEqual(await ask(planted), 200);
+        assert.equal(await ask(secret), real);
+        await deploy.sealStoredSecret();
+        assert.notEqual(await ask(planted), 200);
+        assert.equal(await ask(secret), real);
+      }
+      assert.equal((await fs.readFile(file, 'utf8')).includes(planted), false);
+    }
+    await fs.writeFile(file, JSON.stringify(good));
 
     // Another SESSION_SECRET: it can't be read, and everything says what to do.
     const other = createApp({ ...srv.config, sessionSecret: 'another-session-secret' }, { fetchImpl: gh.fetchImpl }); // pragma: allowlist secret
