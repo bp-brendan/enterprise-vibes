@@ -3482,22 +3482,42 @@
     remove.addEventListener('click', async () => {
       const ok = window.confirm(`Remove the passkey "${passkey.name}"?\n\nIt stops working at once, and you are signed out in every other browser.${passkey.current ? ' You signed in with this one, so you are signed out here too.' : ''}`);
       if (!ok) return;
+      remove.disabled = true;
+      let confirming = false;
       try {
-        const done = await apiJson(`/api/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'DELETE' });
+        const done = await withRecentSignIn(() => apiJson(`/api/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'DELETE' }), (on) => {
+          confirming = on;
+          setPanelMsg(passkeyEls.msg, on ? "First confirm it's you with a passkey…" : 'Thanks. Removing it now…');
+        });
         if (done.signedOut) {
           window.location.href = '/auth/login';
           return;
         }
-        await refreshPasskeys();
+        await Promise.all([refreshPasskeys(), refreshPreviewUrl(true)]); // the preview's address was made for the old session
         setPanelMsg(passkeyEls.msg, `Removed "${passkey.name}". Other browsers are signed out within 30 seconds.`);
         $('passkeyModalTitle').focus();
       } catch (err) {
-        setPanelMsg(passkeyEls.msg, err.message, true);
+        remove.disabled = false;
+        setPanelMsg(passkeyEls.msg, confirming ? `Nothing was removed. ${window.Passkeys.explain(err)}` : err.message, true);
+        remove.focus();
       }
     });
     actions.append(rename, remove);
     li.append(info, actions);
     return li;
+  }
+
+  /** Adding or removing a passkey needs a sign-in of the last 10 minutes: uses a passkey again when it's older, then goes on. */
+  async function withRecentSignIn(act, confirming) {
+    try {
+      return await act();
+    } catch (err) {
+      if ((err.code || err.data?.code) !== 'confirm') throw err;
+      confirming(true);
+      await window.Passkeys.signIn();
+      confirming(false);
+      return act();
+    }
   }
 
   function editPasskeyName(li, passkey) {
@@ -3551,18 +3571,10 @@
     let creating = true;
     try {
       setPanelMsg(passkeyEls.msg, 'Follow the steps your browser shows. For another device, choose a phone or a security key there.');
-      try {
-        await window.Passkeys.register();
-      } catch (err) {
-        if (err.code !== 'confirm') throw err;
-        // Signed in more than 10 minutes ago: use a passkey again, then go on.
-        creating = false;
-        setPanelMsg(passkeyEls.msg, "First confirm it's you with a passkey you already have…");
-        await window.Passkeys.signIn();
-        creating = true;
-        setPanelMsg(passkeyEls.msg, 'Thanks. Now create the new passkey…');
-        await window.Passkeys.register();
-      }
+      await withRecentSignIn(() => window.Passkeys.register(), (on) => {
+        creating = !on;
+        setPanelMsg(passkeyEls.msg, on ? "First confirm it's you with a passkey you already have…" : 'Thanks. Now create the new passkey…');
+      });
       await refreshPasskeys();
       setPanelMsg(passkeyEls.msg, 'Passkey added.');
     } catch (err) {
