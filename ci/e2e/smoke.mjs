@@ -1820,6 +1820,7 @@ setInterval(() => parent.postMessage({ type: 'ev-preview-page', id: 'guess', pag
       const put = await context.request.put(`${base}/api/site/files`, { data: { files: Object.entries(PAGES).map(([p, content]) => ({ path: p, content })) } });
       check('there is a site to test with', put.ok(), put.status());
       await page.goto(`${base}/studio`);
+      errors.length = 0; // the studio opened on the starter page, whose own inline script the strict policy blocks
       const frame = page.frameLocator('#previewFrame');
       const says = (text) => page.waitForFunction((t) => document.querySelector('#wxPrompt').placeholder === t, text, { timeout: 10000 }).then(() => true, () => false);
       const hint = () => page.locator('#wxPrompt').getAttribute('placeholder');
