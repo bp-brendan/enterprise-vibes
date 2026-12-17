@@ -41,7 +41,7 @@ Change any of them in IBM Cloud Projects (the configuration's hidden inputs, the
 ## People
 
 - **Invite:** makes a one-time link for that email address, good for 7 days. You copy it and send it. The studio keeps only a fingerprint of the link, so it can't show it again.
-- **New link:** for someone whose link expired, or who lost their device. It replaces their last link; passkeys they already have keep working.
+- **New link:** for someone whose link expired, or who lost their device. It replaces their last link; passkeys they already have keep working. A link stops working if you remove the passkey you were signed in with when you made it.
 - **Remove:** takes them off the list first, so their access ends **within 30 seconds** everywhere, even mid-session, and their passkeys stop working. To shut out a lost device, remove the person and invite them again.
 - **Status:** *Invited* until their first sign-in, then *Active* with the last sign-in time.
 - Up to 200 people. You (the owner) are always allowed and can't be invited.
@@ -141,7 +141,7 @@ Set `enable_vibes_data = true` for saved data, `colleague_access = "invite"` for
 ## Troubleshooting
 
 - **"Not set up yet" in a tool:** the collection has no rule. Create it in **Data** with the rule the page expects.
-- **An invite link doesn't work:** it was used, replaced by a newer one, or is more than 7 days old. Click **New link** next to the person and send them that one.
+- **An invite link doesn't work:** it was used or replaced, is more than 7 days old, or you removed the passkey you made it with. Click **New link** next to the person and send them that one.
 - **A colleague's passkey doesn't work:** it works only at the address it was made at. If your studio's address changed, send a new link.
 - **Nobody can sign in, not even you:** see [the README](../README.md#nobody-can-sign-in-and-a-new-launch-link-doesnt-work-either).
 - **Invite email never arrives (App ID only):** check spam, then **Resend invite**. On an existing App ID instance this deployment doesn't manage, make sure Cloud Directory is on and password-reset emails are enabled.

@@ -25,6 +25,8 @@ Reviewing Workplane instead? See [its access guide](../access-lifecycle.md).
 - **Checked on the server, every time:** a fresh single-use challenge, the exact studio address, the signature, and that the device unlocked itself (face, finger or PIN). A passkey belongs to the studio's exact address, so it can't be used on a look-alike page.
 - **What is stored:** the public key, its name and when it was used, in the site bucket (`_meta/passkeys.json`). Never a password, biometric or private key. Invite and launch links are stored only as SHA-256 hashes.
 - **Links stay out of request logs.** The secret is after the `#` in the link, which browsers don't send to the server. Opening a link doesn't use it up; saving the passkey does, in one step, so two people can't both use it.
+- **Ends where it should.** Every change checks the owner's session again as it is saved, and only once the whole request has arrived. Removing a passkey ends the sessions and invite links made with it.
+- **The site app can read this list.** Its trusted profile can read the whole site bucket, `_meta/` included: public keys, the owner's and colleagues' email addresses, and SHA-256 hashes of links, agent tokens and deploy keys. None of those lets anyone sign in, and it can't write to the bucket. One object holds a secret in usable form, only while you watch a public GitHub repo: that webhook's secret (section 8). The site app never serves `_meta/` to visitors.
 - **Fails closed.** If the passkey list can't be read or is damaged, everyone is refused, launch links included. How an account admin recovers: [README](../../README.md#nobody-can-sign-in-and-a-new-launch-link-doesnt-work-either).
 - **No App ID resource, access policy or setting exists in this mode.**
 
@@ -63,7 +65,7 @@ With passkeys, whoever opens the launch link first and saves a passkey is the ow
 
 - Both apps set `run_compute_resource_token_enabled`. Code Engine mounts a short-lived token that the app exchanges at IAM (`grant_type=urn:ibm:params:oauth:grant-type:cr-token`) for its own trusted profile (`cr_type = "CE"`, `component_type = "application"`).
 - **Studio profile:** COS `Writer` on **the site bucket only** (list, read, write, delete objects; no bucket create or delete), watsonx.ai Runtime `Viewer` + `Writer` on its instance (inference only), and, only with App ID sign-in, App ID `Writer` on its own instance while it is needed (first-run claim, set-your-password email unless `owner_signin = "google"`, colleague invites), otherwise App ID `Reader` (to check whether company SSO is on).
-- **Site profile:** COS `Content Reader` on the site bucket only, plus Cloudant `Writer` on this deployment's database when Vibes Data is on.
+- **Site profile:** COS `Content Reader` on the site bucket only (all of it, `_meta/` included; see [Passkeys](#passkeys-default)), plus Cloudant `Writer` on this deployment's database when Vibes Data is on.
 - Secrets that do exist (`SESSION_SECRET`, `SHARE_SECRET`, `BOOTSTRAP_TOKEN`, and with App ID its client secret) are in a Code Engine secret, never in outputs except the sensitive launch URL.
 
 ## 6. Network rule (on by default)
