@@ -689,3 +689,9 @@ test('agent guides, llms.txt and the Bob skill explain Deploy from a repo and th
     assert.ok(repoDoc.includes(s), `docs/deploy-from-repo.md mentions ${s}`);
   }
 });
+
+test('a deploy that is saved but not all live yet says so in its code', async () => {
+  const { deployErrorBody } = await import('../src/deploy.js');
+  const { status, body } = deployErrorBody(Object.assign(new Error('Saved as a new version.'), { statusCode: 503, expose: true, code: 'saved_not_live' }));
+  assert.deepEqual([status, body.code], [503, 'saved_not_live']);
+});

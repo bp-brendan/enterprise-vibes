@@ -13,7 +13,7 @@ import { CARBON_VERSION } from '../src/carbon/index.js';
 import { loadConfig, resolveShareMode } from '../src/config.js';
 import { createIamClient } from '../src/iam.js';
 import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, SET_PASSWORD_MAX_ATTEMPTS, createOwnerManager } from '../src/owner.js';
-import { createApp } from '../src/server.js';
+import { createApp, withScript } from '../src/server.js';
 import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
 import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
 import { MAX_REFERENCE_BYTES, extractCodeFromReply, joinContinuation, looksTruncated, normalizeAttachments } from '../src/watsonx.js';
@@ -894,6 +894,129 @@ test('PUT /api/site/file: optional baseSha saves only over the file that was rea
   });
 });
 
+test('PUT /api/site/files: several files in one version, or none of them', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({ localDataDir: dir, designSystem: 'carbon', designEnforcement: 'enforce' });
+    try {
+      const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+      const put = (files, extra) => fetch(`${srv.baseUrl}/api/site/files`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ files, ...extra }) });
+      const read = async (p) => { const r = await fetch(`${srv.baseUrl}/api/site/file?path=${p}`); return r.ok ? r.text() : null; };
+      const versions = async () => (await (await fetch(`${srv.baseUrl}/api/site/versions`)).json()).versions;
+      for (const bad of [undefined, [], [{ path: 'a.txt' }], [{ path: '', content: 'x' }], [{ path: 'a.txt', content: 'x', baseSha: 'no' }], [{ path: 'a.txt', content: 'x' }, { path: './a.txt', content: 'y' }], [{ path: 'index.html', content: null }]]) {
+        assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
+      }
+      const before = (await versions()).length;
+      const saved = await put([{ path: 'a.txt', content: 'one', baseSha: null }, { path: 'team/b.txt', content: 'two', baseSha: null }], { summary: 'Both', via: 'ai', model: 'm' });
+      assert.equal(saved.status, 200);
+      const list = await versions();
+      assert.deepEqual([list.length, list[0].summary, list[0].actor], [before + 1, 'Both', { kind: 'ai', name: 'm' }]);
+      // One of them changed: neither is saved.
+      const stale = await put([{ path: 'a.txt', content: 'new', baseSha: sha('one') }, { path: 'team/b.txt', content: 'new', baseSha: sha('old') }]);
+      assert.deepEqual([stale.status, (await stale.json()).code], [409, 'file_changed']);
+      // One page fails the Carbon check: nothing is saved.
+      const refused = await put([{ path: 'a.txt', content: 'new' }, { path: 'bad.html', content: '<!doctype html><html lang="en"><head><title>x</title></head><body><button>x</button></body></html>' }]);
+      assert.equal(refused.status, 422);
+      assert.ok((await refused.json()).designReport.errors > 0);
+      assert.deepEqual([await read('a.txt'), await read('team/b.txt'), await read('bad.html')], ['one', 'two', null]);
+      // Deleted, with another change.
+      assert.equal((await put([{ path: 'a.txt', content: null, baseSha: sha('one') }, { path: 'team/b.txt', content: 'three', baseSha: sha('two') }])).status, 200);
+      assert.deepEqual([await read('a.txt'), await read('team/b.txt'), (await versions()).length], [null, 'three', before + 2]);
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+test('watsonx.ai /api/vibe with a shared part: only that piece is sent and counted, and a broken answer changes nothing', async () => {
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'mock-cr-jwt', 'utf8');
+    const asked = [];
+    let reply;
+    const start = (extra = {}) => startTestServer({
+      localDataDir: dir, trustedProfileId: 'Profile-wx', crTokenPath: crPath, watsonxEnabled: true, watsonxMock: false,
+      watsonxUrl: 'https://us-south.ml.cloud.ibm.com', watsonxProjectId: 'wx-proj-123', watsonxMonthlyTokenLimit: 300000, ...extra
+    }, {
+      fetchImpl: async (url, init) => {
+        if (url === 'https://iam.cloud.ibm.com/identity/token') return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }));
+        const { messages } = JSON.parse(init.body);
+        asked.push(messages);
+        return new Response(JSON.stringify({ choices: [{ message: { content: reply(messages) } }] })); // no usage: the app's own estimate counts
+      }
+    });
+    const nav = '<nav>\n  <a href="index.html" aria-current="page">Home</a>\n  <script>menu("long script")</script>\n</nav>';
+    const page = `<!doctype html><html lang="en"><head><title>Home</title></head><body>\n${nav}\n<main>${'<p>Long page text.</p>\n'.repeat(400)}</main></body></html>`;
+    const at = page.indexOf(nav);
+    const part = { kind: 'menu', from: at, to: at + nav.length, pages: 5, sitePages: [{ path: 'index.html', title: 'Home' }, { path: 'pricing.html', title: 'Pricing\nplans' }] };
+    const srv = await start();
+    const vibe = (body, of = srv) => fetch(`${of.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ prompt: 'Add Pricing to the menu', filePath: 'index.html', fileContent: page, part, ...body }) });
+    const used = async () => (await (await fetch(`${srv.baseUrl}/api/posture`)).json()).watsonx.usage.totalTokens;
+    const piece = (m) => /```\n([\s\S]*?)\n```/.exec(m[1].content)[1];
+    try {
+      const link = '<a href="pricing.html">Pricing</a>\n';
+      reply = (m) => `Added Pricing.\n\`\`\`html\n${piece(m).replace('</nav>', `${link}</nav>`)}\n\`\`\``;
+      const res = await (await vibe({})).json();
+      assert.equal(res.code, nav.replace('</nav>', `${link}</nav>`), 'the whole piece, with its script');
+      assert.equal(res.summary, 'Added Pricing.');
+      const sent = asked[0].map((m) => m.content).join('\n');
+      assert.doesNotMatch(sent, /Long page text|long script/);
+      assert.match(sent, /menu \(<nav>\) that 5 of its pages share[\s\S]*Pages on this site: index\.html \(Home\), pricing\.html \(Pricing plans\)[\s\S]*Requested change: Add Pricing/);
+      const small = await used();
+      assert.equal(small, res.usage.totalTokens);
+      assert.ok(small < 900, `${small} tokens`);
+      reply = (m) => `Added.\n\`\`\`html\n${piece(m)}<!-- x -->\n\`\`\``;
+      assert.equal((await vibe({ part: undefined })).status, 200);
+      assert.ok(await used() - small > 5 * small, 'a whole page costs many times as much');
+
+      // Without a code fence, and with words around it.
+      reply = (m) => `Added Pricing.\n${piece(m).replace('</nav>', `${link}</nav>`)}\nAnything else?`;
+      assert.equal((await (await vibe({})).json()).code, nav.replace('</nav>', `${link}</nav>`));
+      for (const [why, answer] of Object.entries({
+        'not closed': (m) => piece(m).replace('</nav>', ''),
+        'script gone': (m) => piece(m).replace(/<script.*?<\/script>/, ''),
+        'a whole page': (m) => `<!doctype html><html><body>${piece(m)}</body></html>`,
+        'unbalanced': (m) => piece(m).replace('</a>', ''),
+        'a script added': (m) => piece(m).replace('</nav>', '<script src="https://cdn.example/x.js"></script></nav>'),
+        'a made-up stand-in': (m) => piece(m).replace('</nav>', '<img src="data:keep-9" alt=""></nav>')
+      })) {
+        reply = (m) => `Done.\n\`\`\`html\n${answer(m)}\n\`\`\``;
+        const broken = await vibe({});
+        assert.equal(broken.status, 502, why);
+        assert.match((await broken.json()).error, /menu that .* can't be used: .*Nothing was changed/, why);
+      }
+      for (const bad of [{ ...part, from: 0 }, { ...part, to: 5 }, { ...part, kind: 'toString' }, {}]) assert.equal((await vibe({ part: bad })).status, 400, JSON.stringify(bad));
+    } finally {
+      await srv.close();
+    }
+
+    // Carbon: the piece is checked in its page, and only its own errors are sent back for repair.
+    const carbon = await start({ designSystem: 'carbon', designEnforcement: 'enforce', localDataDir: path.join(dir, 'carbon') });
+    try {
+      const html = (await (await fetch(`${carbon.baseUrl}/api/carbon/templates/shell-dashboard`)).json()).html.replace('<h1', '<button>old trouble</button><h1');
+      const header = /<cds-header-nav [\s\S]*?<\/cds-header-nav>/.exec(html)[0];
+      const from = html.indexOf(header);
+      const item = (tag) => `<${tag} href="pricing">Pricing</${tag}>`;
+      asked.length = 0;
+      reply = (m) => `Added.\n\`\`\`html\n${header.replace('</cds-header-nav>', `${item(m.length > 2 ? 'cds-header-nav-item' : 'cds-header-nav-thing')}</cds-header-nav>`)}\n\`\`\``;
+      const res = await (await vibe({ fileContent: html, part: { ...part, from, to: from + header.length } }, carbon)).json();
+      assert.deepEqual([asked.length, res.carbon.repaired, res.designReport.errors], [2, true, 0]);
+      assert.match(res.code, /<cds-header-nav-item href="pricing">/);
+      assert.match(asked[1][3].content, /line 5: .*cds-header-nav-thing/, 'counted from the start of the piece');
+      assert.doesNotMatch(asked[1][3].content, /<button>/);
+      assert.doesNotMatch(asked[0].map((m) => m.content).join(''), /old trouble/);
+      // "Fix the errors" when they are elsewhere in the page: nothing is sent, and no tokens go.
+      const usage = async () => (await (await fetch(`${carbon.baseUrl}/api/posture`)).json()).watsonx.usage.totalTokens;
+      const before = await usage();
+      const elsewhere = await vibe({ prompt: 'Fix the errors', fileContent: html, part: { ...part, from, to: from + header.length }, problems: [{ severity: 'error', line: 40, message: 'old trouble' }] }, carbon);
+      assert.equal(elsewhere.status, 422);
+      assert.match((await elsewhere.json()).error, /aren't in the menu, so nothing was sent/);
+      assert.deepEqual([asked.length, await usage()], [2, before]);
+    } finally {
+      await carbon.close();
+    }
+  });
+});
+
 test('a save with baseSha that is refused never goes live, also when two instances save at once (Object Storage)', async () => {
   const objects = new Map();
   const etagOf = (buf) => `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
@@ -931,12 +1054,12 @@ test('a save with baseSha that is refused never goes live, also when two instanc
   assert.equal(live('about.html'), 'two');
   assert.deepEqual(puts.filter((p) => p.key.startsWith('live/')), [{ key: 'live/about.html', match: etagOf(Buffer.from('one')), none: undefined }]);
 
-  // The other instance saves the same file just ahead of this one's write.
-  once('live/about.html', () => b.updateSingleFile('about.html', 'theirs'));
+  // The other instance saves the same file just ahead of this one's commit.
+  once('_meta/manifest.json', () => b.updateSingleFile('about.html', 'theirs'));
   await refused(a.updateSingleFile('about.html', 'mine', '', { baseSha: sha('two') }));
   assert.equal(live('about.html'), 'theirs');
 
-  // The other instance saves another file just ahead of the commit: this one is taken back, theirs stays.
+  // The other instance saves another file just ahead of the commit: nothing of this one goes live.
   once('_meta/manifest.json', () => b.updateSingleFile('styles.css', 'their css', '', { baseSha: sha('css') }));
   await refused(a.updateSingleFile('about.html', 'mine', '', { baseSha: sha('theirs') }));
   assert.deepEqual([live('about.html'), live('styles.css')], ['theirs', 'their css']);
@@ -944,17 +1067,113 @@ test('a save with baseSha that is refused never goes live, also when two instanc
   await refused(a.updateSingleFile('new.html', 'mine', '', { baseSha: null }));
   assert.equal(live('new.html'), null);
 
+  // Several files: one is refused, so none goes live.
+  puts.length = 0;
+  const both = (css) => a.updateFiles([{ path: 'about.html', content: 'mine', baseSha: sha('theirs') }, { path: 'styles.css', content: 'mine', baseSha: sha(css) }], '');
+  once('_meta/manifest.json', () => b.updateSingleFile('styles.css', 'css 4', '', { baseSha: sha('css 3') }));
+  await refused(both('css 3'));
+  assert.deepEqual(puts.filter((p) => p.key.startsWith('live/')).map((p) => p.key), ['live/styles.css'], 'only theirs was written');
+  assert.deepEqual([live('about.html'), live('styles.css')], ['theirs', 'css 4']);
+  once('_meta/manifest.json', () => b.updateSingleFile('other.css', 'x', '', { baseSha: null }));
+  await refused(both('css 4'));
+  assert.deepEqual([live('about.html'), live('styles.css')], ['theirs', 'css 4']);
+  await b.deleteSingleFile('other.css');
+
   // A deleted file whose object stayed behind: what can be read can be saved over.
   objects.set('live/old.html', Buffer.from('left over'));
   await a.updateSingleFile('old.html', 'new', '', { baseSha: sha('left over') });
   assert.equal(live('old.html'), 'new');
 
-  // Without baseSha, saves are as before: every live file, no conditions.
+  // The other instance saves once this one is committed, while it goes live: both are in History, the last one is live.
+  once('live/about.html', () => b.updateSingleFile('about.html', 'after'));
+  const first = await a.updateSingleFile('about.html', 'before', '', { baseSha: sha('theirs') });
+  assert.equal(live('about.html'), 'after');
+  assert.deepEqual((await a.listVersions()).slice(0, 2).map((v) => v.versionId === first.versionId), [false, true]);
+
+  // Without baseSha too, only what changed is written, and only over what was there.
   puts.length = 0;
   await a.updateSingleFile('about.html', 'always');
-  const plain = puts.filter((p) => p.key.startsWith('live/'));
-  assert.deepEqual(plain.map((p) => p.key).sort(), ['live/about.html', 'live/index.html', 'live/old.html', 'live/styles.css']);
-  assert.ok(plain.every((p) => !p.match && !p.none));
+  assert.deepEqual(puts.filter((p) => p.key.startsWith('live/')).map((p) => [p.key, p.match]), [['live/about.html', etagOf(Buffer.from('after'))]]);
+});
+
+test('a save of several files that storage breaks off at any step changes nothing or is finished, and the next save is safe', async (t) => {
+  t.mock.method(console, 'error', () => {}); // the failures are made up
+  const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+  const etagOf = (buf) => `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
+  const config = { storageMode: 'local', localDataDir: '', initialHtml: '' };
+  const start = { 'about.html': 'about 1', 'team/index.html': 'team 1', 'gone.html': 'gone 1' };
+  const next = { 'about.html': 'about 2 styles.css', 'team/index.html': 'team 2 styles.css', 'styles.css': 'css', 'gone.html': null };
+
+  /** `fail(op, key, n)`: '' to go through, 'before' to fail, 'after' to do it and lose the answer. n counts writes since `arm`. */
+  async function run({ guarded, fail, restart }) {
+    const objects = new Map();
+    let armed = null;
+    let n = 0;
+    const step = async (op, key, act) => {
+      const how = armed && op !== 'read' ? armed(op, key, (n += 1)) : armed ? armed(op, key, n) : '';
+      if (how === 'before') throw new Error(`no ${op} ${key}`);
+      const out = await act();
+      if (how === 'after') throw new Error(`lost ${op} ${key}`);
+      return out;
+    };
+    const backend = {
+      getObject: async (k) => (await backend.getObjectWithEtag(k))?.body ?? null,
+      getObjectWithEtag: (k) => step('read', k, async () => (objects.has(k) ? { body: objects.get(k), etag: etagOf(objects.get(k)) } : null)),
+      putObject: (k, body, _type, { ifMatch, ifNoneMatch } = {}) => step('put', k, async () => {
+        const now = objects.get(k);
+        if ((ifMatch && (!now || etagOf(now) !== ifMatch)) || (ifNoneMatch && now)) throw Object.assign(new Error('conflict'), { statusCode: 409 });
+        objects.set(k, Buffer.from(body));
+        return { etag: etagOf(objects.get(k)) };
+      }),
+      deleteObject: (k) => step('delete', k, async () => { objects.delete(k); }),
+      listKeys: (prefix) => step('read', prefix, async () => [...objects.keys()].filter((k) => k.startsWith(prefix)).sort())
+    };
+    let storage = createStorage(config, { backend });
+    await storage.updateFiles(Object.entries(start).map(([path, content]) => ({ path, content })), 'Start');
+    armed = fail;
+    const list = Object.entries(next).map(([path, content]) => ({ path, content, ...(guarded ? { baseSha: start[path] ? sha(start[path]) : null } : {}) }));
+    const error = await storage.updateFiles(list, 'Change').then(() => null, (err) => err);
+    const writes = n;
+    armed = null;
+    if (restart) storage = createStorage(config, { backend });
+    const live = async () => Object.fromEntries(await Promise.all(['about.html', 'team/index.html', 'gone.html', 'styles.css'].map(async (p) => [p, (await storage.getLiveFile(p))?.toString() ?? null])));
+    const shown = await live();
+    await storage.updateSingleFile('other.html', 'other', '', { baseSha: null });
+    return { error, writes, shown, later: await live(), objects, storage };
+  }
+  const old = { ...start, 'styles.css': null };
+  const is = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+
+  const { writes } = await run({ guarded: true, fail: () => '' });
+  assert.ok(writes > 10, `${writes} writes`);
+  let unchanged = 0;
+  let finished = 0;
+  for (const guarded of [true, false]) for (const restart of [false, true]) for (let at = 1; at <= writes; at += 1) {
+    for (const [why, fail] of Object.entries({
+      once: (op, _, n) => (op !== 'read' && n === at ? 'before' : ''),
+      'answer lost': (op, _, n) => (op !== 'read' && n === at ? 'after' : ''),
+      'storage gone from then on': (op, _, n) => (n >= at ? 'before' : ''),
+      'answer lost, then storage gone': (op, _, n) => (n > at || (n === at && op === 'read') ? 'before' : n === at ? 'after' : '')
+    })) {
+      const name = `write ${at}, ${why}${guarded ? '' : ', no baseSha'}${restart ? ', restarted' : ''}`;
+      const { error, shown, later, objects, storage } = await run({ guarded, fail, restart });
+      const now = is(later, next);
+      assert.ok(now || is(later, old), `${name}: all or none ${JSON.stringify(later)}`);
+      assert.deepEqual(shown, later, `${name}: the next save changes nothing else`);
+      if (!error) assert.ok(now, `${name}: said to be saved`);
+      now ? (finished += 1) : (unchanged += 1);
+      // What's live is the current version, and every file it names is the one in History.
+      const manifest = await storage.getManifest();
+      for (const f of manifest.files) assert.equal(sha(objects.get(`live/${f.path}`)), f.sha, `${name}: ${f.path}`);
+      assert.equal([...objects.keys()].filter((k) => k.startsWith('live/')).length, manifest.files.length, `${name}: nothing left over`);
+      assert.equal(JSON.parse(objects.get('_meta/live.json')).versionId, manifest.versionId, name);
+      if (error?.code === 'saved_not_live') assert.ok(now, `${name}: said to be a new version`);
+      const versions = await storage.listVersions();
+      assert.equal(versions[0].versionId, manifest.versionId, name);
+      assert.equal(versions.some((v) => v.summary === 'Change'), now, `${name}: in History only if it's live`);
+    }
+  }
+  assert.ok(unchanged && finished);
 });
 
 test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup retry', async () => {
@@ -2260,6 +2479,67 @@ test('owner claim without App ID management URL stores the email; ADMIN_EMAIL di
       assert.equal(res.status, 409);
     } finally {
       await fixed.close();
+    }
+  });
+});
+
+test("only the owner's preview frame tells the studio which page it shows; files, share links and the public site stay as they are", async () => {
+  // Where the script goes: first in <head>, and never in front of the doctype.
+  const put = (html) => withScript(Buffer.from(html, 'latin1'), '<x>').toString('latin1');
+  for (const [html, want] of [
+    ['<!doctype html>\n<html lang="en">\n<head>\n<title>é</title>', '<!doctype html>\n<html lang="en">\n<head><x>\n<title>é</title>'],
+    ['\xef\xbb\xbf<!-- <head> --><!DOCTYPE html><HTML data-a="1>2"><HEAD data-b=\'>\'>', '\xef\xbb\xbf<!-- <head> --><!DOCTYPE html><HTML data-a="1>2"><HEAD data-b=\'>\'><x>'],
+    ['<!doctype html><html><body>Hi<header>', '<!doctype html><html><x><body>Hi<header>'],
+    ['<!doctype html><header>Hi</header>', '<!doctype html><x><header>Hi</header>'],
+    ['Hello', '<x>Hello'],
+    ['', '<x>'],
+    ['\xff\xfe<\0h\0', '\xff\xfe<\0h\0']
+  ]) assert.equal(put(html), want, html);
+
+  await withTempDir(async (dir) => {
+    const publicDir = new URL('../public/', import.meta.url).pathname;
+    const common = { localDataDir: dir, shareSecret: 'k', publicDir };
+    const studio = await startTestServer({ ...common });
+    const site = await startTestServer({ ...common, appRole: 'site', shareMode: 'public', siteCspMode: 'strict', studioOrigin: 'https://studio.example' });
+    const page = '<!doctype html><html lang="en"><head><title>About</title></head><body>About</body></html>';
+    try {
+      for (const [p, content] of [['a&b.html', page], ['team/index.html', page], ['notes.txt', '<head>']]) {
+        assert.equal((await fetch(`${studio.baseUrl}/api/site/file`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ path: p, content }) })).status, 200);
+      }
+      const frame = { 'Sec-Fetch-Dest': 'iframe' };
+      for (const [where, srv, csp] of [['one address', studio, /sandbox allow-scripts/], ['its own address', site, /script-src 'self';.*frame-ancestors 'self' https:\/\/studio\.example/]]) {
+        const port = Number(new URL(srv.baseUrl).port);
+        const get = async (p, headers) => { const r = await rawGet(port, p, headers); return { ...r, text: r.body.toString() }; };
+        const owner = srv.share.createPreviewToken();
+        const script = `/s/${owner}/_ev/preview-page.js`;
+        const tag = (p) => `<head><script src="${script}" data-page="${p}"></script><title>`;
+        const about = await get(`/s/${owner}/a&b`, frame);
+        assert.equal(about.text, page.replace('<head><title>', tag('a&amp;b.html')), where);
+        assert.match(about.headers['content-security-policy'], csp, 'the policy is the same as ever');
+        assert.equal((await get(`/s/${owner}/a&b`)).headers['content-security-policy'], about.headers['content-security-policy']);
+        assert.ok((await get(`/s/${owner}/team/`, frame)).text.includes(tag('team/index.html')));
+        const js = await get(script);
+        assert.equal(js.status, 200);
+        assert.match(js.headers['content-type'], /javascript/);
+        // Everything else is served as it is in the file.
+        assert.equal((await get(`/s/${owner}/a&b`)).text, page, 'Launch: its own tab');
+        assert.equal((await get(`/s/${owner}/notes.txt`, frame)).text, '<head>');
+        const agent = srv.share.createPreviewToken({ agent: true });
+        assert.equal((await get(`/s/${agent}/a&b`, frame)).text, page, "an agent's preview");
+        assert.equal((await get(`/s/${agent}/_ev/preview-page.js`)).status, 404);
+      }
+      const { link } = await (await fetch(`${studio.baseUrl}/api/share/links`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ label: 'x', ttlDays: 7 }) })).json();
+      const shared = new URL(link.url);
+      for (const p of ['a&b', '_ev/preview-page.js']) {
+        const r = await rawGet(Number(shared.port), `${shared.pathname}${p}`, frame);
+        assert.deepEqual([r.status, p === 'a&b' ? r.body.toString() : page], [p === 'a&b' ? 200 : 404, page], `a share link: ${p}`);
+      }
+      const open = await rawGet(Number(new URL(site.baseUrl).port), '/a&b', frame);
+      assert.equal(open.body.toString(), page, 'the public site');
+      assert.equal((await rawGet(Number(new URL(site.baseUrl).port), '/_ev/preview-page.js')).status, 404);
+      assert.equal(await (await fetch(`${studio.baseUrl}/api/site/file?path=${encodeURIComponent('a&b.html')}`)).text(), page);
+    } finally {
+      await Promise.all([studio.close(), site.close()]);
     }
   });
 });

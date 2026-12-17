@@ -16,7 +16,7 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
   <sub>IBM Cloud Code Engine · IBM Cloud App ID (sign-up turned off, one owner)</sub>
 - **Share without going public.** By default your site is reachable only through links you create. Each link expires (1, 7, 30 or 90 days) and can be revoked. A *Revibe* link also lets people read the source and download a copy to remix. See the [sharing guide](docs/sharing.md).
   <sub>A second Code Engine app serves your pages on their own web address, apart from the studio</sub>
-- **An AI assistant that shows its changes.** Ask for an edit and it goes live with a line-by-line diff (+/−) and an **Undo**. Turn off **Apply changes automatically** to review each diff first and choose **Apply & Deploy** or **Reject**. A meter shows how much of the free monthly allowance you have used.
+- **An AI assistant that shows its changes.** Ask for an edit and it goes live with a line-by-line diff (+/−) and an **Undo**. Turn off **Apply changes automatically** to review each diff first and choose **Apply & Deploy** or **Reject**. A change to the menu, header or footer that your pages share is asked for once and goes to every page in one save. A meter shows how much of the free monthly allowance you have used.
   <sub>IBM watsonx.ai Granite models (Lite plan, 300,000 tokens a month)</sub>
 - **Undo and backups.** The last 15 versions are kept for one-click restore. **Export HTML** / **Export ZIP** download your site at any time.
   <sub>IBM Cloud Object Storage (Lite)</sub>

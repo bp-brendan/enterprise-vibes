@@ -158,7 +158,7 @@ test('studio UI: one header — brand, preview controls, Launch, Work with AI, �
   assert.match(bar, /<a id="openSiteBtn"[^>]*aria-label="Launch your site \(opens in a new tab\)"[\s\S]*?<span class="hdr-label">Launch<\/span>/);
   assert.match(css, /\.studio-body \.shell-header\.hdr-compact \.flyout-toggle \.hdr-label/);
   // Overflow: header-layout.js decides; studio.js measures with a ResizeObserver and moves whole items into ⋮.
-  assert.match(html, /<script src="\/header-layout\.js" defer><\/script>\s*<script src="\/agent-prompt\.js" defer><\/script>\s*<script src="\/token-meter\.js" defer><\/script>\s*<script src="\/ai-edits\.js" defer><\/script>\s*<script src="\/pick-file\.js" defer><\/script>\s*<script src="\/studio\.js" defer><\/script>/);
+  assert.match(html, /<script src="\/header-layout\.js" defer><\/script>\s*<script src="\/agent-prompt\.js" defer><\/script>\s*<script src="\/token-meter\.js" defer><\/script>\s*<script src="\/ai-edits\.js" defer><\/script>\s*<script src="\/pick-file\.js" defer><\/script>\s*<script src="\/shared-parts\.js" defer><\/script>\s*<script src="\/studio\.js" defer><\/script>/);
   assert.match(js, /HL\.planActions\(items, togglesBox\.clientWidth \+ 0\.5\)/);
   assert.match(js, /new ResizeObserver\(\(\) => layoutHeaderUtils\(\)\)\.observe\(shellHeader\)/);
   assert.match(js, /\[role\^="menuitem"\]/, '⋮ keyboard navigation covers menuitem and menuitemradio');
@@ -189,7 +189,7 @@ test('studio UI: no code view, and no file list: the AI builder works out the fi
   assert.deepEqual([...html.matchAll(/<textarea id="(\w+)"/g)].map((m) => m[1]).sort(), ['agentPromptText', 'wxPrompt']);
   assert.doesNotMatch(js, /beforeunload/, 'nothing unsaved to warn about');
   assert.doesNotMatch(html + js, /File to change|wxFileSelect/);
-  assert.match(js, /severalFiles\(\) \? `Ask for a change to \$\{state\.previewPage\}…` : 'Ask for a change…'/);
+  assert.match(js, /severalFiles\(\) && state\.pageKnown \? `Ask for a change to \$\{state\.previewPage\}…` : 'Ask for a change…'/);
   // The file is fixed when the message is sent: from there on it's a parameter, and the page in the preview can't move it.
   const send = js.slice(js.indexOf('async function sendRequest('), js.indexOf('function offerAnotherFile('));
   assert.match(send, /^async function sendRequest\(request, filePath, said = null\)/);
