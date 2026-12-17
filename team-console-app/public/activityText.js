@@ -26,7 +26,7 @@ export const ACTIVITY_FALLBACKS = {
   'broadcast-edit': 'Changed a broadcast',
   'broadcast-keep': 'Kept a broadcast',
   'sign-out-all': 'Signed everyone out',
-  'signin-link': 'Created a sign-in link',
+  'signin-link': 'Created an invite link',
   'signin-reset': 'Reset someone’s sign-in',
   'passkey-add': 'Added a passkey',
   'passkey-remove': 'Removed a passkey',

@@ -27,7 +27,7 @@ export function cleanActivityTypes(list) {
 }
 
 /**
- * How people sign in: passkeys and sign-in links. Only Admins see these, in Activity: never members, agents, Ask or the
+ * How people sign in: passkeys and invite links. Only Admins see these, in Activity: never members, agents, Ask or the
  * workspace docs (store.getAuditLog leaves them out unless it's asked for them).
  */
 export const SIGN_IN_ACTIONS = ['signin-link', 'signin-reset', 'passkey-add', 'passkey-remove'];

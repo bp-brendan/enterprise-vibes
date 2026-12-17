@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readableInk } from '../public/brandTokens.js';
 
 /**
- * The sign-in page for passkeys: signing in, and creating a passkey with a launch link or an Admin's sign-in link. It
+ * The sign-in page for passkeys: signing in, and creating a passkey with a launch link or an Admin's invite link. It
  * has the team's title, footnote, logo and color from Customize, as the App ID page does. What anyone may do is decided
  * by POST /auth/passkey/* (server.js); the page itself only asks.
  */
@@ -45,7 +45,7 @@ export function signInPage({ loginUi = {}, title = '' } = {}) {
 ${loginUi.footnote ? `<p class="si-footnote">${esc(loginUi.footnote)}</p>` : ''}
 <section id="si-help" class="si-help" aria-label="Help with signing in">
 <h2>First time here?</h2>
-<p>Ask an Admin of this Workplane for a sign-in link. You create your passkey with it, without a password.</p>
+<p>Ask an Admin of this Workplane for an invite link. You create your passkey with it, without a password.</p>
 <h2>Lost every device with your passkey?</h2>
 <p>Ask an Admin to reset your sign-in and send you a new link.</p>
 <details>

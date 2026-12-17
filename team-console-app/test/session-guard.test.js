@@ -55,7 +55,7 @@ async function routesInSource() {
     ["if (method === 'DELETE') {", []], // /mcp
     ["if (method !== 'POST') {", ['POST /hooks/github']],
     ["if (pathname === '/launch' && (method === 'GET' || method === 'POST')) {", ['POST /launch']],
-    ["if (method === 'POST' && !opaqueSameOrigin && !isSameOriginRequest(req, auth.getBaseUrl(req))) {", []],
+    ["if (method === 'POST' && !fromOwnPage(req, auth.getBaseUrl(req))) {", []],
     ["if (method === 'POST') return sendRedirect(res, '/', [auth.buildSessionCookieHeader(result.session, isHttps)]);", []],
     ["if (passkeyMode && (pathname === '/auth/callback' || (pathname === '/launch' && method === 'POST'))) {", []]
   ]);

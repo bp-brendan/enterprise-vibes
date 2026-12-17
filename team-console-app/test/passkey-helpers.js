@@ -97,7 +97,7 @@ export function browser(srv, origin = HOME) {
   return b;
 }
 
-/** An Admin who just used the launch link, and someone who used the sign-in link that Admin made. */
+/** An Admin who just used the launch link, and someone who used the invite link that Admin made. */
 export async function firstAdmin(srv) {
   const admin = browser(srv);
   const { device, status, signedIn } = await admin.create({ launch: LAUNCH, email: ADMIN });
@@ -106,7 +106,7 @@ export async function firstAdmin(srv) {
 }
 export async function invited(admin, email, srv = admin.srv) {
   const link = await admin.json('/api/team/sign-in-link', { method: 'POST', body: { email } });
-  if (link.status !== 201) throw new Error(`sign-in link: ${link.status} ${link.error}`);
+  if (link.status !== 201) throw new Error(`invite link: ${link.status} ${link.error}`);
   const who = browser(srv);
   const made = await who.create({ invite: link.url.split('#invite=')[1] });
   return Object.assign(who, { device: made.device, made });

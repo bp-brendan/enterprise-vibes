@@ -1,5 +1,5 @@
 // Passkey sign-in inside Workplane (signinMethod 'passkey'): "Your passkeys" in the profile, and, for Admins, who can
-// sign in and their sign-in links in Manage team. The sign-in page itself is signIn.js.
+// sign in and their invite links in Manage team. The sign-in page itself is signIn.js.
 import * as ui from './components.js';
 import { PASSKEY, explainPasskey, passkeysSupported, registerPasskey, withRecentSignIn } from './passkeys.js';
 
@@ -38,7 +38,7 @@ async function confirmed(act, msg, going) {
 export function passkeySection({ api, signedOut }) {
   const msg = messages();
   const list = el('ul', { class: 'tc-passkey-list' });
-  const hint = ui.notice({ tone: 'warning', title: 'Add a second passkey', text: 'With only one, losing that device means asking an Admin for a new sign-in link.' });
+  const hint = ui.notice({ tone: 'warning', title: 'Add a second passkey', text: 'With only one, losing that device means asking an Admin for a new invite link.' });
   hint.hidden = true;
   const add = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Add a passkey' });
   let max = 10;
@@ -143,7 +143,7 @@ export function passkeySection({ api, signedOut }) {
 }
 
 /**
- * Manage team, for Admins: how someone signs in, a one-time sign-in link, and Reset sign-in. `links` (a Map kept by the
+ * Manage team, for Admins: how someone signs in, a one-time invite link, and Reset sign-in. `links` (a Map kept by the
  * drawer) holds the links made since it opened, because the list is redrawn. Returns { line, buttons, box } for a row.
  */
 export function signInControls({ api, email, name, status, links, changed }) {
@@ -152,21 +152,21 @@ export function signInControls({ api, email, name, status, links, changed }) {
   const waiting = status?.inviteExpiresAt;
   const line = el('div', {
     class: 'tc-muted-sm',
-    text: [passkeys ? plural(passkeys, 'passkey') : 'No passkey yet', waiting ? `sign-in link works until ${day(waiting)}` : ''].filter(Boolean).join(' · ')
+    text: [passkeys ? plural(passkeys, 'passkey') : 'No passkey yet', waiting ? `invite link works until ${day(waiting)}` : ''].filter(Boolean).join(' · ')
   });
 
   function linkNotice(link) {
     const lines = [
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Send it to ${name} yourself: Workplane sends no email, and shows it only once. Whoever opens it first becomes ${name} here, so send it to them directly. It works once, until ${day(link.expiresAt)}.` }),
-      ui.copyField(link.url, { ariaLabel: `Copy the sign-in link for ${name}` })
+      ui.copyField(link.url, { ariaLabel: `Copy the invite link for ${name}` })
     ];
     if (link.inTeam === false) lines.push(el('p', { class: 'tc-passkey-msg', text: `${email} isn’t in this team yet, so the link alone gives them no access. Add them to the team too.` }));
     if (link.inTeam === null) lines.push(el('p', { class: 'tc-passkey-msg', text: `IBM Cloud didn’t answer, so Workplane can’t say whether ${email} is in this team. The link alone gives no access.` }));
-    return ui.notice({ title: `Sign-in link for ${name}`, children: lines });
+    return ui.notice({ title: `Invite link for ${name}`, children: lines });
   }
   const box = el('div', { class: 'tc-signin-box' }, [links.has(email) ? linkNotice(links.get(email)) : null, ...msg.nodes]);
 
-  const create = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: waiting ? 'New sign-in link' : 'Sign-in link', 'aria-label': `${waiting ? 'New sign-in link' : 'Sign-in link'} for ${name}` });
+  const create = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: waiting ? 'New invite link' : 'Invite link', 'aria-label': `${waiting ? 'New invite link' : 'Invite link'} for ${name}` });
   create.addEventListener('click', async () => {
     const going = 'Creating the link…';
     create.disabled = true;
@@ -174,7 +174,7 @@ export function signInControls({ api, email, name, status, links, changed }) {
     try {
       const link = await confirmed(() => api('/api/team/sign-in-link', { method: 'POST', body: JSON.stringify({ email }) }), msg, going);
       links.set(email, link);
-      await changed(passkeys ? `Sign-in link ready. The passkeys ${name} already has keep working.` : 'Sign-in link ready.', email);
+      await changed(passkeys ? `Invite link ready. The passkeys ${name} already has keep working.` : 'Invite link ready.', email);
     } catch (err) {
       msg.fail(err.confirming ? explainPasskey(err) : err.message);
       create.disabled = false;
@@ -194,7 +194,7 @@ export function signInControls({ api, email, name, status, links, changed }) {
           const done = await confirmed(() => api('/api/team/reset-sign-in', { method: 'POST', body: JSON.stringify({ email }) }), msg, going);
           links.delete(email);
           const keys = done.agentKeys ? ` ${plural(done.agentKeys, 'agent key')} of theirs still work${done.agentKeys === 1 ? 's' : ''}: revoke ${done.agentKeys === 1 ? 'it' : 'them'} in Work with AI → Access if you need to.` : '';
-          await changed(`Reset sign-in for ${name}: ${plural(done.removed, 'passkey')} removed, signed out within 30 seconds. Create a new sign-in link when they need to get in again.${keys}`, email);
+          await changed(`Reset sign-in for ${name}: ${plural(done.removed, 'passkey')} removed, signed out within 30 seconds. Create a new invite link when they need to get in again.${keys}`, email);
         } catch (err) {
           msg.fail(err.confirming ? `Nothing was changed. ${explainPasskey(err)}` : err.message);
         }

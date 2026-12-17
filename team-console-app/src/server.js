@@ -1836,7 +1836,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * /auth/passkey/*: the public side of passkeys. Nothing here counts requests: links are 256-bit secrets and a sign-in
    * needs a signature, so a limit would only let one caller keep everyone else out.
    *   status           what the page says before anyone presses a button
-   *   link             who a launch link or sign-in link is for; never uses it up
+   *   link             who a launch link or invite link is for; never uses it up
    *   register/start   options for creating a passkey, for the holder of a link or someone who just signed in
    *   register/finish  saves the passkey, uses the link up, and signs in when the person is in the team
    *   signin/start, signin/finish  signing in, or (confirm) showing it's still the person signed in here
@@ -3192,7 +3192,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           ]);
           const team = await iamService.listTeam(userAvatars);
           const fixedAdmins = new Set((config.adminEmails || []).map((e) => String(e).toLowerCase()));
-          // Who can sign in, for Admins: passkeys (how many) and waiting sign-in links, also of people not in the team.
+          // Who can sign in, for Admins: passkeys (how many) and waiting invite links, also of people not in the team.
           const signIn = passkeyMode && isAdmin ? { signIn: await passkeys.peopleStatus().catch((err) => (logError('Sign-in status', err), null)) } : {};
           const members = (team.members || []).map((m) => (fixedAdmins.has(String(m.email || '').toLowerCase()) ? { ...m, role: 'admin', fixedAdmin: true } : m));
           return sendJson(res, 200, { ...team, members, connectedAgents, ...signIn });

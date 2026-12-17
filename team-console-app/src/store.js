@@ -1284,7 +1284,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     });
   }
 
-  /* What passkey sign-in rests on (passkeys, sign-in links, used launch links, ended sessions; src/passkeys.js). Unlike
+  /* What passkey sign-in rests on (passkeys, invite links, used launch links, ended sessions; src/passkeys.js). Unlike
      the other files here, reading is strict and saving is always conditional: an unreadable file, or a write that may not
      have been saved, lets nobody in. Never part of the team repo, snapshots, AI context or MCP. */
   function signInUnavailable(key, cause) {
@@ -1717,7 +1717,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeJson('_meta/ai-provider-state.json', { fingerprint: String(state.fingerprint || ''), keySetAt: String(state.keySetAt || '') });
   }
 
-  /** Newest first. `signIns` (Activity for Admins only): also who got which passkey and sign-in link. */
+  /** Newest first. `signIns` (Activity for Admins only): also who got which passkey and invite link. */
   async function getAuditLog(limit = 50, { signIns = false } = {}) {
     const rec = await readJson(AUDIT_LOG_KEY, null);
     const entries = (Array.isArray(rec?.entries) ? rec.entries : []).filter((e) => signIns || !SIGN_IN_ACTIONS.includes(e?.action));

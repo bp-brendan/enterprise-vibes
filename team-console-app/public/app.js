@@ -6945,7 +6945,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
       const others = (state.team?.signIn || []).filter((p) => !inTeam.has(p.email) && p.email !== selfEmail);
       if (!others.length) return;
       listWrap.appendChild(el('h3', { class: 'tc-signin-others', text: 'Not in the team' }));
-      listWrap.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'They have a passkey or a sign-in link, but no access until someone adds them to the team.' }));
+      listWrap.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'They have a passkey or an invite link, but no access until someone adds them to the team.' }));
       for (const p of others) {
         const row = signInRow(p.email, p.email);
         listWrap.appendChild(el('div', { class: 'tc-list-box', 'data-signin-email': p.email }, [el('strong', { class: 'tc-member-name', title: p.email, text: p.email }), row.line, el('div', { class: 'tc-btn-group tc-member-actions' }, row.buttons), row.box]));
@@ -7127,7 +7127,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
       }
       if (admin && byPasskey() && !q) {
         if (state.team?.signIn) drawOutsiders(allMembers);
-        else listWrap.appendChild(ui.notice({ tone: 'warning', title: 'Sign-in links aren’t available right now', text: 'Workplane can’t read its sign-in records. Open this panel again in a few minutes.' }));
+        else listWrap.appendChild(ui.notice({ tone: 'warning', title: 'Invite links aren’t available right now', text: 'Workplane can’t read its sign-in records. Open this panel again in a few minutes.' }));
       }
       if (pendingFocus) {
         const target = pendingFocus;
@@ -7278,7 +7278,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: emailId, text: 'Email' }), combo.element, emailHelp]),
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-invite-group', text: 'Group' }), roleSel]),
         ui.actionRow({ start: [submitBtn, cancelAddBtn] }),
-        ...(byPasskey() ? [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Then create a sign-in link for them in People and send it to them: they use it once to create their passkey.' })] : []),
+        ...(byPasskey() ? [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Then create an invite link for them in People and send it to them: they use it once to create their passkey.' })] : []),
         browseLink
       );
       form.addEventListener('submit', (e) => {

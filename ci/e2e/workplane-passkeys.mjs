@@ -1,5 +1,5 @@
 // Passkey sign-in to Workplane in a real browser, with Chrome's virtual authenticator (smoke.mjs runs this): the launch
-// link, a second device from the profile, an Admin's sign-in link through to a member's Home, and Reset sign-in. The
+// link, a second device from the profile, an Admin's invite link through to a member's Home, and Reset sign-in. The
 // access groups are a list here: IBM Cloud is never asked.
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -111,7 +111,7 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       check('one left, which can not be removed', (await page.locator(`${mine} li`).count()) === 1 && await page.locator(`${mine} li button`, { hasText: 'Remove' }).isDisabled());
       await page.locator('#tc-drawer-close').click();
 
-      // Manage team: a sign-in link for a member.
+      // Manage team: an invite link for a member.
       const team = async () => {
         await page.locator('#tc-btn-team').click();
         await page.locator(`[data-member-email="${SAM}"]`).waitFor({ state: 'visible' });
@@ -119,14 +119,14 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       };
       const row = (email) => page.locator(`[data-member-email="${email}"]`);
       await team();
-      check('not your own', (await row(KIM).locator('button', { hasText: 'Sign-in link' }).count()) === 0);
+      check('not your own', (await row(KIM).locator('button', { hasText: 'Invite link' }).count()) === 0);
       await text(page, `[data-member-email="${BLAKE}"]`, 'No passkey yet');
-      await row(BLAKE).locator('button', { hasText: 'Sign-in link' }).click();
+      await row(BLAKE).locator('button', { hasText: 'Invite link' }).click();
       await text(page, `[data-member-email="${BLAKE}"]`, 'Whoever opens it first becomes Blake');
-      await text(page, `[data-member-email="${BLAKE}"]`, 'Sign-in link ready.');
+      await text(page, `[data-member-email="${BLAKE}"]`, 'Invite link ready.');
       const link = await row(BLAKE).locator('.tc-copy-field-text').textContent();
       await drawerDone();
-      await axe(page, `${at} sign-in link`, '#tc-drawer');
+      await axe(page, `${at} invite link`, '#tc-drawer');
       await row(BLAKE).scrollIntoViewIfNeeded();
       await shot(page, 'workplane', vp, 'passkey-link');
 
@@ -140,7 +140,7 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await blake.page.waitForLoadState('networkidle');
       await blake.page.locator('#tc-btn-team').click();
       await blake.page.locator(`[data-member-email="${SAM}"]`).waitFor({ state: 'visible' });
-      check('a member sees nothing about signing in', !/passkey|sign-in link|reset sign-in/i.test(await blake.page.locator('#tc-drawer').textContent()));
+      check('a member sees nothing about signing in', !/passkey|invite link|reset sign-in/i.test(await blake.page.locator('#tc-drawer').textContent()));
 
       // Reset sign-in: out, and the passkey no longer works.
       await page.locator('#tc-drawer-close').click();

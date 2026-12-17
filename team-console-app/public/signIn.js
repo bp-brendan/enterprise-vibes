@@ -1,5 +1,5 @@
 // The passkey sign-in page (src/signInPage.js): signing in, and creating a passkey with a launch link or an Admin's
-// sign-in link. A link's secret comes after the "#", is taken out of the address at once and stays in this page's memory.
+// invite link. A link's secret comes after the "#", is taken out of the address at once and stays in this page's memory.
 import { PASSKEY, explainPasskey, passkeysSupported, postPasskey, registerPasskey, signInWithPasskey } from './passkeys.js';
 
 const $ = (id) => document.getElementById(id);
@@ -156,7 +156,7 @@ async function checkPlace(secret) {
   }
   if (!here.supportedHere) return stop('Passkeys can’t be used here', 'Passkeys need a secure address (https), or http://localhost when you run Workplane on your own computer.');
   if (!secret && here.state === 'none') say('Nobody has a passkey here yet. If you’re the Admin, open the launch link first (see below).');
-  if (!secret && here.state === 'moved') fail('This Workplane’s address has changed, so passkeys made at the old address don’t work here. If you’re the Admin, get a new launch link (see below). Otherwise, ask an Admin for a new sign-in link.');
+  if (!secret && here.state === 'moved') fail('This Workplane’s address has changed, so passkeys made at the old address don’t work here. If you’re the Admin, get a new launch link (see below). Otherwise, ask an Admin for a new invite link.');
   return true;
 }
 

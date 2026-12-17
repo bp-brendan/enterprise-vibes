@@ -1,4 +1,4 @@
-// Passkeys inside Workplane (public/passkeyPanel.js): your own in the profile, and an Admin's sign-in links and resets in
+// Passkeys inside Workplane (public/passkeyPanel.js): your own in the profile, and an Admin's invite links and resets in
 // Manage team. The browser's own passkey prompt is covered by ci/e2e/workplane-passkeys.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -93,16 +93,16 @@ test('Manage team: nothing to reset without a passkey or link; the link is shown
   const first = controls({ api: async (url, opts) => { sent.push([url, JSON.parse(opts.body)]); return link; } });
   assert.equal(first.line.textContent, 'No passkey yet');
   assert.equal(buttons(first.root, 'Reset sign-in').length, 0);
-  buttons(first.root, 'Sign-in link')[0].click();
+  buttons(first.root, 'Invite link')[0].click();
   await tick();
   assert.deepEqual(sent, [['/api/team/sign-in-link', { email: 'blake@workplane.example' }]]);
   assert.equal(first.links.get('blake@workplane.example'), link);
-  assert.deepEqual(first.said, ['Sign-in link ready.']);
+  assert.deepEqual(first.said, ['Invite link ready.']);
   const shown = controls({ links: first.links, status: { passkeys: 0, inviteExpiresAt: link.expiresAt } });
   assert.match(shown.root.textContent, /Whoever opens it first becomes Blake here/);
   assert.equal(shown.root.querySelector('code').textContent, link.url);
   assert.doesNotMatch(shown.root.textContent, /isn’t in this team/);
-  assert.equal(buttons(shown.root, 'New sign-in link').length, 1);
+  assert.equal(buttons(shown.root, 'New invite link').length, 1);
 });
 
 test('Manage team: a link for someone outside the team, or when IBM Cloud didn’t answer, says it gives no access', () => {

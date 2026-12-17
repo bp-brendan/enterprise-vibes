@@ -40,8 +40,8 @@ const RP_NAME = 'Workplane';
 const SECRET_RE = /^[A-Za-z0-9_-]{43}$/;
 const EMAIL_RE = /^[^\s@<>"',;]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,120}[a-z0-9])?$/;
 
-const SIGN_IN_REFUSED = "That passkey can't be used to sign in here. Try another one, or ask an Admin for a new sign-in link if it was removed.";
-const INVITE_GONE = 'This sign-in link no longer works: it was already used, replaced by a newer one, or is more than 7 days old. Ask an Admin for a new one.';
+const SIGN_IN_REFUSED = "That passkey can't be used to sign in here. Try another one, or ask an Admin for a new invite link if it was removed.";
+const INVITE_GONE = 'This invite link no longer works: it was already used, replaced by a newer one, or is more than 7 days old. Ask an Admin for a new one.';
 
 /** An error the page can act on: `code` goes to the browser with the message. */
 export function passkeyError(status, code, message) {
@@ -280,7 +280,7 @@ export function createPasskeyManager(config, {
       account.passkeys.push(recordNew);
       return doc;
     });
-    const how = { launch: 'with the launch link', invite: 'with a sign-in link', session: 'in their profile' }[who.by];
+    const how = { launch: 'with the launch link', invite: 'with an invite link', session: 'in their profile' }[who.by];
     await note('passkey-add', who, `Added the passkey "${recordNew.name}" ${how}${dropped ? `, in place of "${dropped.name}"` : ''}`);
     if (who.by === 'launch') {
       // Also in the marker App ID sign-in reads, in case the sign-in method changes back.
@@ -415,7 +415,7 @@ export function createPasskeyManager(config, {
     return email;
   }
 
-  /** A new one-time sign-in link for someone. It replaces their previous one; passkeys they have stay. */
+  /** A new one-time invite link for someone. It replaces their previous one; passkeys they have stay. */
   async function createInvite(req, session, rawEmail) {
     const { origin } = place(req);
     const email = someoneElse(session, rawEmail, 'This is your own address. Add another passkey in your profile instead.');
@@ -423,11 +423,11 @@ export function createPasskeyManager(config, {
     const expiresAt = iso(now() + INVITE_TTL_MS);
     await change((doc) => {
       const others = doc.invites.filter((i) => i.email !== email);
-      if (others.length >= MAX_INVITES) throw passkeyError(409, 'too_many', `There are already ${MAX_INVITES} sign-in links waiting. Each works for 7 days.`);
+      if (others.length >= MAX_INVITES) throw passkeyError(409, 'too_many', `There are already ${MAX_INVITES} invite links waiting. Each works for 7 days.`);
       doc.invites = [...others, { hash: sha256Hex(secret), email, createdAt: iso(now()), expiresAt, by: normalEmail(session.email) }];
       return doc;
     });
-    await note('signin-link', session, `Created a sign-in link for ${email}`);
+    await note('signin-link', session, `Created an invite link for ${email}`);
     // The secret is after the "#", which browsers never send: it stays out of access logs and Referer.
     return { email, url: `${origin}/auth/passkey#invite=${secret}`, expiresAt };
   }
@@ -444,7 +444,7 @@ export function createPasskeyManager(config, {
     }).then(() => had);
   }
 
-  /** Removes someone's passkeys and sign-in link, which ends their sessions: a session needs its passkey. */
+  /** Removes someone's passkeys and invite link, which ends their sessions: a session needs its passkey. */
   async function reset(session, rawEmail) {
     const email = someoneElse(session, rawEmail, "You can't reset your own sign-in. Remove a passkey in your profile, or ask another Admin.");
     const removed = await forget(email);

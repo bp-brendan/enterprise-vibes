@@ -104,7 +104,7 @@ export const PEOPLE_ONLY = new Set([
   'PUT /api/team/avatar',
   'POST /api/me/seen',
   'POST /api/sessions/sign-out-all',
-  // Passkeys: someone's own, and an Admin's sign-in links and resets.
+  // Passkeys: someone's own, and an Admin's invite links and resets.
   'PATCH /api/me/passkeys/:id',
   'DELETE /api/me/passkeys/:id',
   'POST /api/team/sign-in-link',

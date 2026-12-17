@@ -94,7 +94,7 @@ test('a second address of the same Workplane works; a page that only claims it d
 });
 
 test('only requestOrigin.js decides where a request came from', async () => {
-  for (const file of ['server.js', 'oauth.js', 'auth.js', 'mcp.js']) {
+  for (const file of ['server.js', 'oauth.js', 'auth.js', 'mcp.js', 'passkeys.js', 'signInPage.js', 'sessionGuard.js']) {
     const text = await fs.readFile(new URL(`../src/${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(text, /sec-fetch-site/i, file);
   }

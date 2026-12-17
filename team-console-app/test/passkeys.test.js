@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { loadConfig } from '../src/config.js';
+import { CROSS_ORIGIN_ROUTES } from '../src/requestOrigin.js';
 import { PROD_ENV, fakeIamService, startServer } from './helpers.js';
 import { ADMIN, HOME, LAUNCH, MEMBER, accessGroups, browser, createAuthenticator, firstAdmin, invited, workplane } from './passkey-helpers.js';
 
@@ -112,7 +113,7 @@ test('launch link: expired after 7 days, or used before passkeys were turned on;
   }, { t });
 });
 
-test('sign-in links: for one person, once, and the role is whatever the access groups say', async (t) => {
+test('invite links: for one person, once, and the role is whatever the access groups say', async (t) => {
   await workplane(async ({ srv, groups, clock }) => {
     const admin = await firstAdmin(srv);
     const link = await admin.json('/api/team/sign-in-link', { method: 'POST', body: { email: ` ${MEMBER.toUpperCase()} ` } });
@@ -152,7 +153,7 @@ test('sign-in links: for one person, once, and the role is whatever the access g
   }, { t });
 });
 
-test('a sign-in link gives no access by itself: the Admin hears it, and the passkey waits for the team', async (t) => {
+test('an invite link gives no access by itself: the Admin hears it, and the passkey waits for the team', async (t) => {
   const email = 'new@corp.example';
   await workplane(async ({ srv, groups }) => {
     const admin = await firstAdmin(srv);
@@ -173,7 +174,7 @@ test('a sign-in link gives no access by itself: the Admin hears it, and the pass
   }, { t });
 });
 
-test('only Admins make sign-in links and reset sign-in: not members, agents, App ID sessions or a role from before', async (t) => {
+test('only Admins make invite links and reset sign-in: not members, agents, App ID sessions or a role from before', async (t) => {
   await workplane(async ({ srv, groups, clock }) => {
     const admin = await firstAdmin(srv);
     const user = await invited(admin, MEMBER);
@@ -384,13 +385,13 @@ test('sign-in trouble: IBM Cloud or storage being down is said to be that, and l
 test('the address comes from the deployment, never from the request; a bad one means nobody signs in', async (t) => {
   const groups = accessGroups();
   await workplane(async ({ srv }) => {
-    const r = await browser(srv).create({ launch: LAUNCH });
+    const r = await browser(srv, srv.baseUrl).create({ launch: LAUNCH });
     assert.deepEqual([r.status, r.code], [400, 'no_passkeys_here']);
     const status = await browser(srv).json('/auth/passkey/status', { headers: { 'X-Forwarded-Host': 'evil.example', 'X-Forwarded-Proto': 'https' } });
     assert.deepEqual([status.origin, status.supportedHere], ['', false]);
   }, { t, groups, env: { PUBLIC_BASE_URL: 'workplane dot example' } });
   await workplane(async ({ srv }) => {
-    const start = await browser(srv).post('register/start', { launch: LAUNCH });
+    const start = await browser(srv, 'https://wp.abc.us-south.codeengine.appdomain.cloud').post('register/start', { launch: LAUNCH });
     assert.equal(start.options.rp.id, 'wp.abc.us-south.codeengine.appdomain.cloud');
   }, { env: { PUBLIC_BASE_URL: 'javascript:alert(1)', CE_APP: 'wp', CE_SUBDOMAIN: 'abc', CE_DOMAIN: 'us-south.codeengine.appdomain.cloud' }, groups });
 });
@@ -408,11 +409,11 @@ test('Activity: Admins see links, resets and passkeys; members, agents, Ask, the
     const mine = (await admin.json('/api/activity')).entries.map((e) => `${e.action} | ${e.actorEmail} | ${e.detail}`);
     assert.deepEqual(mine.slice(0, 7), [
       `signin-reset | ${ADMIN} | Reset sign-in for ${gone}: 0 passkeys removed, sessions ended`,
-      `signin-link | ${ADMIN} | Created a sign-in link for ${gone}`,
+      `signin-link | ${ADMIN} | Created an invite link for ${gone}`,
       `passkey-remove | ${MEMBER} | Removed the passkey "Spare key"; their other sessions ended`,
       `passkey-add | ${MEMBER} | Added the passkey "Spare key" in their profile`,
-      `passkey-add | ${MEMBER} | Added the passkey "Passkey" with a sign-in link`,
-      `signin-link | ${ADMIN} | Created a sign-in link for ${MEMBER}`,
+      `passkey-add | ${MEMBER} | Added the passkey "Passkey" with an invite link`,
+      `signin-link | ${ADMIN} | Created an invite link for ${MEMBER}`,
       `passkey-add | ${ADMIN} | Added the passkey "Passkey" with the launch link`
     ]);
     const doc = await stored(srv);
@@ -434,9 +435,40 @@ test('Activity: Admins see links, resets and passkeys; members, agents, Ask, the
       'the repo view': JSON.stringify(await admin.json('/api/repo')),
       'config history': JSON.stringify(await srv.store.getAuditLog(200))
     };
-    const secret = [doc.accounts[0].handle, doc.accounts[0].passkeys[0].recordId, doc.accounts[0].passkeys[0].publicKey, secretOf(url), 'Spare key', 'sign-in link', 'signin-', 'passkey-', gone];
+    const secret = [doc.accounts[0].handle, doc.accounts[0].passkeys[0].recordId, doc.accounts[0].passkeys[0].publicKey, secretOf(url), 'Spare key', 'invite link', 'signin-', 'passkey-', gone];
     for (const [where, text] of Object.entries(places)) for (const s of secret) assert.equal(text.includes(s), false, `${s} in ${where}`);
     assert.equal(lines.join(' ').includes(secretOf(url)), false);
     assert.equal(JSON.stringify(await admin.json('/api/team')).includes(doc.accounts[0].handle), false, 'Admins see counts, not ids or keys');
+  }, { t });
+});
+
+test('another site can’t use any passkey, invite link or reset route, signed in or not', async (t) => {
+  await workplane(async ({ srv }) => {
+    const admin = await firstAdmin(srv);
+    const user = await invited(admin, MEMBER);
+    const [{ id }] = (await admin.json('/api/me/passkeys')).passkeys;
+    const before = JSON.stringify(await stored(srv));
+    const SIBLING = 'https://other-app.abc123.us-south.codeengine.appdomain.cloud';
+    const routes = [
+      ...['link', 'register/start', 'register/finish', 'signin/start', 'signin/finish'].map((a) => ['POST', `/auth/passkey/${a}`]),
+      ['PATCH', `/api/me/passkeys/${id}`, { name: 'Taken' }],
+      ['DELETE', `/api/me/passkeys/${id}`],
+      ['POST', '/api/team/sign-in-link', { email: MEMBER }],
+      ['POST', '/api/team/reset-sign-in', { email: MEMBER }]
+    ];
+    for (const who of [admin, browser(srv)]) for (const [method, path, body = {}] of routes) {
+      for (const headers of [{ Origin: SIBLING }, { Origin: SIBLING, 'Sec-Fetch-Site': 'same-site' }, { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' }]) {
+        const res = await who.json(path, { method, body, headers });
+        assert.equal(res.status, 403, `${method} ${path}`);
+        assert.match(res.error, /own page/, `${method} ${path}: refused before its handler`);
+        assert.deepEqual(res.res.headers.getSetCookie(), []);
+      }
+      if (method === 'DELETE') continue;
+      const plain = await who.fetch(path, { method, body, headers: { 'Content-Type': 'text/plain; application/json' } });
+      assert.ok([401, 415].includes(plain.status), `${method} ${path} as plain text: ${plain.status}`);
+    }
+    assert.equal(JSON.stringify(await stored(srv)), before);
+    assert.equal(await user.me(), `user ${MEMBER}`);
+    for (const [, path] of routes) assert.equal(CROSS_ORIGIN_ROUTES.has(path), false);
   }, { t });
 });
