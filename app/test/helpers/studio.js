@@ -21,6 +21,7 @@ export function browser(srv, origin = STUDIO) {
   const b = {
     jar,
     srv,
+    origin,
     async fetch(pathname, { method = 'GET', body, headers = {} } = {}) {
       const res = await fetch(`${b.srv.baseUrl}${pathname}`, {
         method,

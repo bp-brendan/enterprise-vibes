@@ -718,9 +718,16 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     return null;
   }
 
+  /** Whether a large upload is worth accepting: the sender has a key or a session. It decides nothing else. */
+  async function knows(req) {
+    if (String(req.headers.authorization || '').trim()) return Boolean(await authenticateRequest(req));
+    return Boolean(localDevSession(req)) || guard.seemsSignedIn(req);
+  }
+
   return {
     passkeyMode,
     guard,
+    knows,
     endOtherSessions,
     isAppIdConfigured,
     isBootstrapConfigured,

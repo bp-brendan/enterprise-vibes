@@ -8,6 +8,7 @@ import { createApp } from '../src/server.js';
 import { HANDS_OUT, NEEDS_LESS, needsFresh } from '../src/session-policy.js';
 import { createSiteAuth } from '../src/site-auth.js';
 import { CACHE_MS, createSessionGuard, sharedRead } from '../src/sessionGuard.js';
+import { heldOpen } from './helpers/held.js';
 import { STUDIO, browser, listen } from './helpers/studio.js';
 
 const SITE = 'https://site.example.com';
@@ -341,16 +342,33 @@ async function snapshot(dir) {
 const HANDED_OUT = /ev[a-z]*_[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|ev_(agent|deploy)_[A-Za-z0-9_-]{20,}|#invite=|"excludeCredentials"/;
 
 for (const mode of MODES) {
-  test(`${mode}: a session signed out at another copy changes nothing and is handed nothing, on every route`, async (t) => {
+  // `sending`: the headers arrive while the session is good, and the body after it was signed out.
+  for (const sending of [false, true]) test(`${mode}: a session signed out at another copy${sending ? ' while it was sending a request' : ''} changes nothing and is handed nothing, on every route`, async (t) => {
     const { routes } = await routesInSource();
-    await pair(mode, async ({ dir, stale }) => {
+    await pair(mode, async ({ a, b, dir, signIn, stale, cookieName }) => {
       const studioRoutes = routes.filter((r) => !r.path.startsWith('/_'));
       const reads = ['/auth/login', `/auth/login?for=site&h=${'A'.repeat(43)}&return=/`, '/site/', '/api/site', '/api/share', '/api/share/preview', '/api/agent-guide?format=json'];
       for (const { method, path: p } of [...studioRoutes, ...reads.map((r) => ({ method: 'GET', path: r }))]) {
-        const who = await stale();
-        const before = await snapshot(dir);
-        const res = await who.fetch(p, { method, ...(method === 'GET' ? {} : { body: { email: 'x@example.com', label: 'x', path: 'x.html', content: 'x', confirm: true } }) });
-        const answer = `${await res.text()} ${res.headers.get('location')} ${res.headers.get('set-cookie')}`;
+        if (sending && method === 'GET') continue;
+        const body = { email: 'x@example.com', label: 'x', path: 'x.html', content: 'x', confirm: true };
+        let before;
+        let res;
+        let answer;
+        if (sending) {
+          const who = await signIn(a);
+          const held = await heldOpen(who, p, { method, body });
+          const elsewhere = browser(b);
+          elsewhere.jar.set(cookieName, who.jar.get(cookieName));
+          assert.equal((await elsewhere.fetch('/auth/logout', { method: 'POST' })).status, 200);
+          before = await snapshot(dir);
+          res = await held.finish();
+          answer = `${res.text} ${res.headers.location} ${res.headers['set-cookie']}`;
+        } else {
+          const who = await stale();
+          before = await snapshot(dir);
+          res = await who.fetch(p, { method, ...(method === 'GET' ? {} : { body }) });
+          answer = `${await res.text()} ${res.headers.get('location')} ${res.headers.get('set-cookie')}`;
+        }
         const what = `${method} ${p} -> ${res.status}`;
         assert.deepEqual(await snapshot(dir), before, what);
         assert.doesNotMatch(answer, HANDED_OUT, what);
@@ -390,6 +408,26 @@ for (const mode of MODES) {
     }, t);
   });
 }
+
+test('an address the session check and the router could read differently is refused, and does not count as an exception', async (t) => {
+  // Without its dots, the route that makes agent tokens; as sent, the address of a data query.
+  const disguised = '/_data/\\..\\..\\api\\agent\\tokens#/_query';
+  assert.equal(new URL(`http://localhost${disguised}`).pathname, '/api/agent/tokens');
+  for (const p of [disguised, '/_data/../api/agent/tokens/_query', '/_data/No_Such/_query', '/s/x/_data/notes/_query', '/_data/notes/_query/x']) assert.equal(needsFresh('POST', p), true, p);
+  assert.equal(needsFresh('POST', `/s/evs_${'a'.repeat(40)}.${'b'.repeat(43)}/_data/notes/_query`), false);
+  await pair('app-id', async ({ dir, stale }) => {
+    for (const p of [disguised, disguised.replace('#', '%23'), '/_data/x/..%5c../_query#', '/api/agent/tokens#/_data/notes/_query', '/_data/../api/agent/tokens']) {
+      const who = await stale();
+      const before = await snapshot(dir);
+      const held = await heldOpen(who, p, { body: { label: 'mine' } });
+      const res = await held.finish();
+      assert.ok(res.status >= 400, `${p} -> ${res.status}`);
+      if (/[\\#]/.test(p)) assert.equal(res.status, 400, p);
+      assert.doesNotMatch(res.text, HANDED_OUT, p);
+      assert.deepEqual(await snapshot(dir), before, p);
+    }
+  }, t);
+});
 
 test('tools: a colleague who was removed saves nothing more, also where the list is remembered', async (t) => {
   await pair('app-id', async ({ a, site: startSite }) => {

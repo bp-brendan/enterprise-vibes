@@ -20,6 +20,7 @@ import { createMcpHandler } from './mcp.js';
 import { createOwnerManager } from './owner.js';
 import { createPasskeyManager } from './passkeys.js';
 import { createSamlStatus } from './saml.js';
+import { UPLOAD_TIMEOUT_MS, readBody, requestUrl, settleBody } from './request.js';
 import { needsFresh } from './session-policy.js';
 import { createShareManager } from './share.js';
 import { createSiteAuth, isValidNonceHash, sanitizeReturnPath } from './site-auth.js';
@@ -206,23 +207,6 @@ function sendPage(res, status, page, extraHeaders = {}) {
   res.end(renderPage(page));
 }
 
-async function readBodyBuffer(req, maxBytes = MAX_UPLOAD_BODY_BYTES) {
-  const declared = Number(req.headers['content-length']);
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    throw httpError(413, 'Request payload exceeds maximum allowed size');
-  }
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > maxBytes) {
-      throw httpError(413, 'Request payload exceeds maximum allowed size');
-    }
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
 function isJsonContentType(req) {
   return /^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || '').trim());
 }
@@ -231,7 +215,7 @@ async function readJsonBody(req, maxBytes = MAX_UPLOAD_BODY_BYTES) {
   if (!isJsonContentType(req)) {
     throw httpError(415, 'Content-Type must be application/json');
   }
-  const buf = await readBodyBuffer(req, maxBytes);
+  const buf = await readBody(req, maxBytes);
   if (buf.length === 0) return {};
   try {
     return JSON.parse(buf.toString('utf8'));
@@ -241,7 +225,7 @@ async function readJsonBody(req, maxBytes = MAX_UPLOAD_BODY_BYTES) {
 }
 
 async function readFormBody(req) {
-  const buf = await readBodyBuffer(req, MAX_FORM_BODY);
+  const buf = await readBody(req, MAX_FORM_BODY);
   return new URLSearchParams(buf.toString('utf8'));
 }
 
@@ -297,12 +281,11 @@ function applySecurityHeaders(res, config, routeKind = 'studio', { sandbox = fal
   }
 }
 
-/** Parses the request target without ever trusting the Host header. */
-function parseRequestUrl(rawUrl) {
-  const raw = String(rawUrl || '/');
-  if (raw.startsWith('/')) return new URL(`http://localhost${raw}`);
-  const abs = new URL(raw); // absolute-form (proxy style) request targets
-  return new URL(`http://localhost${abs.pathname}${abs.search}`);
+/** The most a changing request may send, or null for a route that reads its own body because it checks no session. */
+function bodyLimit(pathname, config) {
+  if (pathname === '/api/hooks/github') return null;
+  if (config.appRole === 'site') return MAX_DATA_BODY;
+  return pathname.startsWith('/api/') ? MAX_UPLOAD_BODY_BYTES : MAX_FORM_BODY;
 }
 
 function webOrigin(address) {
@@ -785,7 +768,7 @@ export function createApp(overrides = {}, deps = {}) {
    * Returns a principal, null (nobody: sign in), or 'invalid-link'.
    */
   async function resolveSitePrincipal(req, shareToken) {
-    const fresh = needsFresh(req.method, parseRequestUrl(req.url).pathname);
+    const fresh = needsFresh(req.method, requestUrl(req).pathname);
     const fromCookie = await siteCookiePrincipal(req, { fresh });
     if (shareToken) {
       const resolved = await resolveSiteLink(shareToken, { fresh });
@@ -815,7 +798,7 @@ export function createApp(overrides = {}, deps = {}) {
   function sendOutagePage(req, res, outage, pathname) {
     const isSite = config.appRole === 'site';
     // /auth/* steps can't simply be reloaded, so they start again from the sign-in they belong to.
-    const hints = pathname === '/auth/callback' ? parseStateHints(parseRequestUrl(req.url).searchParams.get('state')) : null;
+    const hints = pathname === '/auth/callback' ? parseStateHints(requestUrl(req).searchParams.get('state')) : null;
     const retryHref = pathname.startsWith('/_auth/') ? '/' : pathname.startsWith('/auth/') ? signInAgainHref(hints) : sanitizeReturnPath(pathname);
     const message = isSite
       ? "IBM Cloud isn't responding right now, so this page can't be shown. Nothing is wrong on your side; try again in a few minutes."
@@ -1747,7 +1730,7 @@ export function createApp(overrides = {}, deps = {}) {
     if (method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Use POST', errors: [{ message: 'Use POST' }] }, { Allow: 'POST' });
     let rawBody;
     try {
-      rawBody = await readBodyBuffer(req, MAX_HOOK_BODY_BYTES);
+      rawBody = await readBody(req, MAX_HOOK_BODY_BYTES);
     } catch (err) {
       const { status, body } = deployErrorBody(err);
       return sendJson(res, status, body);
@@ -2343,12 +2326,19 @@ export function createApp(overrides = {}, deps = {}) {
     return sendJson(res, 404, { error: 'API route not found' });
   }
 
+  /** Whether a large upload comes from someone with a key or a session. What they may do is checked once it's here. */
+  async function knownSender(req) {
+    const bearer = String(req.headers.authorization || '').match(/^\s*bearer\s+(.+?)\s*$/i)?.[1];
+    if (bearer?.startsWith(DEPLOY_KEY_PREFIX)) return Boolean(await deploy.authenticate(bearer));
+    return auth.knows(req);
+  }
+
   async function handleRequest(req, res) {
     let pathname = '/';
     try {
       let url;
       try {
-        url = parseRequestUrl(req.url);
+        url = requestUrl(req);
       } catch {
         res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Bad request');
@@ -2356,6 +2346,9 @@ export function createApp(overrides = {}, deps = {}) {
       }
       pathname = url.pathname;
       const method = String(req.method || 'GET').toUpperCase();
+      // Everything a changing request sends arrives before anyone asks who sent it, or whether they still may (request.js).
+      const limit = ['GET', 'HEAD', 'OPTIONS'].includes(method) ? null : bodyLimit(pathname, config);
+      if (limit !== null) await settleBody(req, { limit, known: () => knownSender(req) });
       if (config.appRole === 'site') {
         await handleSiteRole(req, res, url, method);
       } else {
@@ -2410,6 +2403,9 @@ export function createApp(overrides = {}, deps = {}) {
       }
     });
   });
+
+  // The whole request, body included: a little more than the longest settleBody() waits (request.js).
+  server.requestTimeout = UPLOAD_TIMEOUT_MS + 10_000;
 
   return { server, config, storage, auth, iamClient, watsonx, share, owner, deploy, passkeys };
 }

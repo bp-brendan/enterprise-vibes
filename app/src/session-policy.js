@@ -4,7 +4,8 @@
  * walks the routes and fails on one that is neither checked nor listed.
  */
 
-const DATA_QUERY = /^(?:\/s\/[^/]+)?\/_data\/[^/]+\/_query\/?$/;
+// Exactly the route: a share or preview token (share.js) and a collection name (data/rules.js), nothing else.
+const DATA_QUERY = /^(?:\/s\/evs_[A-Za-z0-9_.-]{20,700})?\/_data\/[a-z][a-z0-9-]{0,39}\/_query\/?$/;
 
 /** Requests that aren't reads and still need no fresh check, each with the reason. Keep it short. */
 export const NEEDS_LESS = [

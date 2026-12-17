@@ -1,5 +1,6 @@
 import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { UPLOAD_TIMEOUT_MS, readBody, requestUrl, settleBody } from './request.js';
 import { fromOwnPage, originAllowed } from './requestOrigin.js';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
@@ -195,16 +196,7 @@ async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || '').trim())) {
     throw httpError(415, 'Expected Content-Type: application/json.');
   }
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > maxBytes) {
-      throw httpError(413, 'Request payload too large.');
-    }
-    chunks.push(chunk);
-  }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  const raw = (await readBody(req, maxBytes)).toString('utf8').trim();
   if (!raw) return {};
   try {
     return JSON.parse(raw);
@@ -215,17 +207,6 @@ async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
 
 const MAX_ASK_BODY_BYTES = 2 * 1024 * 1024; // Ask with up to 3 text attachments of 200 KB (JSON-escaped)
 const MAX_WEBHOOK_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
-
-async function readRawBody(req, limit) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > limit) throw httpError(413, 'Request payload too large.');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
 
 const CONFIG_FIELD_LABELS = {
   title: 'title',
@@ -1895,12 +1876,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   async function handleRequest(req, res) {
     setSecurityHeaders(res);
-    const url = new URL(req.url || '/', 'http://localhost');
+    let url;
+    try {
+      url = requestUrl(req);
+    } catch (err) {
+      return sendText(res, 400, err.message);
+    }
     const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
     const isHttps = passkeyMode ? passkeys.isHttps(req) : isHttpsRequest(req);
 
     try {
+      // Everything a changing request sends arrives before anyone asks who sent it, or whether they still may (request.js).
+      // The webhook and the app's own request check no session, and read their own body.
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/hooks/github' && pathname !== AWAKE_PATH) {
+        await settleBody(req, { limit: MAX_ASK_BODY_BYTES, known: () => auth.knows(req) });
+      }
       // The app's own request while a deploy runs (src/stayAwake.js). Nobody else can hold a connection open here.
       if (pathname === AWAKE_PATH && method === 'POST') {
         if (!timingSafeEqualStr(String(req.headers[AWAKE_HEADER] || ''), stayAwake.proof)) return sendText(res, 404, 'Not found');
@@ -2096,7 +2087,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (method !== 'POST') {
           return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST' });
         }
-        const raw = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES);
+        const raw = await readBody(req, MAX_WEBHOOK_BODY_BYTES);
         const check = repoSync.verifySignature(raw, req.headers['x-hub-signature-256']);
         if (!check.ok) {
           await repoSync.noteDelivery?.(req.headers['x-github-event'], 'rejected', check.reason === 'not-configured' ? 'no secret configured' : 'invalid signature', { deliveryId: req.headers['x-github-delivery'] });
@@ -2178,7 +2169,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (method === 'POST' && !fromOwnPage(req, auth.getBaseUrl(req))) {
           return sendText(res, 403, noticePage('Request blocked', 'Request blocked', "<p>This sign-in didn't come from Workplane's own page. Open the launch link again.</p>"), 'text/html; charset=utf-8');
         }
-        const token = (method === 'GET' ? url.searchParams : new URLSearchParams((await readRawBody(req, 4096)).toString('utf8'))).get('token') || '';
+        const token = (method === 'GET' ? url.searchParams : new URLSearchParams((await readBody(req, 4096)).toString('utf8'))).get('token') || '';
         const result = method === 'GET' ? await auth.checkBootstrapToken(token) : await auth.handleBootstrap(token);
         if (!result.ok) {
           // Used or expired, but already signed in: just go in.
@@ -3610,6 +3601,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // proxy reports as a 502/503.
   server.keepAliveTimeout = 620_000;
   server.headersTimeout = 625_000;
+  // The whole request, body included: a little more than the longest settleBody() waits (request.js).
+  server.requestTimeout = UPLOAD_TIMEOUT_MS + 10_000;
   // Closing waits for open requests: the app's own must not be one of them.
   const closeServer = server.close.bind(server);
   server.close = (done) => {

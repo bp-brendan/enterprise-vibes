@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { agentsPolicyOf, createRateLimiter } from './agentActions.js';
 import { logError } from './errors.js';
+import { readBody } from './request.js';
 import { fromOwnPage } from './requestOrigin.js';
 import { MCP_ACTIVE_KEY_LIMIT, OAUTH_SIGNINS_PER_PERSON, limitMessages } from './platformLimits.js';
 
@@ -152,20 +153,19 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
     res.end();
   }
 
-  async function readBody(req) {
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of req) {
-      total += chunk.length;
-      if (total > MAX_FORM_BYTES) return null;
-      chunks.push(chunk);
+  /** As text, or null when it's too large. */
+  async function readText(req) {
+    try {
+      return (await readBody(req, MAX_FORM_BYTES)).toString('utf8');
+    } catch (err) {
+      if (err.statusCode === 413) return null;
+      throw err;
     }
-    return Buffer.concat(chunks).toString('utf8');
   }
 
   /** Form fields as strings (application/x-www-form-urlencoded, or a flat JSON object). Null when too large. */
   async function readForm(req) {
-    const raw = await readBody(req);
+    const raw = await readText(req);
     if (raw === null) return null;
     if (String(req.headers['content-type'] || '').toLowerCase().includes('application/json')) {
       try {
@@ -216,7 +216,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
   // ---------- Dynamic Client Registration (RFC 7591) ----------
   async function register(req, res) {
     if (!registerLimiter.take(`reg:${callerKey(req)}`) || !registerAllLimiter.take('reg:all')) return oauthError(res, 429, 'slow_down', 'Too many registrations; try again later.', { 'Retry-After': '60' });
-    const raw = await readBody(req);
+    const raw = await readText(req);
     if (raw === null) return oauthError(res, 413, 'invalid_client_metadata', 'Registration request is too large.');
     let meta;
     try {

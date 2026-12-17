@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { httpError } from './errors.js';
+import { hasArrived, requestUrl } from './request.js';
 
 /**
  * The one place that decides whether a session is still good, and the only one that signs one. The same file is in
@@ -14,6 +15,9 @@ import { httpError } from './errors.js';
  *
  * check() is checkFresh() by itself on every request `needsFresh` says so (session-policy.js: everything that isn't a
  * read, unless it's on a short list), so a new route is safe without anyone thinking of it.
+ *
+ * Two things about the request itself come from request.js: the path, which is the router's own, and that all of it has
+ * arrived. Someone can hold a request open while they are removed, so a session is never checked for a change before that.
  *
  * What a session hands out carries that session's own epoch, never one read just now: what a signed-out session got in
  * the last moment is dead too. Storage, roles and the passkey list's owner rules are passed in; nothing here knows the app.
@@ -182,6 +186,7 @@ export function createSessionGuard({
   }
 
   async function verify(req, fresh) {
+    if (fresh && !hasArrived(req)) throw new Error('A session was checked before the whole request arrived: settleBody() comes first');
     const claims = unseal('session', cookieValue(req));
     // A passkey session is only for an app that signs in with passkeys, and the other way round.
     if (!claims || (claims.method === 'passkey') !== Boolean(passkeyAccount)) return null;
@@ -192,8 +197,10 @@ export function createSessionGuard({
     return { ...session, [CLAIMS]: claims, ...(fresh ? { [FRESH]: true } : {}) };
   }
 
-  const pathOf = (req) => String(req?.url || '/').split('?')[0];
-  const check = (req) => verify(req, Boolean(needsFresh(String(req?.method || 'GET').toUpperCase(), pathOf(req))));
+  const check = (req) => verify(req, Boolean(needsFresh(String(req?.method || 'GET').toUpperCase(), requestUrl(req).pathname)));
+
+  /** Whether this looks like someone who is signed in, to accept a large upload from. Never a reason to let them do anything. */
+  const seemsSignedIn = async (req) => Boolean(await verify(req, false));
 
   /** `recent`: also that the passkey was used in the last 10 minutes; throws (code 'confirm') when it wasn't. */
   async function checkFresh(req, { recent = false } = {}) {
@@ -278,5 +285,5 @@ export function createSessionGuard({
     return true;
   }
 
-  return { check, checkFresh, requireRecent, assertFresh, begin, issue, stamp, stampHolds, renew, endAll, endOthers, endOne, forget, sign, open: unseal };
+  return { check, checkFresh, seemsSignedIn, requireRecent, assertFresh, begin, issue, stamp, stampHolds, renew, endAll, endOthers, endOne, forget, sign, open: unseal };
 }

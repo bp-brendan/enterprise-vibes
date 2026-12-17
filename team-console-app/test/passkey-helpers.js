@@ -2,6 +2,7 @@
 import { createAuthenticator } from '../../app/test/helpers/authenticator.js';
 import { PROD_ENV, fakeIamService, startServer } from './helpers.js';
 
+export { heldOpen } from '../../app/test/helpers/held.js';
 export { createAuthenticator };
 export const HOME = 'https://workplane.example.com';
 export const ADMIN = 'admin@corp.example';
@@ -53,6 +54,7 @@ export function browser(srv, origin = HOME) {
   const b = {
     jar,
     srv,
+    origin,
     async fetch(path, { method = 'GET', body, form, headers = {} } = {}) {
       const res = await fetch(`${b.srv.baseUrl}${path}`, {
         method,

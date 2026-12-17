@@ -936,8 +936,15 @@ export function createAuthManager(
     }
   }
 
+  /** Whether a large request is worth accepting: the sender has a key or a session. It decides nothing else. */
+  async function knows(req) {
+    if (config.demoMode) return true;
+    return String(req.headers.authorization || '').trim() ? Boolean(await authenticateRequest(req)) : guard.seemsSignedIn(req);
+  }
+
   return {
     guard,
+    knows,
     signValue: guard.sign,
     verifyValue: guard.open,
     hashToken,

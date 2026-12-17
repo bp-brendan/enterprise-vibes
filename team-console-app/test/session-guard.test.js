@@ -7,7 +7,7 @@ import test from 'node:test';
 import { mutatingRoutesFromSource } from '../src/agentActions.js';
 import { HANDS_OUT, NEEDS_LESS, needsFresh } from '../src/session-policy.js';
 import { CACHE_MS } from '../src/sessionGuard.js';
-import { ADMIN, MEMBER, browser, firstAdmin, invited, workplane } from './passkey-helpers.js';
+import { ADMIN, MEMBER, browser, firstAdmin, heldOpen, invited, workplane } from './passkey-helpers.js';
 
 // sessionGuard.js itself is tested in app/test/session-guard.test.js (the file is the same one). Here: that Workplane
 // uses it for every session decision, on every route.
@@ -138,19 +138,34 @@ async function snapshot(dir) {
 const HANDED_OUT = /tc_mcp_[A-Za-z0-9_-]{20,}|#invite=|"excludeCredentials"|name="request" value=|[?&]code=/;
 
 for (const mode of ['passkey', 'app-id']) {
-  for (const how of ['logout', 'sign-out-all']) {
+  // 'while sending': the headers arrive while the session is good, and the body after it ended.
+  for (const how of ['logout', 'sign-out-all', 'while sending']) {
     test(`${mode}: a session ended at another copy (${how}) changes nothing and is handed nothing, on every route`, async (t) => {
       const { routes } = await routesInSource();
-      await pair(mode, async ({ a, stale }) => {
+      await pair(mode, async ({ a, b, signIn, copyOf, stale }) => {
         const client = await (await browser(a).fetch('/oauth/register', { method: 'POST', body: { client_name: 'x', redirect_uris: ['http://127.0.0.1:4/cb'] } })).json();
         const authorize = `/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: 'http://127.0.0.1:4/cb', code_challenge: 'A'.repeat(43), code_challenge_method: 'S256', state: 's' })}`;
         for (const { method, path: p } of [...routes, { method: 'GET', path: authorize }]) {
           // These carry no session; the launch link and registration are meant to work for anyone.
           if (NEEDS_LESS.some((r) => r.method === method && r.path.test(p))) continue;
-          const who = await stale(how);
-          const before = await snapshot(a.dir);
-          const res = await who.fetch(p, { method, ...(method === 'GET' ? {} : { body: { email: 'x@example.com', label: 'x', title: 'x', markdown: 'x', name: 'x', url: 'https://example.com', token: 'x', iamId: 'x', role: 'admin' } }) });
-          const answer = `${await res.text()} ${res.headers.get('location')} ${res.headers.get('set-cookie')}`;
+          if (how === 'while sending' && method === 'GET') continue;
+          const body = { email: 'x@example.com', label: 'x', title: 'x', markdown: 'x', name: 'x', url: 'https://example.com', token: 'x', iamId: 'x', role: 'admin' };
+          let before;
+          let res;
+          let answer;
+          if (how === 'while sending') {
+            const who = await signIn(a);
+            const held = await heldOpen(who, p, { method, body });
+            assert.equal((await copyOf(who, b).fetch('/auth/logout', { method: 'POST' })).status, 200);
+            before = await snapshot(a.dir);
+            res = await held.finish();
+            answer = `${res.text} ${res.headers.location} ${res.headers['set-cookie']}`;
+          } else {
+            const who = await stale(how);
+            before = await snapshot(a.dir);
+            res = await who.fetch(p, { method, ...(method === 'GET' ? {} : { body }) });
+            answer = `${await res.text()} ${res.headers.get('location')} ${res.headers.get('set-cookie')}`;
+          }
           const what = `${method} ${p} -> ${res.status}`;
           if (p === '/auth/logout') assert.equal(res.status, 200, what); // ending it again is fine
           else assert.deepEqual(await snapshot(a.dir), before, what);
@@ -206,6 +221,17 @@ for (const mode of ['passkey', 'app-id']) {
     }, t);
   });
 }
+
+test('an address the session check and the router could read differently is refused', async (t) => {
+  await pair('app-id', async ({ a, signIn }) => {
+    const admin = await signIn(a);
+    for (const p of ['/api\\mcp-tokens', '/api/mcp-tokens#/mcp', '/hooks/github/..\\..\\api\\mcp-tokens']) {
+      const res = await (await heldOpen(admin, p, { body: { label: 'mine' } })).finish();
+      assert.equal(res.status, 400, p);
+    }
+    assert.deepEqual(await a.store.getMcpTokens(), []);
+  }, t);
+});
 
 test('passkey: an old session gets no new passkey, link or reset and can not renew itself', async (t) => {
   await pair('passkey', async ({ a, stale, name }) => {

@@ -64,6 +64,7 @@ export async function startServer(envOverrides = {}, overrides = {}) {
     repoSync,
     mcp,
     catalogImporter,
+    server,
     baseUrl: `http://127.0.0.1:${port}`,
     cookieFor(email, role = 'user') {
       return auth
