@@ -4234,7 +4234,7 @@
         actions.appendChild(resend);
       }
       if (byPasskey) {
-        const link = makeButton('New link', 'bx-btn bx-btn--secondary bx-btn--sm', `Create a new invite link for ${user.email}`);
+        const link = makeButton('New link', 'bx-btn bx-btn--secondary bx-btn--sm', `New link for ${user.email}`);
         link.addEventListener('click', async () => {
           link.disabled = true;
           try {
