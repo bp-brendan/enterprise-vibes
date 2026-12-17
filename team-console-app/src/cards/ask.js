@@ -1,7 +1,7 @@
-import { cardKey, alarmsOnAny, builtPhrase, conditions, fairStates, leftOut, PHRASE_FORMS, phraseProblems, regionsIn, TIME, unbacked, wholePhrase } from '../../public/cardPhrases.js';
+import { cardKey, alarmsOnAny, builtPhrase, conditions, fairStates, leftOut, PHRASE_FORMS, phraseParts, phraseProblems, regionsIn, TIME, unbacked, wholePhrase } from '../../public/cardPhrases.js';
 import { CARD_LIMITS, CARD_SOURCES, CARD_TYPE_IDS, chipOf, withFilters } from '../../public/cardTypes.js';
 import { cardErrors } from '../repo/schemas.js';
-import { isStub, onlyAsked, readQuestion, statesMore, TEXT_ONLY } from './question.js';
+import { isStub, readQuestion, regionAsked, statesMore, TEXT_ONLY } from './question.js';
 import { projectWords } from './rules.js';
 
 /**
@@ -192,32 +192,21 @@ export function readCards(reply, { cards, filtersFor, prompt = '', q = readQuest
 
 const isPlain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
-/** A new card as a model wrote it, without conditions nobody asked for, in its filters or its words. */
+/** A new card as a model wrote it, without a region nobody asked for, in its filters or its words. */
 function asAsked(raw, q, last) {
-  if (!isPlain(raw) || (raw.where !== undefined && raw.where !== null && !isPlain(raw.where))) return raw;
-  const { within, ...card } = raw;
-  const { where, days } = onlyAsked({ where: raw.where, days: raw.days ?? within?.days }, q, last);
-  const gone = [raw.where?.region].flat().filter((r) => typeof r === 'string' && r && r !== where.region);
-  const said = (text) => gone.reduce((s, r) => s.replace(` in ${r}`, ''), text);
-  return {
-    ...card,
-    where,
-    days,
-    ...(typeof raw.title === 'string' ? { title: said(raw.title) } : {}),
-    phrase: isPlain(raw.phrase) ? Object.fromEntries(Object.entries(raw.phrase).map(([k, v]) => [k, typeof v === 'string' ? said(v) : v])) : raw.source === 'projects' ? projectWords(where.status).phrase : undefined
-  };
+  if (!isPlain(raw) || (raw.where && !isPlain(raw.where))) return raw;
+  const { region, ...where } = raw.where || {};
+  const gone = region !== undefined && !regionAsked(region, q, last);
+  const said = (text) => (gone && typeof text === 'string' ? text.replace(` in ${region}`, '') : text);
+  const phrase = isPlain(raw.phrase) ? Object.fromEntries(Object.entries(raw.phrase).map(([k, v]) => [k, said(v)])) : raw.source === 'projects' ? projectWords(where.status).phrase : undefined;
+  return JSON.parse(JSON.stringify({ ...raw, where: gone ? where : raw.where || {}, title: said(raw.title), phrase })); // without what's undefined
 }
 
 function savedPick(raw, cards, filtersFor, prompt, q, last) {
   const entry = Object.hasOwn(cards, raw.card) ? cards[raw.card] : null;
-  if (!entry) return null;
-  // A saved card keeps its own conditions, so it has to be one that was asked for, by those or by its name.
-  const own = onlyAsked({ where: entry.card.where, days: entry.card.within?.days }, q, last);
-  const same = Object.keys(own.where).length === Object.keys(entry.card.where || {}).length && own.days === entry.card.within?.days;
-  if (!same && !q.text.includes(entry.card.title.toLowerCase())) return null;
-  if (raw.where && !isPlain(raw.where)) return null;
-  const { where, days } = onlyAsked({ where: raw.where, days: raw.days ?? undefined }, q, last);
-  const filters = filtersFor(entry.card, { where, within: days === undefined ? undefined : { days } });
+  if (!entry || (entry.card.where?.region && !regionAsked(entry.card.where.region, q, last))) return null;
+  const { where } = asAsked({ where: raw.where }, q, last);
+  const filters = filtersFor(entry.card, { where, within: raw.days === undefined || raw.days === null ? undefined : { days: raw.days } });
   if (!filters) return null;
   const missing = leftOut(prompt, withFilters(entry.card, filters));
   return { name: raw.card, filters, notes: missing.length ? [missingNote(missing, entry.card)] : [] };
@@ -250,9 +239,13 @@ function holdsUp(sentence, card, result) {
 }
 
 /** What Workplane says above a card when the model's own words don't hold up. */
-function ownSentence(result, chip) {
+function ownSentence({ result, chip, own }) {
   if (result.unavailable) return result.unavailable;
-  if (result.partial) return 'Some of this couldn’t be read, so it may not be everything.';
+  if (result.partial) {
+    const count = result.total ?? result.points?.reduce((n, p) => n + p.value, 0) ?? result.value;
+    const missing = result.missing ? `${result.missing} ${result.missing === 1 ? 'project' : 'projects'}` : 'some of this';
+    return typeof count === 'number' ? `${phraseParts(chipOf(own) || own, count).join('')}, but ${missing} couldn’t be read.` : 'Some of this couldn’t be read, so it may not be everything.';
+  }
   if (chip?.phrase && !result.dates) {
     const parts = (result.points || []).map((p) => `${p.label || 'Unknown'}${result.points.length > 1 ? ` ${p.value}` : ''}`);
     return `${chip.phrase.join('')}${parts.length ? `: ${parts.join(', ')}` : ''}.`;
@@ -335,7 +328,7 @@ export function wordsAround(text, shown, notes = []) {
     const next = kept.slice(i + 1).find((x) => x.trim()); // "Next steps:" with none left
     return Boolean(next) && /^\s*(?:[-*+]|\d+[.)]|```)/.test(next);
   }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  const own = led ? [] : shown.map((s) => ownSentence(s.result, s.chip));
+  const own = led ? [] : shown.map(ownSentence);
   const [first, ...rest] = led ? body.split('\n') : [own.join(' '), ...(body ? ['', ...body.split('\n')] : [])];
   return [[/[.!?:]$/.test(first) || rest.length ? first : `${first}.`, ...notes].join(' '), ...rest].join('\n');
 }

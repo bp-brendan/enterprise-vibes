@@ -77,7 +77,7 @@ export function createProjectOwners({ config, store, iamService, projectsService
   }
 
   /** Each project's owner entry (with email; server-only), resolving new projects and caching the result. */
-  async function resolveEntries(projects = []) {
+  async function resolveEntries(projects = [], unread = new Set()) {
     const saved = await store.getProjectOwners().catch(() => ({}));
     const list = (projects || []).filter((p) => p?.id && !p.pending);
     if (!list.length) return {};
@@ -90,7 +90,10 @@ export function createProjectOwners({ config, store, iamService, projectsService
       const stale = e?.none && now() - Date.parse(e.at || 0) > UNRESOLVED_TTL_MS;
       if (!e || stale) {
         const found = await lookup(p, team, budget);
-        if (found === undefined) continue;
+        if (found === undefined) {
+          unread.add(p.id);
+          continue;
+        }
         e = found ? { ...found, at: new Date(now()).toISOString() } : { none: true, at: new Date(now()).toISOString() };
         updates[p.id] = e;
       }
@@ -114,10 +117,11 @@ export function createProjectOwners({ config, store, iamService, projectsService
     return { name: e.name, initials: ownerInitials(e.name), avatarUrl: e.avatarUrl || '', source: e.source, verb: ownerVerb(e.source), member: e.member !== false };
   }
 
-  /** Projects with `owner` added (or null), for /api/projects and MCP. */
+  /** Projects with `owner` added (or null), for /api/projects and MCP; `ownerUnread` when it couldn't be looked up yet. */
   async function withOwners(projects = []) {
-    const entries = await resolveEntries(projects).catch((err) => (logError('Project owners', err), {}));
-    return projects.map((p) => ({ ...p, owner: publicOwner(entries[p.id]) }));
+    const unread = new Set();
+    const entries = await resolveEntries(projects, unread).catch((err) => (logError('Project owners', err), null));
+    return projects.map((p) => ({ ...p, owner: publicOwner(entries?.[p.id]), ...(!entries || unread.has(p.id) ? { ownerUnread: true } : {}) }));
   }
 
   /** Each project's owner email ({ [projectId]: email }), for permission checks and sandbox limits. Server-only. */

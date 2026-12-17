@@ -60,6 +60,7 @@ export function runCard(card, data, { now = Date.now(), full = false, extra = nu
   // `since`: the source only reaches back that far, so an earlier window (or none) isn't fully covered.
   const partial = Boolean(data.partial || (data.since && (!card.within?.days || now - card.within.days * DAY < Date.parse(data.since))));
   if (partial) base.partial = true;
+  if (data.missing) base.missing = data.missing;
 
   if ((card.type === 'number' || card.type === 'micro') && !full) {
     const measure = card.measure || 'count';

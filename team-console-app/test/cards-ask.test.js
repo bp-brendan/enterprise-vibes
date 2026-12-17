@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { CARD_SOURCES, CARD_STATE_IDS, CARD_TYPE_IDS, RULE_OPS } from '../public/cardTypes.js';
 import { cardsPrompt, readCards, readDraft, tidyCard } from '../src/cards/ask.js';
-import { mockAnswer, mockDraft } from '../src/cards/demo.js';
-import { readQuestion } from '../src/cards/question.js';
+import { mockDraft } from '../src/cards/demo.js';
 import { approxTokens } from '../src/aiEstimates.js';
 import { STARTER_CARDS } from '../src/cards/starters.js';
 import { parseFrontmatter, skillTextForAgents, skillUiMeta, validateCardFile, validateSkillFile } from '../src/repo/schemas.js';
@@ -42,7 +41,7 @@ async function withModel(replies, fn, { env = {}, fail = null } = {}) {
 
 test('Ask: the model names a card and its filters; the figures and the words around them are Workplane’s', async () => {
   await withModel(['CARD {"card":"needs-attention","where":{"region":"eu-de"}}\nThere are 412 of them.'], async ({ ask, prompts }) => {
-    const { data } = await ask({ prompt: 'what needs attention in Frankfurt?' });
+    const { data } = await ask({ prompt: 'what needs attention in the Frankfurt workspace?' });
     assert.equal(data.cards[0].name, 'needs-attention');
     assert.equal(data.cards[0].total, 1);
     assert.doesNotMatch(data.reply, /412|CARD/);
@@ -60,6 +59,8 @@ test('Ask: whatever the model gets wrong never reaches the page', async () => {
     'CARD {"card":"nope"}',
     'CARD {"card":"constructor"}',
     'CARD {"card":"secret-card"}',
+    'CARD {"card":"failed-deploys","where":{"status":"healthy"}}',
+    'CARD {"card":"failed-deploys","where":{"password":"x"}}',
     'CARD {"card":"failed-deploys","where":"1=1"}',
     'CARD {"card":"timers-ending-soon","days":99999}',
     'CARD {broken',
@@ -81,13 +82,6 @@ test('Ask: whatever the model gets wrong never reaches the page', async () => {
       assert.ok(!/secret-card/.test(prompts[0].cards), 'a member’s prompt never names an Admin card');
       assert.equal(prompts.length, 1, 'never asked twice');
       assert.equal(data.reply, 'Right now:\n\n- **web** is in eu-de: Deploy failed.', 'it still answers, from what Workplane holds');
-    });
-  }
-  // A condition nobody asked for goes; the card that answers stays.
-  for (const where of [{ status: 'healthy' }, { password: 'x' }, { region: { $gt: '' } }, { region: 'eu-de' }]) {
-    await withModel([`CARD ${JSON.stringify({ card: 'failed-deploys', where, days: 7 })}`], async ({ ask }) => {
-      const { data } = await ask({ prompt: 'anything failing in the workspace?' });
-      assert.deepEqual([data.cards[0].asked, data.reply], [{}, '1 failed deploy.'], JSON.stringify(where));
     });
   }
   const only = { 'failed-deploys': { card: STARTER_CARDS['failed-deploys'] } };
@@ -163,25 +157,6 @@ test('one drafting path: a lost condition is said, a plain count is never an ala
   assert.deepEqual(words.card.phrase, { one: '{n} failed project in eu-de' });
   assert.deepEqual(readDraft(mockDraft('projects with problems'), 'projects with problems').card.where, { status: ['failed', 'attention'] });
   assert.deepEqual(readDraft(mockDraft('how many projects'), 'how many projects').card.otherwise, { state: 'neutral' });
-});
-
-test('the demo’s stand-in: ordinary questions give valid cards through the same checks; other questions stay text', () => {
-  const cards = Object.fromEntries(Object.entries(STARTER_CARDS).map(([n, card]) => [n, { card }]));
-  const of = (prompt, last) => readCards(mockAnswer(prompt, { last }), { cards, filtersFor: () => null, prompt, q: readQuestion(prompt, { last }), last }).picks[0]?.card;
-  for (const [prompt, source, type, where] of [
-    ['Which projects failed this week?', 'projects', 'list', { status: 'failed' }], ['Anything broken in us-south?', 'projects', 'list', { status: 'failed', region: 'us-south' }],
-    ['How are our projects doing?', 'projects', 'chart'], ['How many projects need attention?', 'projects', 'number', { status: ['failed', 'attention'] }], ['Is everything healthy?', 'projects', 'list', { status: ['failed', 'attention'] }],
-    ['What’s being deployed?', 'deploys', 'list', { stage: ['validating', 'approving', 'deploying'] }], ['What changed this week?', 'activity', 'list'], ['Who changed the notes in the last 3 days?', 'activity', 'list', { kind: 'notes' }],
-    ['How much AI allowance is left?', 'allowance', 'number', { whose: 'mine' }], ['How many tokens does the team have left?', 'allowance', 'number', { whose: 'team' }],
-    ['Which timers end soon?', 'timers', 'list'], ['Which templates have updates?', 'catalog', 'list', { updateAvailable: true }], ['Any notices?', 'status', 'list']
-  ]) {
-    const card = of(prompt);
-    assert.deepEqual([card?.source, card?.type, card?.where], [source, type, where], prompt);
-  }
-  for (const prompt of ['How do I deploy a project?', 'Write a note about the projects', 'Should we drop a region?', 'hello', 'How do I connect Cursor over MCP?']) assert.equal(of(prompt), undefined, prompt);
-  const last = of('which projects have problems?');
-  assert.deepEqual(of('only us-south', last).where, { status: ['failed', 'attention'], region: 'us-south' });
-  assert.equal(of('as a chart', last).type, 'chart');
 });
 
 test('the prompt for cards stays small', () => {

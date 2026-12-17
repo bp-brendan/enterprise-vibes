@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readCards, wordsAround } from '../src/cards/ask.js';
+import { readCards, tidyCard, wordsAround } from '../src/cards/ask.js';
 import { readQuestion } from '../src/cards/question.js';
 import { sureCard, sureWords } from '../src/cards/rules.js';
 import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
@@ -81,16 +81,71 @@ test('a follow-up the rules know changes the card on screen without the model', 
   });
 });
 
-test('anything the rules don’t take in whole goes to the model', async () => {
-  const toModel = `which projects failed and why?|which projects have not failed?|what isn’t healthy?|which projects failed and what changed?|how many regions are we in?
-which projects are failed or healthy|which projects failed? which are healthy?|list my projects|which projects are deployed?|which projects are not deployed?|which projects failed in us-south and eu-de
-projects in the us|projects outside eu-de|what are templates?|what is the team catalog?|is it healthy?|did the project fail?|which 3 projects failed|which projects failed yesterday|which projects failed in the last 3 hours
-who changed the notes|any outages?|any notices?|update our templates|which projects will fail?|how healthy are our projects?|which templates are up to date|the newest projects|how many deploys this week|which timers expired last week
-failed projects, sorted by owner|how many tokens have I used?|chart of changes|did web project fail?|why did our projects fail?|how do I list our projects?|which projects failed besides @web`.split(/[|\n]/);
-  for (const prompt of toModel) {
-    const q = readQuestion(prompt, { projects: MIXED });
-    assert.deepEqual([sureCard(q), sureWords(q, MIXED)], [null, ''], prompt);
-  }
+/** A card as [type, source, where or group, days], or the words, or 'model'. */
+const answerTo = (prompt, { projects = MIXED, last = null } = {}) => {
+  const q = readQuestion(prompt, { projects, last });
+  const plan = sureCard(q, last);
+  if (!plan) return sureWords(q, projects)?.reply || 'model';
+  const { card, errors } = tidyCard(plan, prompt);
+  assert.equal(errors, undefined, prompt);
+  return [card.type, card.source, card.group || card.where || {}, ...(card.within ? [card.within.days] : [])];
+};
+const FAIL = { status: 'failed' };
+const TROUBLE = { status: ['failed', 'attention'] };
+const SOUTH = { region: 'us-south' };
+const FAILED_CARD = { title: 'Failed projects', type: 'list', source: 'projects', where: FAIL, fields: ['project', 'state'] };
+const TIMERS = { title: 'Timers', type: 'list', source: 'timers', fields: ['project', 'ends'] };
+const each = (text) => text.split(/[|\n]/).map((x) => x.trim());
+
+test('a question is answered by rule only when the whole sentence is one the rules know', () => {
+  for (const [want, questions] of [
+    [['list', 'projects', TROUBLE], `Is every project healthy?|Are projects healthy?|Are all projects green?|Is everything green?|Are all projects healthy?|Are our projects ok?|what needs attention?|any problems?|do any projects have issues?|which projects need attention right now`],
+    [['list', 'projects', FAIL], `Which projects failed?|show me our failed projects please|what’s broken?|did any projects fail today?|which deploys failed this week?|Which of our projects failed?|any projects failing?`],
+    [['list', 'projects', { status: 'healthy' }], 'which projects are green?|list the healthy projects'],
+    [['list', 'projects', SOUTH], 'projects in us-south|which projects are in Dallas?|what projects do we have in the us-south region'],
+    [['list', 'projects', { ...FAIL, ...SOUTH }], 'which projects failed in us-south?|in us-south, which projects failed?|show failed projects in us-south'],
+    [['list', 'projects', {}], 'list our projects|projects?|do we have any projects|What projects do we have?'],
+    [['number', 'projects', FAIL], 'how many projects failed?|how many failed projects do we have|how many deploys failed'],
+    [['chart', 'projects', 'state'], 'how are our projects doing?|how’s the projects looking|what’s the status of our projects|projects by status'],
+    [['chart', 'projects', 'region'], 'projects by region|what regions are we in?|how many projects per region'],
+    [['list', 'activity', {}, 7], 'what changed this week?|what’s new?|recent activity|who changed what this week'],
+    [['list', 'activity', {}, 3], 'what changed in the last 3 days'],
+    [['list', 'timers', {}, 3], 'which timers end soon?|timers ending soon'],
+    [['list', 'catalog', { updateAvailable: true }], 'which templates have updates?|templates out of date'],
+    [['number', 'allowance', { whose: 'mine' }], 'how much AI allowance do I have left?|how much AI allowance is left?|my AI allowance'],
+    [['number', 'allowance', { whose: 'team' }], 'how many tokens does the team have left?|how much AI allowance do we have left'],
+    ['Maya K. owns **prod-api**.', 'who owns prod-api?|who is the owner of prod-api'],
+    ['model', `Which projects are ok?|List the projects that are ok|Which projects do we have to look at?|Which projects are on right now?|How many projects are still going?|Which projects are going to fail?|Are we going to fail?
+      Who changed the look?|Who changed our team name?|Is the name ok?|Is the team ok?|Is the prod-api url ok?|Can you update the templates?|end the timers|Did any timers expire?|When did our sandboxes expire?|List our tokens|Which tokens do we have?|What does prod-api own?|deploys in progress last week
+      which projects failed and why?|which projects have not failed?|what isn’t healthy?|which projects failed and what changed?|how many regions are we in?|which projects are failed or healthy|which projects failed? which are healthy?|list my projects|which of my projects failed|which projects are deployed?|which projects are not deployed?
+      which projects failed in us-south and eu-de|projects in the us|projects outside eu-de|what are templates?|what are projects?|what is the team catalog?|is it healthy?|did the project fail?|which 3 projects failed|which projects failed yesterday|which projects failed in the last 3 hours|who changed the notes|any outages?|any notices?
+      update our templates|which projects will fail?|how healthy are our projects?|are any projects healthy?|which templates are up to date|the newest projects|how many deploys this week|which timers expired last week|which sandboxes expire next week|failed projects, sorted by owner|how many tokens have I used?|chart of changes|did web project fail?|which projects?|us-south?
+      which projects failed besides @web|failed projects that need attention|what changed in us-south this week|which timers run out tomorrow|which templates are behind|who owns web?|who owns prod-api and web?|who owned prod-api before?|when was prod-api last deployed?|what does prod-api cost?|is prod-api secure?`]
+  ]) for (const prompt of each(questions)) assert.deepEqual(answerTo(prompt), want, prompt);
+});
+
+test('after a card, a bare question changes it and one with its own subject starts again', () => {
+  const both = { ...FAIL, ...SOUTH };
+  const frankfurt = { ...FAIL, region: 'eu-de' };
+  for (const [last, want, questions] of [
+    [FAILED_CARD, ['list', 'projects', both], 'us-south?|any in us-south?|which are in us-south?|only us-south|what about us-south'],
+    [FAILED_CARD, ['number', 'projects', both], 'how many in us-south?'],
+    [FAILED_CARD, ['list', 'projects', frankfurt], 'and Frankfurt?|show Frankfurt instead'],
+    [FAILED_CARD, ['table', 'projects', both], 'now us-south and as a table'],
+    [FAILED_CARD, ['chart', 'projects', 'region'], 'by region|the projects by region'],
+    [FAILED_CARD, ['list', 'projects', { status: 'healthy' }], 'only the healthy ones'],
+    [FAILED_CARD, ['number', 'projects', SOUTH], 'in us-south, how many projects do we have?'],
+    [FAILED_CARD, ['list', 'projects', SOUTH], 'just list all projects in us-south'],
+    [FAILED_CARD, ['number', 'projects', {}], 'how many projects do we have?'],
+    [FAILED_CARD, 'model', 'not us-south|only us-south and eu-de|only mine|sort by owner|in us-south, which is best?|last 7 days|projects?|what’s wrong?'],
+    [TIMERS, 'model', 'which projects?|us-south?|only failed ones']
+  ]) for (const prompt of each(questions)) assert.deepEqual(answerTo(prompt, { last }), want, prompt);
+  // "by region" keeps what the card counts; the projects by region are all of them.
+  assert.deepEqual([sureCard(readQuestion('by region'), FAILED_CARD).where, sureCard(readQuestion('the projects by region'), FAILED_CARD).where], [FAIL, {}]);
+  assert.deepEqual(answerTo('the last 30 days', { last: { title: 'Changes', type: 'list', source: 'activity', within: { days: 7 }, fields: ['change'] } }), ['list', 'activity', {}, 30]);
+});
+
+test('files, mentions, More detail, skills and switches go as before', async () => {
   await workplane(MIXED, async ({ srv, ask, calls }) => {
     const known = 'Which projects failed?';
     await ask(known, { attachments: [{ name: 'a.log', text: 'x' }] });
@@ -107,16 +162,15 @@ failed projects, sorted by owner|how many tokens have I used?|chart of changes|d
 });
 
 test('who owns a project, and its outputs, are said by Workplane when it holds them', async () => {
-  const of = (prompt, projects = MIXED) => sureWords(readQuestion(prompt, { projects }), projects);
+  const of = (prompt, projects = MIXED) => sureWords(readQuestion(prompt, { projects }), projects)?.reply || '';
   assert.equal(of('Who owns prod-api?'), 'Maya K. owns **prod-api**.');
   assert.match(of('what are the outputs of prod-api?'), /^\*\*prod-api\*\*:\n\n- app_url: `v0`\n- out_1: hidden\n[\s\S]*- and 2 more, in the project’s outputs$/);
   assert.equal(of('what is the prod-api url'), '**prod-api**:\n\n- app_url: `v0`');
-  for (const prompt of ['who owns web?', 'who owns prod-api and web?', 'who owned prod-api before?', 'why does Maya own prod-api?', 'when was prod-api last deployed?', 'what does prod-api cost?', 'is prod-api secure?']) assert.equal(of(prompt), '', prompt);
   const hidden = [{ ...MIXED[1], configsUnavailable: true, owner: { name: 'maya@corp.example' } }];
   assert.deepEqual([of('what are the outputs of prod-api?', hidden), of('who owns prod-api?', hidden)], ['', ''], 'not read, or not named, isn’t none');
   await workplane(MIXED, async ({ ask, calls }) => {
     const d = await ask('what are the outputs of prod-api?');
-    assert.deepEqual([d.modelUsed, d.cards, calls.length], ['none', undefined, 0]);
+    assert.deepEqual([d.modelUsed, d.cards, d.actions, calls.length], ['none', undefined, [{ type: 'external', label: 'Open in IBM Cloud', url: 'https://cloud.ibm.com/projects' }], 0]);
     assert.doesNotMatch(d.reply, /hunter2/);
   });
 });
@@ -141,7 +195,7 @@ const FAILED = { title: 'Failed projects', type: 'list', source: 'projects', whe
 const read = (reply, prompt, more) => readCards(reply, { cards: {}, filtersFor: (_c, f) => f, prompt, ...more });
 const cardOf = (card, prompt, more) => read(`CARD ${JSON.stringify(card)}`, prompt, more).picks[0]?.card;
 
-test('a condition the model added is dropped, in the card and its words', async () => {
+test('a region nobody asked for is dropped from a model’s card and its words; every other condition stays', async () => {
   const echo = { ...FAILED, type: 'number', title: 'Failed projects in eu-de', fields: undefined, where: { status: 'failed', region: 'eu-de' }, phrase: { one: '{n} failed project in eu-de', many: '{n} failed projects in eu-de', none: 'No failed projects in eu-de' } };
   await workplane([MIXED[1], project('p9', 'broken', 'us-south', 'red', 'Deploy failed')], async ({ ask, calls }) => {
     const d = await ask('How many workspace projects failed?');
@@ -151,21 +205,44 @@ test('a condition the model added is dropped, in the card and its words', async 
     assert.doesNotMatch(calls[0].cards, /eu-de/, 'and the prompt has no region to copy');
   }, { reply: `CARD ${JSON.stringify(echo)}` });
 
-  const where = (asked, prompt, more) => cardOf({ ...FAILED, where: asked }, prompt, more)?.where;
-  assert.deepEqual(where({ status: 'failed', region: 'eu-de' }, 'what failed in Frankfurt lately'), { status: 'failed', region: 'eu-de' });
-  assert.deepEqual(where({ status: ['failed', 'attention'], owner: 'Ben' }, 'which of Maya’s projects failed'), { status: ['failed'] });
-  assert.deepEqual(where({ owner: 'Maya K.' }, 'which of Maya’s projects are there'), { owner: 'Maya K.' });
-  assert.equal(where({ status: 'failed' }, 'list the projects'), undefined);
-  const changes = { title: 'Changes', type: 'list', source: 'activity', fields: ['change'], days: 7 };
-  assert.deepEqual([cardOf(changes, 'what changed').within, cardOf(changes, 'what changed this week').within], [undefined, { days: 7 }]);
-  // A follow-up keeps what the card on screen had.
-  const last = { ...FAILED, where: { status: 'failed', region: 'eu-de' } };
+  // [question, what the model put on its card]
+  for (const [prompt, asked, more = {}] of [
+    ['failed projects in Germany', { ...FAIL, region: 'eu-de' }],
+    ['failed projects in the UK', { ...FAIL, region: 'eu-gb' }],
+    ['failed projects in eu de', { ...FAIL, region: 'eu-de' }],
+    ['which of my projects failed', { ...FAIL, owner: 'Maya K.' }],
+    ['projects that did not deploy', { status: 'draft' }],
+    ['anything crashed?', FAIL],
+    ['which projects are stuck', { status: 'attention' }],
+    ['who was invited recently', { kind: 'people' }, { source: 'activity', fields: ['who'], days: 7 }],
+    ['what changed in the docs this week', { kind: 'notes' }, { source: 'activity', fields: ['change'], days: 7 }],
+    ['what changed in the past 48h', undefined, { source: 'activity', fields: ['change'], days: 2 }],
+    ['what changed in the last fortnight', undefined, { source: 'activity', fields: ['change'], days: 14 }],
+    ['what changed since Monday', undefined, { source: 'activity', fields: ['change'], days: 2 }],
+    ['which timers run out tomorrow', undefined, { source: 'timers', fields: ['project'], days: 2 }],
+    ['which templates are behind', { updateAvailable: true }, { source: 'catalog', fields: ['template'] }]
+  ]) {
+    const { days, ...rest } = more;
+    const card = { title: 'x', type: 'list', source: 'projects', fields: ['project'], ...(asked ? { where: asked } : {}), ...rest };
+    await workplane(MIXED, async ({ ask, calls }) => {
+      const d = await ask(prompt);
+      assert.deepEqual([calls.length, d.cards?.[0].card.where, d.cards?.[0].card.within?.days], [1, asked, days], prompt);
+    }, { reply: `CARD ${JSON.stringify({ ...card, ...(days ? { days } : {}) })}` });
+  }
+  // A follow-up keeps the region of the card on screen; a saved card for a region nobody named isn't the answer.
+  const last = { ...FAILED, where: { ...FAIL, region: 'eu-de' } };
   const prompt = 'as a table';
-  assert.deepEqual(where(last.where, prompt, { last, q: readQuestion(prompt, { last }) }), last.where);
-  // A saved card brings its own conditions, so those have to be asked for too.
-  const saved = { cards: { mine: { card: { ...FAILED, title: 'Morning check' } } } };
-  const picks = (p) => read('CARD {"card":"mine"}', p, saved).picks.length;
-  assert.deepEqual([picks('anything failing'), picks('show the morning check'), picks('list the projects')], [1, 1, 0]);
+  assert.deepEqual(cardOf(last, prompt, { last, q: readQuestion(prompt, { last }) }).where, last.where);
+  assert.equal(read('CARD {"card":"mine"}', 'how many workspace projects failed', { cards: { mine: { card: last } } }).picks.length, 0);
+});
+
+test('what couldn’t be read is said: projects beside the count, and owners that aren’t known yet', async () => {
+  const unreadable = project('p8', 'locked', '', 'neutral', 'Unknown', { configsUnavailable: true });
+  await workplane([...MIXED, unreadable], async ({ ask }) => {
+    assert.equal((await ask('How many projects failed?')).reply, '1 failed project, but 1 project couldn’t be read.');
+    const owners = await ask('projects by owner');
+    assert.deepEqual(owners.cards[0].points, [{ label: 'Unknown', value: 5 }]);
+  });
 });
 
 test('an earlier code block keeps its closing fence, and a card inside "card" is read', () => {

@@ -367,31 +367,31 @@ export function createCards({ store, sources, managedEdit, withRepo, requireAdmi
     const owned = open && (q.named.length || q.topics.length) && ctx.projects?.length ? await sources.listProjects().catch(() => null) : null;
     const facts = owned || (open && (q.named.length || q.topics.length) && ctx.projects) || [];
     const picks = open && featureOn(cfg) && !q.words;
-    const sure = picks && !mentioned ? sureCard(q, before) : null;
+    const sure = open && featureOn(cfg) && !mentioned ? sureCard(q, before) : null;
     const known = sure && tidyCard(sure, prompt);
     if (known?.card?.source === 'deploys') known.notes.push('Only deploys started in Workplane are counted.');
-    const told = open && !mentioned && owned ? sureWords(q, owned) : '';
+    const told = open && !mentioned && owned ? sureWords(q, owned) : null;
     const words = open && !picks && !TEXT_ONLY.test(q.text) && (q.named.length || q.topics.length) ? wordsPrompt(q, facts) : '';
     const context = makes
       ? { cardsPrompt: DRAFT_PROMPT, mockCards: mockDraft }
-      : skill ? { cardsPrompt: skillCardsPrompt(above) } : { ...(picks ? { cardsPrompt: cardsPrompt(mine, q.followUp ? before : null) } : words ? { cardsPrompt: words } : {}), ...(open && (q.named.length || q.topics.length) ? { asksAbout: q.topics.some((t) => t.id === 'services') ? 'services' : 'project' } : {}), ...(open ? { mockCards: (p) => mockAnswer(p, { last: before, q, facts: { ...ctx, projects: facts }, cards: featureOn(cfg) }) } : {}) };
+      : skill ? { cardsPrompt: skillCardsPrompt(above) } : { ...(picks ? { cardsPrompt: cardsPrompt(mine, q.followUp ? before : null) } : words ? { cardsPrompt: words } : {}), ...(open && (q.named.length || q.topics.length) ? { asksAbout: q.topics.some((t) => t.id === 'services') ? 'services' : 'project' } : {}), ...(open ? { mockCards: () => mockAnswer(q, { ...ctx, projects: facts }) } : {}) };
 
     /** The answer with these cards: the words around them, and nothing left to press. */
-    async function withCards(picked, text = '', own = false) {
+    async function withCards(picked, text = '', byRule = false) {
       const shown = await Promise.all(picked.map(async (pick) => {
         const card = savable(pick.card || mine[pick.name].card, pick.filters);
         const r = pick.name ? { ...(await result(reader, pick.name, mine[pick.name].card, pick.filters)), asked: pick.filters } : { ...(await result(reader, '', pick.card)), draft: pick.card };
         // The chip it would be on Home, which may be a saved card's that counts the same.
         const pin = pinFor(mine, { ...pick, card });
         const asChip = pin ? await chip(reader, pin.card, mine[pin.card].card, { where: pin.where, within: pin.within }) : await chip(reader, '', card, {});
-        return { own: card, chip: own ? await chip(reader, '', card, {}) : asChip, result: { ...r, chip: asChip, card, on: await placeOf(session, cfg, mine, card) } };
+        return { own: card, chip: byRule ? await chip(reader, '', card, {}) : asChip, result: { ...r, chip: asChip, card, on: await placeOf(session, cfg, mine, card) } };
       }));
       return { reply: wordsAround(text, shown, picked.flatMap((p) => p.notes)), cards: shown.map((s) => s.result), actions: [] };
     }
 
     async function finish(send) {
       if (known?.card || told) {
-        return { ...(known?.card ? await withCards([known], '', true) : { reply: told, actions: [] }), modelUsed: 'none', usage: null, allowance: await sources.allowance(session.email, cfg) };
+        return { ...(known?.card ? await withCards([known], '', true) : { reply: told.reply, actions: [{ type: 'external', label: 'Open in IBM Cloud', url: told.project.consoleUrl || 'https://cloud.ibm.com/projects' }] }), modelUsed: 'none', usage: null, allowance: await sources.allowance(session.email, cfg) };
       }
       const answer = await send(context);
       if (makes) return { ...answer, ...(await draftAnswer(answer.reply, reader, cfg, prompt)) };

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readCards, readDraft, wordsAround } from '../src/cards/ask.js';
 import { mockAnswer } from '../src/cards/demo.js';
 import { fits, projectsInWords, readQuestion } from '../src/cards/question.js';
+import { sureCard, sureWords } from '../src/cards/rules.js';
 import { STARTER_CARDS } from '../src/cards/starters.js';
 import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
 
@@ -121,7 +122,10 @@ test('a question too long to ask is refused before anything reads it, and no que
     const q = readQuestion(long, { projects, history: Array(50).fill({ role: 'user', content: long }) });
     fits(FAILED, q);
     projectsInWords(q, { projects });
-    mockAnswer(long, { q, facts: { projects } });
+    mockAnswer(q, { projects });
+    sureCard(q);
+    sureCard(q, FAILED);
+    sureWords(q, projects);
     read(long, long);
     wordsAround(long, [{ own: FAILED, result: { type: 'list', title: 'x', total: 0, rows: [] }, chip: null }]);
     // Processor time, so a busy machine doesn't matter. Each takes a few milliseconds.

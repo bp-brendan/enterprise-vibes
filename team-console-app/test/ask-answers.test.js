@@ -43,7 +43,7 @@ const TABLE = [
   ['is the retail platform ok?', /retail-platform-prod\*\* is in us-south: Needs attention/],
   ['how much are we spending on the sandbox project', BILLING],
   ['got a link to the ai gateway', /gateway_url: `https:/],
-  ['when did retail-platform-prod last get deployed', /last deployed on December/],
+  ['when did retail-platform-prod last get deployed', /doesn’t hold when \*\*retail-platform-prod\*\* was last deployed/],
   ['do we have a project with a public IP', /^- \*\*dev-sandbox-vpc\*\* public_gateway_ip/],
   ['what’s the bucket name for stage-analytics-lake', /cos_bucket `stage-data-lake`/],
   ['does anyone own team-ai-gateway', /^Nobody is set as the owner/],
@@ -61,7 +61,7 @@ const TABLE = [
   ['any projects in eu-de?', card('list', 'projects', { region: 'eu-de' })],
   ['what regions are we in', card('chart', 'projects')],
   ['show failed projects as a table', card('table', 'projects', failed)],
-  ['did anyone edit the notes today', card('list', 'activity', { kind: 'notes' })],
+  ['did anyone edit the notes today', /team notes/i],
   ['which projects are green', card('list', 'projects', { status: 'healthy' })],
   ['which are the newest projects', NO_RULE],
   ['do any projects run on openshift', /^Workplane sees no openshift in your projects’ resources or outputs, but it doesn’t read everything/],
@@ -100,7 +100,7 @@ test('the demo answers the question asked: in words, or with a card that fits it
 
     // "It" is the project just talked about.
     const history = [{ role: 'user', content: `tell me about ${radio}` }, { role: 'assistant', content: 'It is in us-south.' }];
-    for (const [prompt, want] of [['when was it last deployed', /prod-internal-radio\*\* was last deployed on/], ['what are its outputs', /app_url/], ['where is its URL', /app_url/], ['how many projects failed?', card('number', 'projects', failed)]]) check(`about it: ${prompt}`, await ask({ prompt, history }), want);
+    for (const [prompt, want] of [['when was it last deployed', /doesn’t hold when \*\*prod-internal-radio\*\* was/], ['what are its outputs', /app_url/], ['where is its URL', /app_url/], ['how many projects failed?', card('number', 'projects', failed)]]) check(`about it: ${prompt}`, await ask({ prompt, history }), want);
     assert.doesNotMatch((await ask({ prompt: 'what is the retail-platform-prod password' })).reply, /hunter|postgres_admin_password: `/, 'a sensitive output stays hidden');
   } finally {
     await srv.close();

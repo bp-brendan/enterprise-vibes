@@ -8,8 +8,10 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
   - Who owns a project you name, and what its outputs are, are answered the same way.
   - These answers still work when the AI allowance is used up or the AI model can't be reached. Questions that need the model are refused as before.
   - A question that asks for more, such as "which projects failed and why?", still goes to the AI model.
-- **A card from the AI model has only the conditions you asked for.** It could narrow a card to a region nobody mentioned. The instructions it gets are also about 60 tokens shorter.
+- **A card from the AI model no longer narrows to a region nobody mentioned.** The instructions it gets are also about 60 tokens shorter.
 - **"How are our projects doing?" shows each state in IBM Cloud's own words,** such as Undeployed, where it said draft.
+- **No more wrong deploy dates.** Ask gave the date a configuration last changed as its last deploy. It now says Workplane doesn't hold that date and links to the project's history.
+- **What couldn't be read is said.** A count says how many projects couldn't be read, and an owner that isn't known yet shows as Unknown, not Nobody.
 - **Tidier answers beside a card:** a code block keeps its end, JSON from your own file stays, a card never shows as raw JSON, and a claim the card can't back up, such as who owns a project, is left out.
 
 ## v2.9.0

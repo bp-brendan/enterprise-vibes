@@ -147,7 +147,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_project_resources',
-    description: "What a project deployed: each configuration's state, last deploy result and time, needs-attention items, and its resources (type, name, CRN, region, status) from IBM Cloud Projects. Returns unavailable: true when Projects can't be reached.",
+    description: "What a project deployed: each configuration's state, last deploy result (`lastDeploy.at` is when the configuration last changed, which can be after the deploy), needs-attention items, and its resources (type, name, CRN, region, status) from IBM Cloud Projects. Returns unavailable: true when Projects can't be reached.",
     inputSchema: {
       type: 'object',
       properties: { project_id: { type: 'string', description: 'Project ID or project name.' } },

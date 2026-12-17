@@ -97,12 +97,12 @@ Type **@** in the Ask box for a list of what Workplane already has loaded: **Pro
 
 Ask a question about your projects, deploys, changes, notices, timers, templates or AI allowance, and the answer can come with a live card: a list, a table, a chart or one number. Workplane fills in every figure from what you're allowed to see. Anything else, such as what a project costs, is answered in words.
 
-- **Without AI, at once and with no tokens:** Workplane picks the card itself when it understands every word of the question. That covers:
+- **Without AI, at once and with no tokens:** Workplane picks the card itself when the whole question is one it knows, such as "Which projects failed in us-south?". That covers:
   - how your projects are doing, and which or how many failed, need attention or are healthy, in one region too
   - deploys in progress that were started in Workplane
   - what changed, which timers are ending, the team catalog and its updates, and the AI allowance left
   - who owns a project you name, and its outputs, in words
-- **With AI:** every other question goes to the AI model, including one that asks for more ("which projects failed and why?"), mentions someone with `@` or comes with a file. The model may propose a card. Workplane checks it, drops any condition you didn't ask for and fills in the figures. This uses tokens from your allowance.
+- **With AI:** every other question goes to the AI model, including one that asks for more ("which projects failed and why?"), mentions someone with `@` or comes with a file. The model may propose a card. Workplane checks it, drops a region you didn't mention and fills in the figures. This uses tokens from your allowance.
 
 - **Change it:** "only us-south" or "as a chart" changes the card on screen.
 - **Keep it:** **Add to my Home** puts it under Ask on your Home as a chip, such as "3 failed deploys". Select the chip to see the whole card. Admins can also choose **Add to everyone's Home**.
@@ -228,7 +228,7 @@ Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app ti
 | --- | --- |
 | `list_projects_and_exports` | List the team's projects with region, status, config count, owner (display name) and key outputs (and `expiresAt` for projects on a self-destruct timer) |
 | `get_project_outputs` | Read every output of one project, by ID or name |
-| `get_project_resources` | See what one project deployed: each configuration's state, last deploy result and time, needs-attention items and resources (type, name, CRN, region, status) |
+| `get_project_resources` | See what one project deployed: each configuration's state, last deploy result and when it last changed, needs-attention items and resources (type, name, CRN, region, status) |
 | `get_project_architecture` | Get a project's live architecture: resources in function lanes, what depends on what, drift and incident flags, a Mermaid flowchart, a text alternative and the team's diagram style. Never includes attribute values. Off when an Admin turns off architecture diagrams for MCP |
 | `get_recent_activity` | Read recent team changes, newest first (`limit`, `since`): deploys, config edits, repo syncs, broadcasts, skill and notes changes; no emails. A member's key reads what that member sees in [Activity](#activity-for-everyone) |
 | `get_ibm_cloud_status` | Read IBM Cloud incidents, degradations and maintenance, with the ones that may affect your projects first (cached; `ageSeconds` says how old) |

@@ -2446,12 +2446,13 @@ function syncAskPlaceholder() {
   if (!hero.dataset.placeholderLong) hero.dataset.placeholderLong = hero.placeholder;
   if (askUnavailable()) {
     // AI answers are paused, but @ search, skills with a $0 fallback and (allowance used up) answers without AI still work: say so before Send.
-    hero.placeholder = narrowPlaceholder() ? ASK_OUT_PLACEHOLDER_SHORT : state.aiUsage?.blocked ? ASK_OUT_PLACEHOLDER : ASK_OFF_PLACEHOLDER;
+    hero.placeholder = narrowPlaceholder() ? ASK_OUT_PLACEHOLDER_SHORT : state.config?.aiEnabled === false || state.aiUsage?.aiEnabled === false ? ASK_OFF_PLACEHOLDER : state.config?.cards?.enabled === false ? ASK_OUT_NO_CARDS : ASK_OUT_PLACEHOLDER;
     return;
   }
   hero.placeholder = narrowPlaceholder() ? hero.dataset.placeholderShort || hero.dataset.placeholderLong : hero.dataset.placeholderLong;
 }
 const ASK_OUT_PLACEHOLDER = 'Ask which projects failed, use @ or / skills. AI is back next month';
+const ASK_OUT_NO_CARDS = 'Search with @ or run / skills. AI is back next month';
 const ASK_OFF_PLACEHOLDER = 'Search with @ or run / skills. AI answers are turned off';
 const ASK_OUT_PLACEHOLDER_SHORT = 'Search with @ or run / skills';
 if (typeof matchMedia === 'function') {

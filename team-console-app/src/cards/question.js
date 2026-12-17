@@ -1,4 +1,4 @@
-import { leftOut, regionsIn, TIME } from '../../public/cardPhrases.js';
+import { leftOut, regionsIn, statusAsked, TIME } from '../../public/cardPhrases.js';
 
 /** The longest question Ask takes. Nothing here reads past it, so a longer one is refused before it costs any time. */
 export const MAX_QUESTION = 4000;
@@ -48,7 +48,6 @@ const NEEDS = {
   timers: /\btimers?\b|\bend(?:s|ing)?\b|\bexpir\w+|\bdestruct\w*|\bsandbox(?:es)?\b|\btorn\b|\bdeleted?\b|\btime left\b|\bruns? out\b/
 };
 const NOT_PROJECTS = /\b(?:deploys|deployments|changes?|changed|activity|notes?|skills?|people|members?|notices?|incidents?|timers?|templates?|catalog|allowance|tokens?|charts?|by (?:status|region|owner))\b/;
-const COLOURS = { green: 'healthy', red: 'failed', yellow: 'attention' };
 const UNHELD = /\b(?:new|newest|latest|recent|recently|live|running|down|least|most)\b/;
 const FOLLOW_UP = /^(?:ok(?:ay)?,? |and |now |then |please |can you )*(?:only|just|as an?|by|last|without|make (?:it|that|them)|(?:show|give|see) (?:me )?(?:it|that|them|those)|what about|how about|in|for|from|sort(?:ed)?|narrow|same|the|failed|failing|healthy)\b/;
 const PRONOUN = /\b(?:it|its|it's|that project|this project|that one|this one)\b/;
@@ -103,8 +102,8 @@ export function fits(card, q, last = null) {
   if (NEEDS[card.source] && !NEEDS[card.source].test(q.text)) return false;
   // Words that pick some projects, but by something a projects card can't filter on.
   const unheld = card.source === 'projects' && UNHELD.test(q.text);
-  const colour = card.source === 'projects' && card.group !== 'status' && Object.entries(COLOURS).some(([word, value]) => hasWord(q.text, word) && ![card.where?.status].flat().includes(value));
-  if (unheld || colour) return false;
+  const otherState = card.source === 'projects' && leftOut(q.text, card).some((m) => !TIME.test(m) && !regionsIn(m).length);
+  if (unheld || otherState) return false;
   const narrowed = Object.keys(card.where || {}).some((k) => k !== 'whose') || Boolean(card.within?.days);
   // Everything there is answers only a question about everything.
   // Where things are doesn't narrow what was asked about them.
@@ -112,39 +111,13 @@ export function fits(card, q, last = null) {
   return (narrowed && !(byPlace && q.odd.length)) || (!q.odd.length && !leftOut(q.text, card).some((m) => !TIME.test(m)));
 }
 
-/* ---------- Conditions a model added ---------- */
-const FINE = 'healthy|ok|okay|fine|good|well';
-const TROUBLE = 'problems?|issues?|trouble|wrong|unhealthy|attention|worr\\w+';
-const MOVING = /\b(?:deploying|being deployed|running|progress|validat\w+|approv\w+)\b/;
-/** What in a question asks for each value of a card's fixed fields. */
-const ASKS_FOR = {
-  failed: new RegExp(`\\b(?:fail\\w*|bro[ek]\\w*|errors?|red|${TROUBLE}|${FINE})\\b`), attention: new RegExp(`\\b(?:drift\\w*|yellow|warnings?|${TROUBLE}|${FINE})\\b`),
-  healthy: new RegExp(`\\b(?:green|working|${FINE})\\b`), deploying: MOVING, validating: MOVING, approving: MOVING, draft: /\bdrafts?\b|\bnot deployed\b|\bundeployed\b/, deployed: /\bdeployed\b|\bsucce\w+|\bfinished\b/,
-  projects: /\bprojects?\b/, look: /\b(?:look|themes?|logos?|apps?|shortcuts?|colou?rs?)\b/, notes: /\bnotes?\b|\bbroadcasts?\b/, skills: /\bskills?\b/, catalog: /\bcatalog\b|\btemplates?\b/, people: /\b(?:people|members?|admins?|access|joined|left)\b/, agents: /\bagents?\b|\bmcp\b|\bkeys?\b/, setup: /\b(?:repo|settings?|setup)\b/,
-  oneClick: /\bone.?click\b/, updateAvailable: /\bupdat\w+|\bout of date\b|\bup to date\b|\bnewer\b/
-};
-Object.assign(ASKS_FOR, { red: ASKS_FOR.failed, yellow: ASKS_FOR.attention, green: ASKS_FOR.healthy });
-const PLACES = { 'us-south': /\bdallas\b/, 'us-east': /\bwashington\b/, 'eu-gb': /\blondon\b/, 'eu-de': /\bfrankfurt\b/, 'eu-es': /\bmadrid\b/, 'ca-tor': /\btoronto\b/, 'ca-mon': /\bmontr[eé]al\b/, 'jp-tok': /\btokyo\b/, 'jp-osa': /\bosaka\b/, 'au-syd': /\bsydney\b/, 'br-sao': /\bs[aã]o paulo\b/ };
-const SPAN = /\b(?:today|yesterday|soon|recent\w*|lately|latest|new|hours?|days?|weeks?|months?)\b/;
-
 /**
- * A model's filters without what nobody asked for: { where, days }. A condition stays when the question has it, when it's
- * the project the question is about, or when it's on the card a follow-up changes.
+ * False for a region a model put on a card when nothing in the question hints at one: it names no region, and has no word
+ * Workplane doesn't know that could be a place. Every other condition a model adds is taken to be one that was asked for.
  */
-export function onlyAsked({ where, days }, q, last = null) {
-  const before = q.followUp ? last : null;
-  const asked = (key, value) => {
-    const v = plain(value);
-    if ([before?.where?.[key] ?? []].flat().some((x) => plain(x) === v)) return true;
-    if (key === 'whose') return true; // a choice of whose allowance, not fewer rows
-    if (key === 'region') return hasWord(q.text, v) || Boolean(PLACES[v]?.test(q.text));
-    if (key === 'project' && q.named.some((p) => plain(p.name) === v)) return true;
-    const asks = ASKS_FOR[typeof value === 'boolean' ? key : v];
-    if (asks && ['status', 'stage', 'level', 'kind', 'oneClick', 'updateAvailable'].includes(key)) return asks.test(q.text);
-    return v.split(/[^\p{L}\p{N}]+/u).some((w) => w.length > 2 && hasWord(q.text, w));
-  };
-  const kept = Object.entries(where || {}).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => asked(k, x)) : asked(k, v) ? v : []]).filter(([, v]) => !Array.isArray(v) || v.length);
-  return { where: Object.fromEntries(kept), days: SPAN.test(q.text) || before?.within?.days === days ? days : undefined };
+export function regionAsked(region, q, last = null) {
+  if (q.followUp && [last?.where?.region].flat().includes(region)) return true;
+  return regionsIn(q.text).includes(region) || q.odd.length > 0 || /\bin (?:the )?us\b/.test(q.text);
 }
 
 /** Whether a sentence states a fact of a kind this card doesn't hold, such as what a project costs. */
@@ -167,10 +140,8 @@ function stateOf(p) {
   const why = attention(p)[0];
   return `**${p.name}** is in ${p.region || 'an unknown region'}: ${p.statusLabel || 'state unknown'}${why ? ` (${why})` : ''}.`;
 }
-function lastDeploy(p, resources) {
-  const runs = (resources?.[p.id]?.configs || []).map((c) => c.lastDeploy).filter((d) => d?.at).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  return runs[0] ? `**${p.name}** was last deployed on ${day(runs[0].at)}${runs[0].result ? ` (${runs[0].result})` : ''}.` : `Workplane doesn’t hold when **${p.name}** was last deployed. Its history is in ${projectLink(p)}.`;
-}
+// IBM Cloud gives a configuration's last change, not its last deploy, so a date here would be wrong.
+const lastDeploy = (p) => `Workplane doesn’t hold when **${p.name}** was last deployed. Its history is in ${projectLink(p)}.`;
 function outputsOf(p, text) {
   const all = p.outputs || [];
   if (!all.length) return `**${p.name}** has no outputs yet.`;
@@ -236,9 +207,10 @@ export function answerInWords(q, { projects = [], resources = {}, notes = null }
     return one ? `${stateOf(one)} The logs are in ${projectLink(one)}.` : told.length ? told.map((p) => `- ${stateOf(p)}`).join('\n') : '';
   }
   if (topic === 'services') return servicesAnswer(q, about, resources);
-  if (topic === 'deployed') return about.slice(0, 8).map((p) => lastDeploy(p, resources)).join(one ? '' : '\n\n');
+  if (topic === 'deployed') return about.slice(0, 8).map((p) => lastDeploy(p)).join(one ? '' : '\n\n');
   if (topic === 'outputs') return outputsAnswer(q, about);
   if (topic === 'owner') {
+    if (about.some((p) => p.ownerUnread) && (!one || !ownerName(one))) return `Workplane couldn’t read who owns ${one ? `**${one.name}**` : 'every project'} yet. Try again in a minute.`;
     if (one) return ownerName(one) ? `${ownerName(one)} owns **${one.name}**.` : `Nobody is set as the owner of **${one.name}**. An Admin can set one on the project.`;
     const none = /\b(?:no|without|unowned|nobody|missing)\b/.test(q.text);
     const theirs = about.filter((p) => (none ? !ownerName(p) : ownerName(p) && hasWord(q.text, plain(ownerName(p)).split(' ')[0])));
@@ -263,7 +235,8 @@ export function answerInWords(q, { projects = [], resources = {}, notes = null }
  */
 export function projectsInWords(q, { projects = [] } = {}) {
   if (q.topics.length || q.named.length || q.odd.length || UNHELD.test(q.text) || NOT_PROJECTS.test(q.text)) return '';
-  const wants = /\b(?:fail\w*|broken?|red)\b/.test(q.text) ? ['red'] : /\b(?:attention|drift\w*|problems?|issues?|trouble|wrong|unhealthy|yellow)\b/.test(q.text) ? ['red', 'yellow'] : /\b(?:healthy|green)\b/.test(q.text) ? ['green'] : null;
+  const asked = statusAsked(q.text);
+  const wants = asked && [asked].flat().map((s) => ({ failed: 'red', attention: 'yellow', healthy: 'green' })[s]);
   const regions = regionsIn(q.text);
   if (!wants && !regions.length && !/\bprojects?\b/.test(q.text)) return '';
   const hit = projects.filter((p) => (!wants || wants.includes(p.statusTone)) && (!regions.length || regions.includes(String(p.region).toLowerCase())));

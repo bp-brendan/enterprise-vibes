@@ -1,186 +1,187 @@
-import { regionsIn } from '../../public/cardPhrases.js';
+import { placeId, PLACES, statusAsked } from '../../public/cardPhrases.js';
 import { CARD_SOURCES } from '../../public/cardTypes.js';
-import { answerInWords, fits, projectsNamed, TEXT_ONLY } from './question.js';
+import { answerInWords, projectsNamed } from './question.js';
 
 /**
- * Questions Workplane answers by itself, with no AI and no tokens. `planned` matches words in a question to a card;
- * `sureCard` keeps that card only when every word of the question is accounted for, so one that asks for anything more
- * goes to the model. Demo mode, which has no model, uses `planned` more freely (demo.js).
+ * Questions Workplane answers by itself, with no AI and no tokens. Each form below is a whole sentence with a few slots.
+ * A question either matches one from its first word to its last, or it goes to the model: nothing in it is ever skipped.
  */
-function daysIn(p) {
-  const n = p.match(/\b(?:last|past|next) (\d{1,2}) (hours?|days?|weeks?)\b/);
-  if (n) return Math.min(90, n[2].startsWith('h') ? 1 : Number(n[1]) * (n[2].startsWith('w') ? 7 : 1));
-  return /\btoday\b|last 24 hours/.test(p) ? 1 : /\byesterday\b/.test(p) ? 2 : /\b(?:this|last|past|next) week\b/.test(p) ? 7 : /\b(?:this|last|past|next) month\b/.test(p) ? 30 : 0;
-}
-const typeIn = (p) => (/\b(?:what|which) (?:regions?|stages?) (?:are|do|have)\b|\b(?:charts?|graphs?|break ?down|over time|by (?:status|region|stage|day|owner|type))\b/.test(p) ? 'chart' : /\bhow many\b|\bnumber of\b|\bcount\b/.test(p) ? 'number' : /\btable\b/.test(p) ? 'table' : '');
+const STATE = 'failed|failing|broken|red|unhealthy|healthy|green';
+const NOW = '(?: (?:right now|now|currently|at the moment))?';
+const IN = `(?: (?:in|from) (?:the )?(?<place>${PLACES.join('|')})(?: region)?)?`;
+const SPAN = '(?:last|past) (?:24 hours|[1-8]?\\d days?|(?:\\d|1[0-2]) weeks?)';
+const SINCE = `(?: (?:(?:in|over) )?(?<when>today|this week|this month|(?:the )?${SPAN}|the (?:last|past) (?:week|month)))?`;
+const AHEAD = '(?: (?:(?:in|within|over) )?(?<when>soon|today|this week|this month|(?:the )?next (?:24 hours|[1-8]?\\d days?|(?:\\d|1[0-2]) weeks?)|the next (?:week|month)))?';
+const TYPE = '(?:as|in) an? (?<type>list|table|(?:bar )?(?:chart|graph))';
+const AS = `(?: ${TYPE})?`;
+const SHOW = '(?:(?:can|could) you )?(?:please )?(?:just )?(?:show|list|give|tell)(?: me| us)? ';
+const HAVE = '(?:are there|do we have|have we got) ';
+const OUR = '(?:(?:a )?list of )?(?:all |any )?(?:of )?(?:our |the )?';
+const ASK = `(?:${SHOW}|${HAVE}|what are (?=(?:all )?(?:our|the) ))?`;
+const PROJECTS = `(?:(?:(?<adj>${STATE}) )?projects|(?<deploys>failed) (?:deploys|deployments))`;
+const IS = `(?:(?:that |which )?(?:(?:are|have) )?(?:currently )?(?<is>${STATE}|need attention|needing attention)|(?:that have|which have|have|with) (?<trouble>problems|issues))`;
+const WHICH = '(?:which|what)(?: of)?(?: our| the)?';
+const FAILING = '(?:have )?(?<deploys>failed|failing)';
+const TIMERS = '(?:self-destruct )?timers';
+const ENDING = '(?:that )?(?:are )?(?:end|ending|expire|expiring|running out)';
+const TEMPLATES = '(?:(?<click>one.click) )?templates';
+const STALE = '(?<stale>(?:with|have|need|that have|that need) (?:an )?updates?|(?:that are |are )?out of date|(?:with|have|that have) (?:a )?newer versions?)';
 
-/** Shape a card by type: rows with fields, one figure, or a chart by the source's natural grouping. */
-function shaped(type, source, fields, p, extra = {}) {
-  if (type === 'number') return { type, source };
-  if (type === 'chart') {
-    const by = p.match(/\b(?:by|what|which) (status|region|stage|day|owner|type)s?\b/)?.[1];
-    // A project's status is one of a few kinds (draft covers undeployed, too); its state is in the words IBM Cloud uses.
-    const named = { day: CARD_SOURCES[source].time, type: 'kind', ...(source === 'projects' ? { status: 'state' } : {}) }[by] || by;
-    const group = Object.hasOwn(CARD_SOURCES[source].fields, named || '') ? named : /over time/.test(p) && CARD_SOURCES[source].time ? CARD_SOURCES[source].time : { projects: 'state', deploys: 'stage', activity: 'kind', status: 'level', timers: 'ends', catalog: 'template', outputs: 'project', allowance: 'whose' }[source];
-    return { type, source, group, style: CARD_SOURCES[source].fields[group].kind === 'time' && /line|over time/.test(p) ? 'line' : 'bar' };
-  }
-  return { type: type || 'list', source, fields, limit: 10, ...extra };
+/** [a whole question, the card it asks for from its slots] */
+const FORMS = [
+  // Projects
+  [`${ASK}${OUR}${PROJECTS}(?: ${IS})?${IN}${SINCE}${NOW}${AS}`, projects],
+  [`${WHICH} projects ${IS}${IN}${SINCE}${NOW}${AS}`, projects],
+  [`${WHICH} (?:deploys|deployments) ${FAILING}${SINCE}${NOW}${AS}`, projects],
+  [`(?:which|what) ${PROJECTS}(?: do we have| have we got| are there| are(?= in )|(?= in ))${IN}${NOW}${AS}`, projects],
+  [`how many ${OUR}${PROJECTS}(?: are there| do we have| have we got| are(?= in )| ${IS})?${IN}${SINCE}${NOW}`, (s) => projects({ ...s, type: 'number' })],
+  [`how many (?:deploys|deployments) ${FAILING}${SINCE}${NOW}`, (s) => projects({ ...s, type: 'number' })],
+  [`(?:do|did|are|have) any (?:of (?:our|the) )?projects (?:(?<is>fail|failed|failing|broken|red|unhealthy|need attention)|have (?<trouble>problems|issues))${IN}${SINCE}${NOW}`, projects],
+  [`(?:(?:is )?anything|what(?:'s| is| has)?) (?:(?<is>failing|failed|broken|wrong|needs attention|need attention)|has (?<trouble>problems|issues))${IN}${SINCE}${NOW}`, projects],
+  [`(?:${HAVE})?any (?<trouble>problems|issues)${IN}${NOW}`, projects],
+  // Asked if all is well, so what isn't is the answer.
+  [`(?:is everything|is (?:every|each) project|are (?:all (?:of )?)?(?:our |the )?projects)(?: all)? (?:healthy|ok|okay|fine|green|good)${IN}${NOW}`, (s) => projects({ ...s, trouble: 'problems' })],
+  [`how(?: are|'s| is) (?:all )?(?:our|the) projects (?:doing|going|looking)${IN}${NOW}`, (s) => projects({ ...s, by: 'status' })],
+  [`(?:${SHOW}|what(?:'s| is) )?the (?:status|state) of (?:all )?(?:our|the) projects${IN}${NOW}`, (s) => projects({ ...s, by: 'status' })],
+  [`(?:${SHOW}|how many )?(?:an? )?(?:(?:chart|graph|breakdown) of )?${OUR}${PROJECTS} (?:by|per|in each) (?<by>status|state|region|owner)${IN}${AS}`, projects],
+  [`${SHOW}(?:an? )?(?:bar )?(?:chart|graph|breakdown) of ${OUR}${PROJECTS}${IN}`, (s) => projects({ ...s, by: 'status' })],
+  [`(?:which|what) regions are (?:we|our projects|the projects) in${NOW}`, () => projects({ by: 'region' })],
+  // Deploys started in Workplane
+  [`(?:which|what) (?:(?:deploys|deployments) are (?:running|in progress)|projects are (?:deploying|being deployed))${NOW}${AS}`, deploys],
+  [`(?:is anything|what(?:'s| is)) (?:being deployed|deploying)${NOW}`, deploys],
+  [`${ASK}${OUR}(?:deploys|deployments) (?:running|in progress)${NOW}${AS}`, deploys],
+  [`how many (?:deploys|deployments) are (?:running|in progress)${NOW}`, () => deploys({ type: 'number' })],
+  // Changes, whatever they were to
+  [`what(?:'s| has)? (?:changed|happened)${SINCE}`, changes],
+  [`(?:what's new|who changed what)${SINCE}`, changes],
+  [`${ASK}${OUR}(?:(?:recent|latest) (?:changes|activity)|changes(?= ))${SINCE}${AS}`, changes],
+  [`how many changes(?: were there| have there been)?(?= )${SINCE}`, (s) => changes({ ...s, type: 'number' })],
+  // Self-destruct timers
+  [`(?:which|what) (?:${TIMERS}|sandboxes) ${ENDING}${AHEAD}${AS}`, timers],
+  [`${ASK}${OUR}${TIMERS}(?: ${ENDING}${AHEAD})?${AS}`, timers],
+  [`how many ${TIMERS}(?: are there| do we have| ${ENDING}${AHEAD})?`, (s) => timers({ ...s, type: 'number' })],
+  [`when do (?:our|the) (?:${TIMERS}|sandboxes) (?:end|expire)`, timers],
+  // The team catalog
+  [`${ASK}${OUR}${TEMPLATES}(?: ${STALE})?${AS}`, templates],
+  [`(?:which|what) ${TEMPLATES} (?:do we have|are available|are in (?:the|our) (?:team )?catalog|${STALE})${AS}`, templates],
+  [`what(?:'s| is) in (?:the|our) (?:team )?catalog`, templates],
+  [`how many ${TEMPLATES} (?:are there|do we have|${STALE})`, (s) => templates({ ...s, type: 'number' })],
+  // The AI allowance
+  [`how (?:much|many)(?: of (?<whose>my|our|the team's))? (?:ai (?:allowance|tokens)|allowance|tokens)(?: (?:do|does) (?<who>i|we|the team|our team) have)? (?:left|remaining)(?: this month)?`, allowance],
+  [`how (?:much|many) (?:ai (?:allowance|tokens)|allowance|tokens) (?:is|are) (?:left|remaining)(?: this month)?`, allowance],
+  [`(?:${SHOW}|what(?:'s| is) )?(?<whose>my|our|the team's) (?:ai|token) allowance`, allowance]
+].map(([form, make]) => [new RegExp(`^(?:${form})$`), make]);
+
+/** What can follow a card and means nothing without it: "us-south?", "how many in us-south?", "as a chart", "only the failed ones". */
+const LEAD = '(?:(?:only|just|show|show me|what about|how about|any|which(?: ones)? are|(?<count>how many)(?: are)?) )?';
+const FOLLOWS = [
+  `${LEAD}(?:(?:in|for|from) )?(?:the )?(?<place>${PLACES.join('|')})(?: region)?(?:,? (?:and )?${TYPE})?(?: instead)?`,
+  `(?:(?:show|make) (?:it|that|them) |only |just )?${TYPE}(?: instead)?`,
+  'make (?:it|that) a (?<type>list|table|chart|graph)',
+  `(?:(?:show|make) (?:it|that|them) )?by (?<by>status|state|region|owner)(?: instead)?`,
+  `(?:only|just|what about|how about|show|show me) (?:the )?(?<is>${STATE}) ones(?: instead)?`,
+  `(?:(?:only|just|what about|how about) )?(?:(?:for|in|over) )?(?<when>today|this week|this month|(?:the )?${SPAN}|the (?:last|past) (?:week|month))(?: instead)?`
+].map((form) => new RegExp(`^(?:${form})$`));
+
+/* ---------- The cards ---------- */
+const daysOf = (when) => {
+  if (!when) return undefined;
+  const [, n, unit] = when.match(/(\d+) (day|week)/) || [];
+  return n ? n * (unit === 'week' ? 7 : 1) : /today|24 hours/.test(when) ? 1 : when === 'soon' ? 3 : when.includes('month') ? 30 : 7;
+};
+const CHART = /chart|graph/;
+const GROUPS = { projects: 'state', timers: 'ends' };
+
+/** A card of this type: rows with fields, one figure, or a chart by one field. */
+function shaped(source, type = 'list', fields = Object.keys(CARD_SOURCES[source].fields).slice(0, 3), extra = {}, by = '') {
+  if (by || CHART.test(type)) return { type: 'chart', source, group: by && !/stat/.test(by) ? by : GROUPS[source], style: 'bar' };
+  return type === 'number' ? { type, source } : { type, source, fields, limit: 10, ...extra };
 }
 
-const ASKS_IF_FINE = /\b(?:is|are) (?:everything|all|we|our|the|things)\b.*\b(?:healthy|ok|okay|fine|good|well)\b/;
 const words = (one, many, none) => ({ one: `{n} ${one}`, many: `{n} ${many}`, none });
-
 /** A count of projects in these states, as a title and the phrases a chip and an answer use. */
 export function projectWords(status) {
-  const states = status === undefined ? [] : [status].flat();
-  const of = states.length > 1 ? { title: 'Projects with problems', ...words('project with problems', 'projects with problems', 'No projects with problems') } : {
-    failed: { title: 'Failed projects', ...words('failed project', 'failed projects', 'No failed projects') },
-    attention: { title: 'Projects that need attention', ...words('project needs attention', 'projects need attention', 'No projects need attention') },
-    healthy: { title: 'Healthy projects', ...words('healthy project', 'healthy projects', 'No healthy projects') },
-    draft: { title: 'Draft projects', ...words('draft project', 'draft projects', 'No draft projects') },
-    deploying: { title: 'Projects being deployed', ...words('project deploying', 'projects deploying', 'No projects deploying') }
-  }[states[0]];
-  const { title, ...phrase } = of || { title: 'Projects', ...words('project', 'projects', 'No projects') };
+  const states = [status ?? []].flat();
+  const of = states.length > 1 ? { title: 'Projects with problems', ...words('project with problems', 'projects with problems', 'No projects with problems') }
+    : states[0] === 'attention' ? { title: 'Projects that need attention', ...words('project needs attention', 'projects need attention', 'No projects need attention') }
+      : states[0] ? { title: `${states[0][0].toUpperCase()}${states[0].slice(1)} projects`, ...words(`${states[0]} project`, `${states[0]} projects`, `No ${states[0]} projects`) }
+        : { title: 'Projects', ...words('project', 'projects', 'No projects') };
+  const { title, ...phrase } = of;
   return { title, phrase };
 }
+const inPlace = (region) => (region ? ` in ${region}` : '');
 
-/** The card a question asks for, or null when these rules know none. */
-export function planned(prompt, last = null, follows = false) {
-  const p = String(prompt).toLowerCase().replace(/[’]/g, "'").trim();
-  const days = daysIn(p);
-  const region = regionsIn(p)[0];
-  const type = typeIn(p);
-  if (last && follows) return followUp(p, last, { days, region, type });
-  if (TEXT_ONLY.test(p) || p.length > 200) return null;
-  const within = days ? { days } : {};
-
-  if (/\ballowance\b|\btokens?\b(?!.*\bmcp\b)|\bai (?:usage|budget)\b/.test(p) && !/mcp/.test(p)) {
-    const whose = /\bteam\b|\bwe\b|\bour\b|everyone/.test(p) ? 'team' : 'mine';
-    return { title: `${whose === 'team' ? 'Team' : 'My'} AI allowance left`, type: 'number', source: 'allowance', where: { whose }, measure: 'percentLeft', states: [{ when: { lte: 5 }, state: 'bad', word: 'Almost out' }, { when: { lte: 25 }, state: 'warning', word: 'Running low' }], otherwise: { state: 'good', word: 'Plenty' } };
-  }
-  if (/\btimers?\b|self-destruct|\bexpir\w+|\bsandbox(?:es)? (?:end|expire)|\bending\b/.test(p)) {
-    const span = days || (/\bsoon\b/.test(p) ? 3 : 0);
-    return { title: span ? `Timers ending in ${span} days` : 'Self-destruct timers', ...shaped(type, 'timers', ['project', 'ends', 'owner'], p, { sort: { by: 'ends', direction: 'asc' } }), ...(span ? { days: span } : {}), phrase: span ? words('timer ending soon', 'timers ending soon', 'No timers ending soon') : {} };
-  }
-  if (/\btemplates?\b|\bteam catalog\b/.test(p)) {
-    const where = { ...(/\bupdates?\b|out of date|newer/.test(p) ? { updateAvailable: true } : {}), ...(/one.?click/.test(p) ? { oneClick: true } : {}) };
-    return { title: where.updateAvailable ? 'Templates with an update' : 'Team catalog templates', ...shaped(type, 'catalog', ['template', 'version'], p), where, phrase: where.updateAvailable ? words('template has an update', 'templates have updates', 'No template updates') : {} };
-  }
-  if (/\bpinned outputs?\b/.test(p)) return { title: 'Pinned outputs', ...shaped(type, 'outputs', ['output', 'value', 'project'], p) };
-  if (/\bnotices?\b|\bincidents?\b|\boutages?\b/.test(p)) return { title: 'Notices', ...shaped(type, 'status', ['notice', 'about'], p) };
-  if (/\bactivity\b|\bchang(?:ed|es)\b|\bhappened\b|\bedit(?:ed|s)?\b|\bwho (?:did|added|updated)\b|\bwhat's new\b/.test(p)) {
-    const kind = [['skills', /\bskills?\b/], ['notes', /\bnotes?\b/], ['catalog', /\bcatalog\b/], ['people', /\b(?:people|members?|admins?)\b/], ['projects', /\bprojects?\b/]].find(([, re]) => re.test(p))?.[0];
-    const span = days || 7;
-    return { title: kind ? `Changes to ${kind}` : 'Recent changes', ...shaped(type, 'activity', ['change', 'who', 'at'], p, { sort: { by: 'at', direction: 'desc' } }), where: kind ? { kind } : {}, days: span, phrase: kind ? words(`recent change to ${kind}`, `recent changes to ${kind}`, `No recent changes to ${kind}`) : words('recent change', 'recent changes', 'No recent changes') };
-  }
-  const asksIfFine = ASKS_IF_FINE.test(p);
-  const trouble = asksIfFine ? ['failed', 'attention'] : /\bfail\w*|\bbroken?\b|\bred\b/.test(p) ? ['failed'] : /\battention\b|\bproblems?\b|\bissues?\b|\btrouble\b|\bwrong\b|\bunhealthy\b/.test(p) ? ['failed', 'attention'] : /\bdrift\w*|\byellow\b/.test(p) ? ['attention'] : /\bhealthy\b|\bgreen\b/.test(p) ? ['healthy'] : null;
-  if (/\bdeploys\b|\bdeployments\b|\bbeing deployed\b|\bdeploying\b/.test(p)) {
-    const stage = /\bdeploying\b|\bbeing deployed\b|\brunning\b|\bin progress\b/.test(p) ? ['validating', 'approving', 'deploying'] : null;
-    // What failed is about projects: Workplane only dates the deploys it started itself.
-    if (!trouble) return { title: stage ? 'Deploys in progress' : 'Deploys', ...shaped(type, 'deploys', ['project', 'stage', 'started'], p, { sort: { by: 'started', direction: 'desc' } }), where: stage ? { stage } : {}, ...within, phrase: stage ? words('deploy in progress', 'deploys in progress', 'No deploys in progress') : {} };
-  }
-  const draft = /\bdrafts?\b|not deployed/.test(p) ? ['draft'] : null;
-  if (!trouble && !draft && !region && !/\bprojects?\b|\bregions\b|\bstatus of (?:everything|all)\b/.test(p)) return null;
-  const status = trouble || draft;
-  const where = { ...(status ? { status: status.length > 1 ? status : status[0] } : {}), ...(region ? { region } : {}) };
-  // "How are our projects doing?" is about the spread, so a chart by state.
-  const kind = type || (!status && /\bhow (?:are|is)\b|\bstatus\b/.test(p) ? 'chart' : '');
-  const shape = shaped(kind, 'projects', ['project', 'state', 'region'], p, { sort: { by: 'project', direction: 'asc' } });
-  const { title, phrase } = projectWords(where.status);
-  return { title: `${title}${shape.group ? ` by ${shape.group === 'state' ? 'status' : shape.group}` : ''}${region ? ` in ${region}` : ''}`, ...shape, where, phrase };
+function projects({ adj, deploys: failed, is, trouble, place, type, by }) {
+  const said = is || trouble || failed;
+  if (adj && said) return null;
+  const status = statusAsked(adj || said);
+  const region = placeId(place);
+  const { title, phrase } = projectWords(status);
+  const card = shaped('projects', type, ['project', 'state', 'region'], { sort: { by: 'project', direction: 'asc' } }, by);
+  return { title: `${title}${card.group ? ` by ${card.group === 'state' ? 'status' : card.group}` : ''}${inPlace(region)}`, ...card, where: { ...(status ? { status } : {}), ...(region ? { region } : {}) }, phrase };
+}
+function deploys({ type } = {}) {
+  if (CHART.test(type)) return null;
+  return { title: 'Deploys in progress', ...shaped('deploys', type, ['project', 'stage', 'started'], { sort: { by: 'started', direction: 'desc' } }), where: { stage: ['validating', 'approving', 'deploying'] }, phrase: words('deploy in progress', 'deploys in progress', 'No deploys in progress') };
+}
+// Changes and timers get their title and words from Workplane, with the days in them.
+function changes({ type, when }) {
+  return CHART.test(type) ? null : { ...shaped('activity', type, ['change', 'who', 'at'], { sort: { by: 'at', direction: 'desc' } }), days: daysOf(when) || 7 };
+}
+function timers({ type, when }) {
+  return { ...shaped('timers', type, ['project', 'ends', 'owner'], { sort: { by: 'ends', direction: 'asc' } }), days: daysOf(when) };
+}
+function templates({ type, stale, click }) {
+  if (CHART.test(type)) return null;
+  return { title: stale ? 'Templates with an update' : 'Team catalog templates', ...shaped('catalog', type, ['template', 'version']), where: { ...(stale ? { updateAvailable: true } : {}), ...(click ? { oneClick: true } : {}) }, ...(stale && !click ? { phrase: words('template has an update', 'templates have updates', 'No template updates') } : {}) };
+}
+function allowance({ whose = '', who = '' } = {}) {
+  const team = /our|we|team/.test(whose + who);
+  return { title: `${team ? 'Team' : 'My'} AI allowance left`, type: 'number', source: 'allowance', where: { whose: team ? 'team' : 'mine' }, measure: 'percentLeft', states: [{ when: { lte: 5 }, state: 'bad', word: 'Almost out' }, { when: { lte: 25 }, state: 'warning', word: 'Running low' }], otherwise: { state: 'good', word: 'Plenty' } };
 }
 
-function followUp(p, last, { days, region, type }) {
-  const { title, phrase, states, otherwise, within, ...card } = structuredClone(last);
-  const where = { ...(card.where || {}), ...(region ? { region } : {}) };
-  if (card.source === 'projects' && /\bfail/.test(p)) where.status = 'failed';
-  if (card.source === 'projects' && /\bhealthy\b/.test(p)) where.status = 'healthy';
-  const next = type || (/\blist\b/.test(p) ? 'list' : '');
-  if (!region && !days && !next && where.status === card.where?.status) return null;
-  const base = next && next !== card.type ? shaped(next, card.source, Object.keys(CARD_SOURCES[card.source].fields).slice(0, 3), p) : card;
-  const at = where.region ? ` in ${where.region}` : '';
-  const changed = { ...base, where, ...(days || within ? { days: days || within.days } : {}) };
-  // Its name, words and colours were for other states or days: those are written again.
-  if (where.status !== card.where?.status) {
-    const now = projectWords(where.status);
-    return { ...changed, title: now.title + at, phrase: now.phrase };
-  }
-  if (days) return changed;
-  return { ...changed, title: region ? title.replace(/ in [a-z]{2}-[a-z]+$/, '') + at : title, phrase, ...(states ? { states } : {}), otherwise };
+/** The card on screen with a follow-up's change, or null when the change doesn't apply to it. */
+function changed(last, { place, when, type, by, is, count }) {
+  const { title, phrase, states, otherwise, within, ...card } = last;
+  const fields = CARD_SOURCES[card.source].fields;
+  const next = count ? 'number' : type;
+  const chart = by || CHART.test(next);
+  if ((place && !fields.region) || (is && card.source !== 'projects') || (when && (!CARD_SOURCES[card.source].time || CARD_SOURCES[card.source].ahead)) || (chart && !(by && !/stat/.test(by) ? fields[by] : GROUPS[card.source]))) return null;
+  const where = { ...card.where, ...(place ? { region: placeId(place) } : {}), ...(is ? { status: statusAsked(is) } : {}) };
+  const base = chart || (next && next !== card.type) ? shaped(card.source, next, undefined, {}, by) : card;
+  const days = daysOf(when) || within?.days;
+  // Its own name and words may not fit any more, so those are written again.
+  const now = card.source === 'projects' && projectWords(where.status);
+  return { ...base, where, days, ...(now ? { title: now.title + inPlace(where.region), phrase: now.phrase } : {}) };
 }
 
-/* ---------- Sure enough to answer without the model ---------- */
-/** Words that ask, and add nothing a card would have to answer. "Not", "and", "my", "it" and the like aren't here on purpose. */
-const ASKING = new Set('a all an any anything are at be current currently did do does doing each every everything for from going got has have hey hi in is just list look looking name names now of ok okay on our overview please quick quickly right s see show some still team tell that the there thing things to ve view we what whats which with'.split(' '));
-const POLITE = /\b(?:(?:can|could|would|will) you|(?:show|give|tell|let) (?:me|us)|for (?:me|us))\b/g;
-/** "What are templates?" wants to know what they are. One project ("did the project fail?") isn't named, and "deploy it" isn't a question. */
-const UNSURE = /[?!.;:]\s*\S|@|^what(?:'s| is| are) (?:an? |the |ai |team |self-destruct )*(?:timers?|sandbox(?:es)?|self-destruct|templates?|catalog|tokens?|allowance|projects?|activity|changes)\W*$|\b(?:the|this|that) project\b|\b(?:is|did|was|has|does) that\b|^(?:update|change|end|expire)\b/;
-const STATE_WORDS = {
-  failed: /\b(?:fail(?:s|ed|ing|ures?)?(?: to deploy)?|broken?|breaking|red|deploys|deployments)\b/g,
-  attention: /\b(?:(?:needs?|needing) attention|attention|problems?|issues?|trouble|wrong|unhealthy|yellow)\b/g,
-  healthy: /\b(?:healthy|green)\b/g
-};
-const FOLLOWING = /\b(?:only|then|instead|make|it|this|them|those|ones?|about|as|same|how about)\b/g;
+/** A question as the forms read it: no greeting or thanks, and a place it starts with at its end. */
+const tidy = (text) => text.replace(/[?!.\s]+$/, '').replace(/^(?:(?:ok|okay|hey|hi|hello|please|so|and|now|then)[, ]+)+/, '').replace(/,? (?:please|thanks|thank you)$/, '').replace(new RegExp(`^(in (?:the )?(?:${PLACES.join('|')})),? (?=(?:how|which|what|are|is|do|show|list|any)\\b)(.+)$`), '$2 $1');
+const match = (forms, p) => forms.map((re) => p.match(re)).find(Boolean)?.groups;
 
-/** What a plan takes in of the question: these words can go, and any left over mean it asked for more. Null for a card that can't be trusted to hold it all. */
-function takesIn(plan, p, follows) {
-  const { source, type, group, where = {} } = plan;
-  const { ahead, time } = CARD_SOURCES[source];
-  const states = [where.status ?? []].flat();
-  const out = [];
-  if (source === 'projects') {
-    // "Draft" also covers projects being deployed outside Workplane.
-    if (states.some((s) => !STATE_WORDS[s])) return null;
-    out.push(/\bprojects?\b/g, ...states.map((s) => STATE_WORDS[s]));
-    if (states.length > 1 && ASKS_IF_FINE.test(p)) out.push(/\b(?:healthy|ok|okay|fine|good|well)\b/g);
-    if (group) out.push(/\bhow (?:are|is)\b|\bhow's\b/g);
-  } else if (source === 'activity') {
-    // A change of several kinds is filed under its first, so a count of one kind could miss some.
-    if (where.kind) return null;
-    out.push(/\b(?:what's new|chang(?:e|ed|es)|activity|happen(?:ed|ing|s)?|recent|recently|latest|who|was|were|been)\b/g);
-  } else if (source === 'timers') out.push(/\b(?:timers?|self-destruct|expir(?:e|es|ing)|sandbox(?:es)?|end(?:s|ing)?|when|projects?)\b/g, /\bsoon\b/g);
-  else if (source === 'catalog') {
-    out.push(/\b(?:templates?|catalog|versions?|available)\b/g);
-    if (where.updateAvailable) out.push(/\b(?:updates?|out of date|newer)\b/g);
-    if (where.oneClick) out.push(/\bone.?click(?: deploys?)?\b/g);
-  } else if (source === 'allowance') out.push(/\b(?:ai|allowance|tokens?|budget|left|remaining|how (?:much|many)|my|mine|i|this month)\b/g);
-  else if (source === 'deploys' && where.stage) out.push(/\b(?:projects|deploys|deployments|deploying|being deployed|running|in progress)\b/g);
-  else return null; // notices and pinned outputs hold more, or less, than people mean by them
-  if (type === 'chart') {
-    if (source !== 'projects' && CARD_SOURCES[source].fields[group].kind !== 'time') return null;
-    out.push(/\b(?:as an? )?(?:(?:bar|line) )?(?:charts?|graphs?)\b|\bbreak ?down\b|\bhow many\b|\bnumber of\b/g);
-    out.push({ region: /\b(?:by )?regions?\b/g, owner: /\bby owners?\b/g, state: /\b(?:by )?status(?:es)?\b/g }[group] || /\bby day\b|\bover time\b/g);
-  } else if (type === 'number') out.push(/\bhow many\b|\bnumber of\b|\bcount(?: of)?\b/g);
-  else if (type === 'table') out.push(/\b(?:as an? )?tables?\b/g);
-  if (time || (source === 'projects' && !follows)) {
-    out.push(ahead ? /\b(?:today|(?:this|next) (?:week|month)|next (?:[1-8]?\d days?|(?:\d|1[0-2]) weeks?))\b/g : /\b(?:today|(?:this|last|past) (?:week|month)|(?:last|past) (?:24 hours|[1-8]?\d days?|(?:\d|1[0-2]) weeks?))\b/g);
-  }
-  if (where.region) out.push(new RegExp(`\\b${where.region}(?: region)?\\b`, 'g'));
-  if (follows) out.push(FOLLOWING);
-  return out;
-}
-const left = (text, takes) => takes.reduce((s, re) => s.replace(re, ' '), text).match(/[\p{L}\p{N}]+/gu) || [];
-const opened = (text) => text.replace(/^(?:(?:ok|okay|and|now|hey|hi|then|please)[, ]+)+/, '');
-
-/** The card that answers a question for certain, or null: what `planned` says, when nothing in the question is left over. */
+/** The card that answers a question for certain, or null when it isn't one of the forms above. `last` is the card on screen. */
 export function sureCard(q, last = null) {
-  const p = opened(q.text);
-  if (q.words || UNSURE.test(p) || regionsIn(p).length > 1) return null;
-  const plan = planned(q.text, last, q.followUp);
-  if (!plan || !fits({ ...plan, ...(plan.days ? { within: { days: plan.days } } : {}) }, q, last)) return null;
-  const takes = takesIn(plan, p, q.followUp);
-  return takes && left(p, [POLITE, ...takes]).every((w) => ASKING.has(w)) ? plan : null;
+  const p = tidy(q.text);
+  if (q.named.length) return null;
+  if (last) {
+    const change = match(FOLLOWS, p);
+    if (change) return changed(last, change);
+    if (/^(?:(?:(?:all|any|our|the) )*projects|what(?:'s| is) wrong)$/.test(p)) return null; // of those on the card, or of everything?
+  }
+  const [form, make] = FORMS.find(([re]) => re.test(p)) || [];
+  return form ? make({ ...p.match(form).groups }) : null;
 }
 
-const WORDS_FOR = { owner: /\b(?:who|whose|owns?|owned by|owner|project|is responsible for)\b/g, outputs: /\b(?:outputs?|urls?|endpoints?|hostnames?|where|project)\b/g };
-/** Who owns one named project, or what its outputs are, when that's all that was asked and Workplane holds it. '' otherwise. */
-export function sureWords(q, projects) {
-  const topic = q.topics.find((t) => t.id !== 'who')?.id;
-  const p = q.named.length === 1 && projects.find((x) => x.id === q.named[0].id);
-  if (!p || !WORDS_FOR[topic] || q.topics.some((t) => ![topic, 'who'].includes(t.id)) || /[?!.;:]\s+\S|@/.test(q.text) || projectsNamed(q.text, projects).length !== 1) return '';
+const KIND = '(?:outputs|urls?|endpoints?|hostnames?)';
+const WORDS = [
+  ['owner', /^(?:who(?:'s| is) (?:the owner of|responsible for)|who owns) (?:the )?(?:project )?@(?: project)?$/],
+  ['outputs', new RegExp(`^(?:${SHOW}|what(?:'s| is| are) )?(?:(?:the |all )*${KIND} (?:of|for|from) @|(?:the )?@(?:'s)? ${KIND})$|^where(?:'s| is| are) (?:the )?@(?:'s)? ${KIND}$`)]
+];
+/** Who owns one project named in full, or what its outputs are: { reply, project }, or null when it asks more or Workplane can't say. */
+export function sureWords(q, list) {
+  const p = q.named.length === 1 && projectsNamed(q.text, list).length === 1 && list.find((x) => x.id === q.named[0].id);
+  const topic = p && !q.text.includes('@') && WORDS.find(([, re]) => re.test(tidy(q.text.replace(p.name.toLowerCase(), '@'))))?.[0];
   // An owner Workplane can't name yet, or outputs it couldn't read, isn't the same as none.
-  if (topic === 'owner' ? !p.owner?.name || p.owner.name.includes('@') : p.configsUnavailable) return '';
-  const name = new Set(p.name.toLowerCase().match(/[\p{L}\p{N}]+/gu));
-  return left(opened(q.text), [POLITE, WORDS_FOR[topic]]).every((w) => ASKING.has(w) || name.has(w)) ? answerInWords(q, { projects }) : '';
+  if (!topic || (topic === 'owner' ? !p.owner?.name || p.owner.name.includes('@') : p.configsUnavailable)) return null;
+  return { reply: answerInWords({ ...q, topics: [{ id: topic }] }, { projects: list }), project: p };
 }
