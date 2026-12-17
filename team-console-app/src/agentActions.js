@@ -110,6 +110,7 @@ export const PEOPLE_ONLY = new Set([
   'POST /api/me/sign-in-notices/seen',
   'POST /api/team/sign-in-link',
   'POST /api/team/reset-sign-in',
+  'POST /api/team/reset-invited',
   'POST /api/mcp-tokens',
   'DELETE /api/mcp-tokens/:id',
   'POST /api/mcp-tokens/:id/regenerate',

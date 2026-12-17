@@ -58,6 +58,23 @@ export function signInNotice({ notices = [], review, seen }) {
   ]);
 }
 
+/**
+ * For Admins, at the top of Home until it's settled in Manage team (`check(email)`): someone lost the Admin role, and people
+ * who got in through their invite links still get in. `former`: [{ email, people }]. Null without any.
+ */
+export function formerAdminNotice({ former = [], check }) {
+  if (!former.length) return null;
+  const [{ email, people }, ...more] = former;
+  return el('section', { class: 'tc-broadcast is-warning', 'aria-label': 'Someone isn’t an Admin any more' }, [
+    el('span', { class: 'tc-broadcast-tag', text: 'Team' }),
+    el('div', { class: 'tc-broadcast-body' }, [
+      el('p', { class: 'tc-broadcast-text', text: `${email} isn’t an Admin any more. ${people === 1 ? '1 person' : `${people} people`} got in through their invite links, and it could have been them who opened those.` }),
+      el('span', { class: 'tc-broadcast-meta', text: `Nobody’s sign-in was changed. Choose whose to reset in Manage team.${more.length ? ` It also lists ${plural(more.length, 'other former Admin')}.` : ''}` })
+    ]),
+    el('div', { class: 'tc-broadcast-actions' }, [el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Check them', onClick: () => check(email) })])
+  ]);
+}
+
 /** Profile → Your passkeys. `api` is the app's; `signedOut()` runs when this browser's own passkey is gone. */
 export function passkeySection({ api, signedOut }) {
   const msg = messages();
@@ -198,8 +215,9 @@ export function signInControls({ api, email, name, status, links, changed }) {
     return ui.notice({ title: `Invite link for ${name}`, children: lines });
   }
   const from = status?.invitedBy;
-  const doubt = passkeys && from && !from.admin
-    ? el('p', { class: 'tc-passkey-msg', text: `They got in through an invite link from ${from.name || from.email}, who isn’t an Admin any more. If you’re not sure it was ${name} who opened it, use Reset sign-in.` })
+  const gone = !from?.admin ? 'who' : from.via ? `whose own way in goes back to ${from.via}, who` : '';
+  const doubt = passkeys && from && gone
+    ? el('p', { class: 'tc-passkey-msg', text: `They got in through an invite link from ${from.name || from.email}, ${gone} isn’t an Admin any more. If you’re not sure it was ${name} who opened it, use Reset sign-in.` })
     : null;
   const asking = el('div', { hidden: true });
   const box = el('div', { class: 'tc-signin-box' }, [doubt, links.has(email) && !passkeys ? linkNotice(links.get(email)) : null, asking, ...msg.nodes]);
@@ -271,14 +289,19 @@ export function signInControls({ api, email, name, status, links, changed }) {
 /**
  * Manage team: before someone stops being an Admin or leaves the team, the people who got in through their invite links.
  * Whoever opens a link becomes the person it's for, so each of them is reset unless the Admin unticks them. `people`:
- * [{ email, name, by }]; `send(body)` makes the change; `done(answer)` and `cancel()` close this.
+ * [{ email, name, by }]; `action`: 'remove', 'demote', or 'check' when they lost the role already. `send(body)` makes the change; `done(answer)` and `cancel()` close this.
  */
 export function inviterPanel({ name, action, people, send, done, cancel }) {
   const msg = messages();
   const rows = people.map((p) => ({ ...p, box: el('input', { type: 'checkbox', checked: true }) }));
-  const doing = action === 'remove' ? { title: `Remove ${name} from the team?`, go: 'Remove', going: 'Removing…' } : { title: `Make ${name} a user?`, go: 'Make user', going: 'Changing the role…' };
-  const go = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-btn-danger', text: doing.go });
-  const back = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: cancel });
+  const doing = {
+    remove: { title: `Remove ${name} from the team?`, go: 'Remove', going: 'Removing…' },
+    demote: { title: `Make ${name} a user?`, go: 'Make user', going: 'Changing the role…' },
+    check: { title: `${name} isn’t an Admin any more`, go: 'Reset sign-in', going: 'Resetting…' }
+  }[action];
+  // data-autofocus: from Home this opens together with the drawer, which goes there once it can take focus.
+  const go = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-btn-danger', text: doing.go, 'data-autofocus': '1' });
+  const back = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: action === 'check' ? 'Not now' : 'Cancel', onClick: cancel });
   go.addEventListener('click', async () => {
     go.disabled = true;
     msg.say(doing.going);
@@ -296,7 +319,7 @@ export function inviterPanel({ name, action, people, send, done, cancel }) {
     text: `${people.length === 1 ? 'Someone' : `${people.length} people`} got in through ${name}’s invite links. Whoever opens a link first becomes the person it’s for, and that could have been ${name}. Untick only people you know opened theirs themselves.`,
     children: [
       el('fieldset', { class: 'tc-invited' }, [
-        el('legend', { class: 'tc-muted-sm', text: 'Also reset sign-in for' }),
+        el('legend', { class: 'tc-muted-sm', text: action === 'check' ? 'Reset sign-in for' : 'Also reset sign-in for' }),
         ...rows.map((r) => el('label', { class: 'tc-check' }, [r.box, el('span', {}, [
           el('strong', { text: r.name }),
           el('span', { class: 'tc-muted-sm', text: [r.name === r.email ? '' : r.email, r.by ? `invited by ${r.by}` : ''].filter(Boolean).map((t) => ` · ${t}`).join('') })

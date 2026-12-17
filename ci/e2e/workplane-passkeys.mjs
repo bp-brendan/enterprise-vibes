@@ -221,6 +221,35 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await text(page, `[data-member-email="${BLAKE}"]`, 'User');
       await asSam.page.goto(`${HOME}/`);
       await text(asSam.page, '#si-title', 'Sign in');
+
+      // The same again, but this time the role goes in IBM Cloud itself: Home says so, and Kim chooses in Manage team.
+      roles.set(BLAKE, 'admin');
+      await blake.page.reload({ waitUntil: 'networkidle' });
+      await blake.page.locator('#tc-btn-team').click();
+      await forSam.locator('button', { hasText: 'Invite link' }).click();
+      await text(blake.page, `[data-member-email="${SAM}"]`, 'Invite link ready.');
+      await asSam.page.goto('about:blank');
+      await asSam.page.goto(await forSam.locator('.tc-copy-field-text').textContent());
+      await asSam.page.locator('#si-go').click();
+      await text(asSam.page, '#si-title', 'You’re signed in');
+      roles.set(BLAKE, 'user');
+      await blake.page.reload({ waitUntil: 'networkidle' });
+      check('a member isn’t told', !/Admin any more/.test(await blake.page.locator('#tc-broadcast').textContent()));
+      await page.reload({ waitUntil: 'networkidle' });
+      await text(page, '#tc-broadcast', `${BLAKE} isn’t an Admin any more`);
+      await axe(page, `${at} a former Admin, on Home`);
+      await shot(page, 'workplane', vp, 'passkey-former-home');
+      await page.locator('#tc-broadcast button', { hasText: 'Check them' }).click();
+      const former = page.locator(`[data-former-admin="${BLAKE}"]`);
+      await former.getByRole('checkbox', { name: 'Sam' }).waitFor({ state: 'visible' });
+      await drawerDone();
+      await axe(page, `${at} a former Admin, in Manage team`, '#tc-drawer');
+      await shot(page, 'workplane', vp, 'passkey-former');
+      await page.keyboard.press('Enter');
+      await text(page, `[data-member-email="${SAM}"]`, 'No passkey yet');
+      check('settled', (await former.count()) === 0 && !/Admin any more/.test(await page.locator('#tc-broadcast').textContent()));
+      await asSam.page.goto(`${HOME}/`);
+      await text(asSam.page, '#si-title', 'Sign in');
       await key.remove();
       for (const e of [...errors, ...blake.errors]) if (!/40[13]/.test(e)) fail(`${at}: ${e}`);
 

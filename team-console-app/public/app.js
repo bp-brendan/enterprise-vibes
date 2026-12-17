@@ -28,7 +28,7 @@ import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MA
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 import { renderNotificationsTab } from './notificationsPanel.js';
 import { memberCapabilities } from './memberCapabilities.js';
-import { inviterPanel, passkeySection, signInControls, signInNotice } from './passkeyPanel.js';
+import { formerAdminNotice, inviterPanel, passkeySection, signInControls, signInNotice } from './passkeyPanel.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -743,9 +743,12 @@ function ibmNoticeBanner() {
 /** With passkeys: an Admin reset this person's sign-in, or a passkey was added through an Admin's invite link. */
 async function loadSignInNotices() {
   if (!byPasskey()) return;
-  state.signInNotices = (await api('/api/me/sign-in-notices').catch(() => null))?.notices || [];
+  const { notices = [], former = [] } = (await api('/api/me/sign-in-notices').catch(() => null)) || {};
+  state.signInNotices = notices;
+  state.formerAdmins = former;
   renderBroadcast();
 }
+let formerToCheck = ''; // from that banner: Manage team asks about the people they let in as soon as its list is there
 function signInBanner() {
   const notices = state.signInNotices || [];
   return signInNotice({
@@ -770,6 +773,8 @@ function renderBroadcast() {
   host.textContent = '';
   const mine = signInBanner();
   if (mine) host.appendChild(mine);
+  const former = isAdmin() ? formerAdminNotice({ former: state.formerAdmins, check: (email) => { formerToCheck = email; openTeamDrawer(); } }) : null;
+  if (former) host.appendChild(former);
   const ibm = ibmNoticeBanner();
   if (ibm) host.appendChild(ibm);
   const info = state.broadcastInfo;
@@ -6974,7 +6979,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     /** People with a passkey or a link who aren't in the access groups: they can't get in until someone adds them. */
     function drawOutsiders(members) {
       const inTeam = new Set(members.map((m) => String(m.email || '').toLowerCase()));
-      const others = (state.team?.signIn || []).filter((p) => !inTeam.has(p.email) && p.email !== selfEmail);
+      const others = (state.team?.signIn || []).filter((p) => (p.passkeys || p.inviteExpiresAt) && !inTeam.has(p.email) && p.email !== selfEmail);
       if (!others.length) return;
       listWrap.appendChild(el('h3', { class: 'tc-signin-others', text: 'Not in the team' }));
       listWrap.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'They have a passkey or an invite link, but neither works until someone adds them to the team.' }));
@@ -6990,26 +6995,55 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
       const email = String(member.email || '').toLowerCase();
       return (signInStatus(email)?.invited || []).filter((p) => p.email !== selfEmail).map((p) => ({ email: p.email, name: nameOf(p.email), by: p.by === email ? '' : nameOf(p.by) }));
     }
-    function askInviter(member, action, box, opener) {
+    /** The question takes the place of what's in `box`; `before` comes back with Cancel. */
+    function askInviter(member, action, box, opener, before = []) {
       const url = `/api/team/members/${encodeURIComponent(member.iamId)}`;
+      const name = member.name || member.email;
       const { panel, focus } = inviterPanel({
-        name: member.name || member.email,
+        name,
         action,
         people: invitedBy(member),
-        send: (body) => api(url, action === 'remove' ? { method: 'DELETE', body: JSON.stringify(body) } : { method: 'PATCH', body: JSON.stringify({ ...body, role: 'user' }) }),
+        send: (body) => ({
+          remove: () => api(url, { method: 'DELETE', body: JSON.stringify(body) }),
+          demote: () => api(url, { method: 'PATCH', body: JSON.stringify({ ...body, role: 'user' }) }),
+          check: () => api('/api/team/reset-invited', { method: 'POST', body: JSON.stringify({ ...body, email: member.email }) })
+        })[action](),
         done: async ({ reset = [] }) => {
-          await loadTeam();
+          await Promise.all([loadTeam(), loadSignInNotices()]);
           drawMembers();
-          showToast(`${action === 'remove' ? `Removed ${member.name}` : `${member.name} is now a User`}${reset.length ? `. Reset sign-in for ${reset.length === 1 ? '1 person' : `${reset.length} people`}` : ''}`);
+          const count = reset.length === 1 ? '1 person' : `${reset.length} people`;
+          showToast(action === 'check'
+            ? (reset.length ? `Reset sign-in for ${count}` : 'Nobody’s sign-in was reset')
+            : `${action === 'remove' ? `Removed ${member.name}` : `${member.name} is now a User`}${reset.length ? `. Reset sign-in for ${count}` : ''}`);
           searchIn.focus();
         },
         cancel: () => {
-          box.replaceChildren();
+          box.replaceChildren(...before);
           opener.focus();
         }
       });
       box.replaceChildren(panel);
       focus();
+    }
+
+    /** Admins who lost the role in IBM Cloud itself, also when they aren't in the team any more: who they let in, above the list. */
+    function drawFormerAdmins(members) {
+      for (const { email } of (state.team?.signIn || []).filter((p) => p.former)) {
+        const member = members.find((m) => String(m.email || '').toLowerCase() === email) || { email, name: email };
+        const people = invitedBy(member);
+        if (!people.length) continue;
+        const name = member.name || email;
+        const box = el('div', { 'data-former-admin': email });
+        const open = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Check them', 'aria-label': `Check them: who got in through ${name}’s invite links`, onClick: () => askInviter(member, 'check', box, open, [summary]) });
+        const summary = ui.notice({
+          tone: 'warning',
+          title: `${name} isn’t an Admin any more`,
+          text: `${people.length === 1 ? '1 person' : `${people.length} people`} got in through their invite links and can still sign in.`,
+          children: [el('div', { class: 'tc-btn-group' }, [open])]
+        });
+        box.append(summary);
+        listWrap.appendChild(box);
+      }
     }
 
     /** Change the member list at once, call IAM behind it, then reload the list (or put it back). */
@@ -7067,6 +7101,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         listWrap.appendChild(emptyView('teamSearch', { query: teamQuery }));
         return;
       }
+      if (admin && byPasskey() && !q) drawFormerAdmins(allMembers);
       for (const m of members) {
         const memberEmail = String(m.email || '').toLowerCase();
         const isSelf = Boolean(selfEmail && memberEmail === selfEmail);
@@ -7406,7 +7441,12 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     drawAgents();
     showTeamTab(admin && tab === 'invite' ? 'invite' : 'people');
     loadTeam().then(() => {
-      if (state.activeDrawer === 'team') { drawAgents(); drawMembers(); }
+      const asked = formerToCheck;
+      formerToCheck = '';
+      if (state.activeDrawer !== 'team') return;
+      drawAgents();
+      drawMembers();
+      if (asked) listWrap.querySelector(`[data-former-admin="${CSS.escape(asked)}"] button`)?.click();
     });
   });
 }

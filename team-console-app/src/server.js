@@ -394,6 +394,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       roleOf: (email) => auth.canSignIn(email),
       hasLeft: (email) => auth.hasLeft(email),
       guard: () => auth.guard,
+      // Members may read that channel too: no names, and nothing about who signs in how.
+      onFormerAdmin: (email) => notify('team.adminDemoted', { key: `${email}|${Date.now()}`, summary: 'Someone isn’t an Admin any more, and it wasn’t changed in Workplane. Admins: open Workplane to check what they set up.', path: '/' }),
       record: (action, who, detail) =>
         store.appendAudit({ action, ...(action.startsWith('passkey-') ? { kind: 'member' } : {}), actor: displayName(who), actorEmail: who.email, detail })
     })
@@ -1702,7 +1704,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       .finally(() => { notificationScan = null; });
     return notificationScan;
   }
-  const notificationScanTimer = setInterval(() => scheduleNotificationScan(), 10 * 60_000);
+  const notificationScanTimer = setInterval(() => {
+    scheduleNotificationScan();
+    passkeys?.checkInviters().catch((err) => logError('Asking who is still an Admin', err));
+  }, 10 * 60_000);
   notificationScanTimer.unref?.();
 
   /** Customize → Notifications: what is set up (never a URL or secret), the routing, recent deliveries and limits. */
@@ -2417,7 +2422,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, { ok: true, signedOut: !renewed, links }, { 'Set-Cookie': cookie });
         }
         // What an Admin did to this person's sign-in (an invite used, a reset), until they say they've seen it.
-        if (passkeyMode && pathname === '/api/me/sign-in-notices' && method === 'GET') return sendJson(res, 200, { notices: await passkeys.notices(session) });
+        if (passkeyMode && pathname === '/api/me/sign-in-notices' && method === 'GET') {
+          const [notices, former] = await Promise.all([passkeys.notices(session), isAdmin ? passkeys.formerAdmins(session) : null]);
+          return sendJson(res, 200, { notices, ...(former ? { former } : {}) });
+        }
         if (passkeyMode && pathname === '/api/me/sign-in-notices/seen' && method === 'POST') {
           return sendJson(res, 200, await passkeys.noticesSeen(session, (await readJsonBody(req)).ids));
         }
@@ -3259,6 +3267,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const done = await passkeys.reset(session, email, keepAgentKeys === true ? undefined : revokeKeys);
           const agentKeys = (await auth.listMcpTokens()).filter((t) => t.active && String(t.ownerEmail || '').toLowerCase() === done.email).length;
           return sendJson(res, 200, { ...done, agentKeys });
+        }
+
+        // Someone lost the Admin role in IBM Cloud itself: the people who got in through their invite links.
+        if (passkeyMode && pathname === '/api/team/reset-invited' && method === 'POST') {
+          requireFreshAdmin(session);
+          const body = await readJsonBody(req);
+          const { reset } = await endAdmin(session, passkeys.someoneElse(session, body.email, 'You can’t do this for the people you invited yourself. Ask another Admin.'), body);
+          return sendJson(res, 200, { reset });
         }
 
         const memberMatch = pathname.match(/^\/api\/team\/members\/([^/]+)$/);

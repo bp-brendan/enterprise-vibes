@@ -10,7 +10,7 @@ import { createStore } from '../src/store.js';
 import { installDom } from './dom-shim.js';
 
 const doc = installDom();
-const { inviterPanel, passkeySection, signInControls, signInNotice } = await import('../public/passkeyPanel.js');
+const { formerAdminNotice, inviterPanel, passkeySection, signInControls, signInNotice } = await import('../public/passkeyPanel.js');
 const { buildDefaultConfig, SIGN_IN_FOOTNOTES } = await import('../src/defaults.js');
 const read = (f) => fs.readFile(new URL(`../${f}`, import.meta.url), 'utf8');
 const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -177,6 +177,25 @@ test('Manage team: a passkey from an Admin who isn’t one any more is pointed o
   const show = (admin) => controls({ status: { passkeys: 1, inviteExpiresAt: null, invitedBy: { email: 'k@workplane.example', name: 'Kim', admin } } }).root.textContent;
   assert.match(show(false), /invite link from Kim, who isn’t an Admin any more.*use Reset sign-in/);
   assert.doesNotMatch(show(true), /Kim/);
+  const behind = controls({ status: { passkeys: 1, inviteExpiresAt: null, invitedBy: { email: 'k@workplane.example', name: 'Kim', admin: true, via: 'lee@workplane.example' } } }).root.textContent;
+  assert.match(behind, /invite link from Kim, whose own way in goes back to lee@workplane\.example, who isn’t an Admin any more/);
+});
+
+test('an Admin lost the role in IBM Cloud itself: Home says so, and Manage team asks whose sign-in to reset', async () => {
+  assert.equal(formerAdminNotice({ former: [] }), null);
+  const asked = [];
+  const banner = mount(formerAdminNotice({ former: [{ email: 'lee@workplane.example', people: 1 }, { email: 'x@workplane.example', people: 2 }], check: (email) => asked.push(email) }));
+  assert.match(banner.textContent, /lee@workplane\.example isn’t an Admin any more\. 1 person got in.*Nobody’s sign-in was changed.*1 other former Admin\./);
+  buttons(banner, 'Check them')[0].click();
+  assert.deepEqual(asked, ['lee@workplane.example']);
+  const sent = [];
+  const { panel } = inviterPanel({ name: 'Lee', action: 'check', people: [{ email: 'b@workplane.example', name: 'Blake', by: '' }], send: async (body) => sent.push(body), done() {}, cancel() {} });
+  const root = mount([panel]);
+  assert.match(root.textContent, /Lee isn’t an Admin any more.*Reset sign-in for/);
+  buttons(root, 'Reset sign-in')[0].click();
+  await tick();
+  assert.deepEqual(sent, [{ keepSignIn: [] }]);
+  assert.equal(buttons(root, 'Not now').length, 1);
 });
 
 test('what an Admin changed: a notice with who and when until it’s put away, and a list in the profile', async () => {

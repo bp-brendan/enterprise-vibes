@@ -31,6 +31,7 @@ import {
  *   notices     [{ id, email, kind, by, byName, at, pk, seenBy }]: an invite or a reset that person should know about
  *   holds       [{ id, email, until }]: someone is being removed or made a member right now, so their links do nothing
  *   left        [{ email, at }]: IBM Cloud said they aren't in the team any more. Counts once it says so again
+ *   former      [{ email, at }]: no longer an Admin, as IBM Cloud said, while people they let in still get in
  *   launchUsed  SHA-256 of the launch links already used
  *   answered    ids of the requests a sign-in or registration has used, until they expire (single use on every instance)
  * None of it goes to AI, MCP, the team repo or members.
@@ -55,6 +56,7 @@ const LEFT_FORGOTTEN_MS = 24 * 60 * 60 * 1000;
 const MAX_LEFT = 200;
 // Longer than IBM Cloud can take to change a role. Over by itself, for when Workplane stops halfway.
 const HOLD_MS = 10 * 60 * 1000;
+const CHECK_INVITERS_MS = 60 * 60 * 1000;
 const RP_NAME = 'Workplane';
 const SECRET_RE = /^[A-Za-z0-9_-]{43}$/;
 const EMAIL_RE = /^[^\s@<>"',;]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,120}[a-z0-9])?$/;
@@ -122,7 +124,8 @@ export function createPasskeyManager(config, {
   roleOf = async () => 'none', // 'admin', 'user' or 'none', as IBM Cloud says now; throws when it can't say
   hasLeft = async () => false, // true only when IBM Cloud is sure that this person isn't in the team
   guard = () => null, // sessionGuard.js: signs, says whether a sign-in is recent, and forgets what it knew after a change
-  record = async () => {} // Activity
+  record = async () => {}, // Activity
+  onFormerAdmin = async () => {} // tells Admins, once
 } = {}) {
   // Only for what the sign-in page says, and to find a passkey that is then looked up again in the write.
   let cache = null; // { at, doc }
@@ -520,6 +523,61 @@ export function createPasskeyManager(config, {
     if (removed !== null) log('passkeys-dropped', { email, removed, reason: 'left_team' });
   }
 
+  // ---------- someone lost the Admin role, and it wasn't done in Manage team ----------
+
+  /**
+   * IBM Cloud just said what someone is ('none' only when it's sure). When people got in through their invite links and they
+   * aren't an Admin any more, Admins are told: those people could be them. Nobody is reset without an Admin saying so. Never
+   * throws.
+   */
+  async function roleSeen(rawEmail, role) {
+    const email = normalEmail(rawEmail);
+    const listed = (doc) => Boolean(doc.former?.some((f) => f.email === email));
+    const counts = (doc) => role !== 'admin' && invitedThrough(doc, email).length > 0;
+    // In the middle of a change in Manage team, which asks about them itself.
+    const news = (doc) => listed(doc) !== counts(doc) && !held(doc).some((h) => h.email === email);
+    let found = false;
+    try {
+      if (!news(await load())) return;
+      await change((doc) => {
+        found = false;
+        if (!news(doc)) return null;
+        found = counts(doc);
+        doc.former = (doc.former || []).filter((f) => f.email !== email);
+        if (found) doc.former.push({ email, at: iso(now()) });
+        return doc;
+      });
+      if (found) {
+        log('former-admin', { email });
+        await onFormerAdmin(email);
+      }
+    } catch (err) {
+      logError('Noting that someone isn’t an Admin any more', err);
+    }
+  }
+
+  let invitersAsked = -Infinity;
+
+  /** At most once an hour: asks IBM Cloud about everyone whose invite links people got in through, as they may never come back. */
+  async function checkInviters() {
+    if (now() - invitersAsked < CHECK_INVITERS_MS) return;
+    invitersAsked = now();
+    const doc = await load({ fresh: true });
+    for (const email of new Set(doc.accounts.flatMap((a) => chainOf(doc, a)))) {
+      const role = await roleOf(email).catch(() => null); // null: it couldn't say
+      if (role && (role !== 'none' || (await hasLeft(email)))) await roleSeen(email, role);
+    }
+  }
+
+  /** For an Admin's Home: [{ email, people }], how many people still get in through each former Admin's links, besides `session`. */
+  async function formerAdmins(session) {
+    await checkInviters().catch((err) => logError('Asking who is still an Admin', err));
+    const doc = await load({ fresh: true });
+    return (doc.former || [])
+      .map(({ email }) => ({ email, people: invitedThrough(doc, email).filter((p) => p.email !== normalEmail(session.email)).length }))
+      .filter((f) => f.people);
+  }
+
   // ---------- someone's own passkeys ----------
 
   /** What an Admin did to this person's sign-in. The address is only theirs through the session, so never by request. */
@@ -606,6 +664,7 @@ export function createPasskeyManager(config, {
 
   // ---------- people: Admins only (server.js) ----------
 
+  /** The address an Admin with a recent sign-in wants to change something for: somebody else's. */
   function someoneElse(session, rawEmail, self) {
     guard().requireRecent(guard().assertFresh(session));
     const email = normalEmail(rawEmail);
@@ -706,6 +765,9 @@ export function createPasskeyManager(config, {
       }
       if (hold.gone) forgetIn(doc, email);
       else doc.invites = doc.invites.filter((i) => i.email !== email && i.by !== email);
+      // Only the Admin doing this can be left, when their own way in goes back to this person: for the other Admins to see.
+      doc.former = (doc.former || []).filter((f) => f.email !== email);
+      if (invitedThrough(doc, email).length) doc.former.push({ email, at: iso(now()) });
       return withoutHold(doc, hold);
     });
     for (const whose of reset) await note('signin-reset', session, `Reset sign-in for ${whose}, who got in through an invite link from ${email}`);
@@ -720,17 +782,24 @@ export function createPasskeyManager(config, {
 
   /**
    * [{ email, passkeys, inviteExpiresAt, invitedBy, invited }] for Manage team. `invitedBy`: whose link they used, and
-   * whether that's still an Admin (`admins`: a Set of addresses). `invited`: who got in through theirs.
+   * whether that's still an Admin (`admins`: a Set of addresses); `via`: the nearest one further back who isn't. `invited`:
+   * who got in through theirs. `former`: they did, and this isn't an Admin any more.
    */
   async function peopleStatus(admins = new Set()) {
     const doc = await load({ fresh: true });
-    const row = (email, { passkeys = [], invitedBy = null } = {}) => [email, {
-      email,
-      passkeys: passkeys.length,
-      inviteExpiresAt: null,
-      invitedBy: invitedBy && { email: invitedBy.email, name: invitedBy.name, admin: admins.has(invitedBy.email) },
-      invited: invitedThrough(doc, email)
-    }];
+    const row = (email, account = {}) => {
+      const { passkeys = [], invitedBy = null } = account;
+      const invited = invitedThrough(doc, email);
+      const via = chainOf(doc, account).find((e) => !admins.has(e));
+      return [email, {
+        email,
+        passkeys: passkeys.length,
+        inviteExpiresAt: null,
+        invitedBy: invitedBy && { email: invitedBy.email, name: invitedBy.name, admin: admins.has(invitedBy.email), ...(via && via !== invitedBy.email ? { via } : {}) },
+        invited,
+        ...(invited.length && !admins.has(email) ? { former: true } : {})
+      }];
+    };
     // Also Admins who have nothing to sign in with any more, but let people in who do.
     const inviters = doc.accounts.flatMap((a) => chainOf(doc, a)).filter((email) => !byEmail(doc, email));
     const out = new Map([...inviters.map((email) => row(email)), ...doc.accounts.map((a) => row(a.email, a))]);
@@ -756,6 +825,6 @@ export function createPasskeyManager(config, {
   }
 
   return {
-    isHttps, originOf, authorize, registerStart, registerFinish, signInStart, signInFinish, sessionFor, clearCeremony, list, rename, remove, markAdmitted, isInTeam, leftTeam, notices, noticesSeen, createInvite, reset, holdInvites, letGo, endInvited, canGetIn, peopleStatus, launchLinkUsed, status
+    isHttps, originOf, authorize, registerStart, registerFinish, signInStart, signInFinish, sessionFor, clearCeremony, list, rename, remove, markAdmitted, isInTeam, leftTeam, roleSeen, checkInviters, formerAdmins, notices, noticesSeen, someoneElse, createInvite, reset, holdInvites, letGo, endInvited, canGetIn, peopleStatus, launchLinkUsed, status
   };
 }

@@ -606,3 +606,81 @@ for (const [how, act, fail] of [
     }, t, withAsleep(t));
   });
 }
+
+test('an Admin who lost the role in IBM Cloud itself: Admins are told once, and choose whose sign-in to reset', async (t) => {
+  const sent = [];
+  const told = { notifierOptions: { transport: async (url, body) => { sent.push(body); return { status: 200, headers: {} }; }, sleep: async () => {} } };
+  await pair(async ({ a, b, admin, other, groups, clock, people }) => {
+    const asAsleep = await invited(other, ASLEEP, a);
+    const viaAsleep = await invited(asAsleep, LATER, b);
+    const deepest = await invited(asAsleep, MEMBER, a);
+    const former = async (who = admin) => (await who.json('/api/me/sign-in-notices')).former;
+    const messages = async () => {
+      for (const s of [a, b]) await s.notifier?.idle();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return sent.filter((m) => /Admin any more/.test(m));
+    };
+    assert.deepEqual(await former(), []);
+    groups.down = Object.assign(new Error('IAM said 503'), { statusCode: 502, upstream: { status: 503 } });
+    await other.me();
+    groups.down = null;
+    assert.deepEqual(await former(), [], 'no answer isn’t one');
+    groups.roles.set(OTHER, 'user');
+    assert.equal(await other.me(), `user ${OTHER}`); // found when they use Workplane
+    assert.deepEqual(await former(twin(admin, b)), [{ email: OTHER, people: 3 }]);
+    await other.me();
+    const said = await messages();
+    assert.equal(said.length, 1, 'once');
+    assert.equal(/@corp|second-admin|never-came|passkey|invite/.test(said[0]), false, 'a channel members read gets no names');
+    // Nothing was done to anyone, and it's for Admins: not for a member, and not about what only concerns the reader.
+    assert.deepEqual([await asAsleep.me(), await viaAsleep.me(), await deepest.me()], [`admin ${ASLEEP}`, `user ${LATER}`, `user ${MEMBER}`]);
+    assert.equal('former' in (await viaAsleep.json('/api/me/sign-in-notices')), false);
+    assert.equal((await former(asAsleep))[0].people, 2);
+    const team = (await admin.json('/api/team')).signIn;
+    assert.equal(team.find((p) => p.email === OTHER).former, true);
+    assert.equal(team.some((p) => p.email !== OTHER && p.former), false);
+    assert.equal(team.find((p) => p.email === LATER).invitedBy.via, OTHER);
+    assert.equal(team.find((p) => p.email === ASLEEP).invitedBy.via, undefined);
+    // Only an Admin with a recent sign-in, and not while signed out elsewhere.
+    for (const who of [viaAsleep, browser(a)]) assert.ok([401, 403].includes((await post(who, '/api/team/reset-invited', { email: OTHER })).status));
+    clock.at += 11 * 60_000;
+    assert.equal((await post(admin, '/api/team/reset-invited', { email: OTHER })).code, 'confirm');
+    await admin.signIn(admin.device);
+    assert.equal((await post(admin, '/api/team/reset-invited', { email: ADMIN })).code, 'yourself');
+    const done = await post(admin, '/api/team/reset-invited', { email: OTHER, keepSignIn: [LATER] });
+    assert.deepEqual([done.status, done.reset], [200, [ASLEEP, MEMBER]]);
+    assert.deepEqual([await asAsleep.me(), await viaAsleep.me(), await deepest.me()], [401, `user ${LATER}`, 401]);
+    assert.deepEqual(await former(), []);
+    assert.deepEqual(await people(), [ADMIN, LATER, OTHER].sort());
+    assert.equal((await messages()).length, 1);
+  }, t, { ...withAsleep(t), env: { SLACK_WEBHOOK_URL: 'https://hooks.slack.com/services/T0/B0/x' }, overrides: told });
+});
+
+test('an Admin who lost the role and never comes back is found by the hourly check, and forgotten once they are one again', async (t) => {
+  await pair(async ({ a, admin, other, groups, clock }) => {
+    await invited(other, MEMBER, a);
+    const former = async () => (await admin.json('/api/me/sign-in-notices')).former;
+    assert.deepEqual(await former(), []);
+    groups.roles.delete(OTHER);
+    assert.deepEqual(await former(), [], 'asked less than an hour ago');
+    clock.at += 61 * 60_000;
+    assert.deepEqual(await former(), [{ email: OTHER, people: 1 }]);
+    groups.roles.set(OTHER, 'admin');
+    clock.at += 61 * 60_000;
+    assert.deepEqual(await former(), []);
+    groups.unsure = true; // half an answer
+    groups.roles.delete(OTHER);
+    clock.at += 61 * 60_000;
+    assert.deepEqual(await former(), []);
+  }, t);
+});
+
+test('an Admin whose own way in goes back to the one they take the role from: the other Admins see that', async (t) => {
+  await pair(async ({ a, admin, other }) => {
+    const asAsleep = await invited(other, ASLEEP, a);
+    const done = await change(asAsleep, OTHER);
+    assert.deepEqual([done.status, done.reset, await asAsleep.me()], [200, undefined, `admin ${ASLEEP}`]);
+    const former = async (who) => (await who.json('/api/me/sign-in-notices')).former;
+    assert.deepEqual([await former(asAsleep), await former(admin)], [[], [{ email: OTHER, people: 1 }]]);
+  }, t, withAsleep(t));
+});

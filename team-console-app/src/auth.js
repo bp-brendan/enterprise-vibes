@@ -260,7 +260,10 @@ export function createAuthManager(
         await dropIfLeft(payload.email);
         return null;
       }
-      if (passkeyMode && !iamGrace) await passkeys.isInTeam(payload.email);
+      if (passkeyMode && !iamGrace) {
+        await passkeys.isInTeam(payload.email);
+        await passkeys.roleSeen(payload.email, membership);
+      }
       return { ...payload, role: membership, isBrowser: true, ...(iamGrace ? { iamGrace } : {}) };
     }
     const role = await resolveMembershipForEmail(payload.email, payload.role || 'user');
@@ -759,7 +762,9 @@ export function createAuthManager(
     if (!passkeyMode || now() - (askedIfLeft.get(email) ?? -Infinity) < 60_000) return;
     if (askedIfLeft.size > 1000) askedIfLeft.clear();
     askedIfLeft.set(email, now());
-    if (await hasLeft(email)) await passkeys.leftTeam(email).catch((err) => logError('Dropping the passkeys of someone who left', err));
+    if (!(await hasLeft(email))) return;
+    await passkeys.leftTeam(email).catch((err) => logError('Dropping the passkeys of someone who left', err));
+    await passkeys.roleSeen(email, 'none');
   }
 
   /** The session payload for someone who just used (or created) this passkey, or null when they aren't in the team. */
@@ -771,6 +776,7 @@ export function createAuthManager(
       return null;
     }
     await passkeys.markAdmitted(used);
+    await passkeys.roleSeen(email, role);
     return { ...(await createSessionPayload(start, email, await displayNameFor(email), 'passkey', role)), ...passkeys.sessionFor(used) };
   }
 
