@@ -3276,7 +3276,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Workplane admin.' });
           }
 
-          const cardsFor = await cards.forQuestion({ session, cfg: consoleConfig, skill: step ? null : skill, plain: body.detail === true || Boolean(step) || Boolean(attachments), prompt: String(body.prompt || ''), last: body.card && typeof body.card === 'object' ? body.card : null, history: body.history, ctx });
+          const cardsFor = await cards.forQuestion({ session, cfg: consoleConfig, skill: step ? null : skill, plain: body.detail === true || Boolean(step), attached: Boolean(attachments), mentioned: mentionList.length > 0, prompt: String(body.prompt || ''), last: body.card && typeof body.card === 'object' ? body.card : null, history: body.history, ctx });
           const skillMeta = skill
             ? {
                 name: skill.name,

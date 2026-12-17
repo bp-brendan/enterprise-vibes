@@ -203,7 +203,7 @@ export function buildTeamContextMd({
         continue;
       }
       for (const c of r.configs || []) {
-        const last = c.lastDeploy ? `, last deploy ${c.lastDeploy.result || 'unknown'}${c.lastDeploy.at ? ` ${when(c.lastDeploy.at) || c.lastDeploy.at}` : ''}` : '';
+        const last = c.lastDeploy ? `, last deploy ${c.lastDeploy.result || 'unknown'}` : '';
         lines.push(`- **${p.name}** / ${c.name} (${stateLabel(c.state)}${last})`);
         for (const n of (c.needsAttention || []).slice(0, 2)) lines.push(`  - Attention: ${truncate(n, 160)}`);
         if (c.resourcesUnavailable) {

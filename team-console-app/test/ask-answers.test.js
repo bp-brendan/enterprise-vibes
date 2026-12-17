@@ -43,7 +43,7 @@ const TABLE = [
   ['is the retail platform ok?', /retail-platform-prod\*\* is in us-south: Needs attention/],
   ['how much are we spending on the sandbox project', BILLING],
   ['got a link to the ai gateway', /gateway_url: `https:/],
-  ['when did retail-platform-prod last get deployed', /last deployed on December/],
+  ['when did retail-platform-prod last get deployed', /doesn’t hold when \*\*retail-platform-prod\*\* was last deployed/],
   ['do we have a project with a public IP', /^- \*\*dev-sandbox-vpc\*\* public_gateway_ip/],
   ['what’s the bucket name for stage-analytics-lake', /cos_bucket `stage-data-lake`/],
   ['does anyone own team-ai-gateway', /^Nobody is set as the owner/],
@@ -61,7 +61,7 @@ const TABLE = [
   ['any projects in eu-de?', card('list', 'projects', { region: 'eu-de' })],
   ['what regions are we in', card('chart', 'projects')],
   ['show failed projects as a table', card('table', 'projects', failed)],
-  ['did anyone edit the notes today', card('list', 'activity', { kind: 'notes' })],
+  ['did anyone edit the notes today', /team notes/i],
   ['which projects are green', card('list', 'projects', { status: 'healthy' })],
   ['which are the newest projects', NO_RULE],
   ['do any projects run on openshift', /^Workplane sees no openshift in your projects’ resources or outputs, but it doesn’t read everything/],
@@ -100,7 +100,7 @@ test('the demo answers the question asked: in words, or with a card that fits it
 
     // "It" is the project just talked about.
     const history = [{ role: 'user', content: `tell me about ${radio}` }, { role: 'assistant', content: 'It is in us-south.' }];
-    for (const [prompt, want] of [['when was it last deployed', /prod-internal-radio\*\* was last deployed on/], ['what are its outputs', /app_url/], ['where is its URL', /app_url/], ['how many projects failed?', card('number', 'projects', failed)]]) check(`about it: ${prompt}`, await ask({ prompt, history }), want);
+    for (const [prompt, want] of [['when was it last deployed', /doesn’t hold when \*\*prod-internal-radio\*\* was/], ['what are its outputs', /app_url/], ['where is its URL', /app_url/], ['how many projects failed?', card('number', 'projects', failed)]]) check(`about it: ${prompt}`, await ask({ prompt, history }), want);
     assert.doesNotMatch((await ask({ prompt: 'what is the retail-platform-prod password' })).reply, /hunter|postgres_admin_password: `/, 'a sensitive output stays hidden');
   } finally {
     await srv.close();
@@ -130,9 +130,12 @@ test('a model that adds the project list to everything: the list goes, its answe
   const wordsOnly = TABLE.filter(([, want]) => want instanceof RegExp && !/overview/.test(want)).map(([p]) => p).filter((p) => !/overview|weather/.test(p));
   const said = 'Maya owns 3 of them, and 12 people use it.';
   await withModel(`${said}\n${BROAD}`, async ({ ask }) => {
+    const direct = [];
     for (const prompt of wordsOnly) {
       const d = await ask(prompt);
-      assert.deepEqual([d.cards, d.reply], [undefined, said], prompt);
+      // Who owns a project and its outputs: Workplane says those itself.
+      if (d.modelUsed === 'none') direct.push(prompt);
+      else assert.deepEqual([d.cards, d.reply], [undefined, said], prompt);
     }
     const last = { card: { card: { title: 'Failed', type: 'list', source: 'projects', where: { status: 'failed' }, fields: ['project'] } } };
     assert.equal((await ask('what is the weather like', last)).cards, undefined, 'after a card too');
@@ -153,7 +156,7 @@ test('a card dropped with nothing said: Workplane answers from what it holds, or
 test('a card for the one project a question names may stay; a wrong figure takes only its own sentence away', async () => {
   const one = `It failed.\nCARD {"title":"Radio","type":"list","source":"projects","where":{"project":"${radio}"},"fields":["project","state"]}`;
   await withModel(one, async ({ ask }) => assert.equal((await ask(`how is ${radio} doing`)).cards[0].total, 1));
-  await withModel('There are 9 of them. The radio one failed.\nCARD {"card":"failed-deploys"}', async ({ ask }) => assert.equal((await ask('which projects failed?')).reply, 'The radio one failed.'));
+  await withModel('There are 9 of them. The radio one failed.\nCARD {"card":"failed-deploys"}', async ({ ask }) => assert.equal((await ask('which projects failed in the workspace?')).reply, 'The radio one failed.'));
 });
 
 test('the card format is sent only when a card could answer, and words get the owners the state leaves out', async () => {
@@ -162,9 +165,9 @@ test('the card format is sent only when a card could answer, and words get the o
     assert.match(sent.at(-1).cardsPrompt, /^## How to answer this[\s\S]*Never guess[\s\S]*Project owners: prod-internal-radio: /);
     await ask('which project costs the most');
     assert.ok(approxTokens(sent.at(-1).cardsPrompt) < 100, String(approxTokens(sent.at(-1).cardsPrompt)));
-    await ask('which projects failed?');
+    await ask('which projects failed in the workspace?');
     assert.match(sent.at(-1).cardsPrompt, /^## Cards/);
-    assert.ok(approxTokens(sent.at(-1).cardsPrompt) <= 563, String(approxTokens(sent.at(-1).cardsPrompt)));
+    assert.ok(approxTokens(sent.at(-1).cardsPrompt) <= 510, String(approxTokens(sent.at(-1).cardsPrompt)));
   });
 });
 

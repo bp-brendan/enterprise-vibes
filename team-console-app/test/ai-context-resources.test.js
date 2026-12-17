@@ -43,7 +43,7 @@ test('context: resources, IBM Cloud status and activity sections, with "unavaila
     recentActivity: [{ at: '2026-12-14T09:00:00Z', action: 'broadcast-post', actor: 'ana@corp.example', detail: 'Posted a broadcast; token tc_mcp_abc123 shown' }]
   });
   assert.match(md, /## Deployed resources/);
-  assert.match(md, /payments-prod\*\* \/ app \(Deploy failed, last deploy failed 2026-12-14 08:00 UTC\)/);
+  assert.match(md, /payments-prod\*\* \/ app \(Deploy failed, last deploy failed\)/);
   assert.match(md, /ibm_code_engine_app `pay-app` \(us-south, tainted\)/);
   assert.match(md, /## IBM Cloud status/);
   assert.match(md, /cached 42s ago/);

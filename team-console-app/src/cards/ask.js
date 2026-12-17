@@ -1,7 +1,8 @@
-import { cardKey, alarmsOnAny, builtPhrase, conditions, fairStates, leftOut, PHRASE_FORMS, phraseProblems, TIME, unbacked, wholePhrase } from '../../public/cardPhrases.js';
+import { cardKey, alarmsOnAny, builtPhrase, conditions, fairStates, leftOut, PHRASE_FORMS, phraseParts, phraseProblems, regionsIn, TIME, unbacked, wholePhrase } from '../../public/cardPhrases.js';
 import { CARD_LIMITS, CARD_SOURCES, CARD_TYPE_IDS, chipOf, withFilters } from '../../public/cardTypes.js';
 import { cardErrors } from '../repo/schemas.js';
-import { isStub, TEXT_ONLY } from './question.js';
+import { isStub, readQuestion, regionAsked, statesMore, TEXT_ONLY } from './question.js';
+import { projectWords } from './rules.js';
 
 /**
  * Cards and the assistant. The model may answer with a card: one this person has, with filters, or a new one in the same
@@ -16,9 +17,9 @@ const fieldList = (source) => Object.entries(CARD_SOURCES[source].fields).map(([
 const FORMAT = [
   '## Cards',
   'Workplane can show a live card under your answer, and fills in every figure. A card answers only a question for a list, count or spread of things picked by the fields below. For those, reply with one short sentence without figures, then one line:',
-  'CARD {"title":"Failed projects in eu-de","type":"list","source":"projects","where":{"status":"failed","region":"eu-de"},"fields":["project","state"],"phrase":{"one":"{n} failed project in eu-de","many":"{n} failed projects in eu-de","none":"No failed projects in eu-de"}}',
-  'or, when a saved card fits: CARD {"card":"<name>","where":{"region":"eu-de"},"days":7}',
-  'Keep every condition asked for, add none. A `where` value can be a list, meaning any of them. `days` looks back, or ahead for timers.',
+  'CARD {"title":"<title>","type":"<type>","source":"<source>","where":{"<field>":"<value>"},"fields":["<field>"]}',
+  'or, when a saved card fits: CARD {"card":"<name>"}',
+  '`where` and `days` hold only conditions the question states; with none, leave them out. A `where` value can be a list, meaning any of them. `days` looks back, or ahead for timers.',
   'Answer anything else in words, with no CARD line. If the state lacks the fact, say so and where to look; never guess.',
   `Types: ${CARD_TYPE_IDS.filter((t) => t !== 'micro').join(', ')}. list and table take fields, sort {"by","direction"} and limit; number takes measure; chart takes group and style (bar, or line by date).`,
   'Sources and their fields:',
@@ -104,13 +105,15 @@ function looseJson(text) {
     return undefined;
   }
 }
-const listOf = (raw) => (Array.isArray(raw) ? raw : Array.isArray(raw?.cards) ? raw.cards : [raw]);
+/** {"card": {…}} is the card inside it. */
+const unwrap = (raw) => (raw?.card && typeof raw.card === 'object' && !Array.isArray(raw.card) ? { ...raw, card: undefined, ...raw.card } : raw);
+const listOf = (raw) => (Array.isArray(raw) ? raw : Array.isArray(raw?.cards) ? raw.cards : [raw]).map(unwrap);
 /** Whether JSON with no CARD in front of it is still one of ours, and not something the person asked for. */
 const isCardShaped = (raw) => Boolean(raw) && typeof raw === 'object' && !Array.isArray(raw)
   && (typeof raw.card === 'string' ? Object.keys(raw).every((k) => ['card', 'where', 'days', 'within'].includes(k))
-    : [CARD_TYPE_IDS.includes(raw.type), typeof raw.source === 'string', Array.isArray(raw.fields), raw.where && typeof raw.where === 'object'].filter(Boolean).length > 1);
+    : Object.hasOwn(CARD_SOURCES, raw.source) && (CARD_TYPE_IDS.includes(raw.type) || Array.isArray(raw.fields) || Boolean(raw.where && typeof raw.where === 'object')));
 const CUT = new RegExp(`^[\\[\\s]*\\{\\s*"card"\\s*:|"type"\\s*:\\s*"(?:${CARD_TYPE_IDS.join('|')})"|"source"\\s*:\\s*"(?:${Object.keys(CARD_SOURCES).join('|')})"`);
-const looksCut = (text) => CUT.test(text);
+const looksCut = (text) => CUT.test(text) && Object.hasOwn(CARD_SOURCES, text.match(/"source"\s*:\s*"([^"]*)"/)?.[1] ?? 'projects');
 const MARK = /(\n)?[ \t>*_`-]*(?<![A-Za-z0-9])CARD[*_`]*[ \t:]*[*_`]*\s*(?:```\w*\s*)?$/;
 const ASKS_JSON = /\b(?:json|ya?ml|config\w*|examples?|samples?|snippets?|schemas?|payloads?|code|files?|syntax|format)\b/i;
 const MAX_REPLY = 20_000;
@@ -118,12 +121,12 @@ const MAX_REPLY = 20_000;
 /**
  * Cards in a reply, wherever the model put them: after CARD on one line or several, in a code block, or in the middle of a
  * sentence. Returns { text, found, cut }: the reply without them, what they hold, and whether anything was taken out.
- * JSON that isn't a card stays, and so does any the person asked for.
+ * JSON that isn't a card stays, and so does any the person asked for, or that may come from a file they attached.
  */
-function takeCards(reply, prompt) {
+function takeCards(reply, prompt, attached) {
   let s = reply.slice(0, MAX_REPLY);
   const found = [];
-  const asksJson = TEXT_ONLY.test(prompt.trim()) || ASKS_JSON.test(prompt);
+  const asksJson = attached || TEXT_ONLY.test(prompt.trim()) || ASKS_JSON.test(prompt);
   let cut = false;
   let at = 0;
   while (at < s.length) {
@@ -149,9 +152,12 @@ function takeCards(reply, prompt) {
     }
     if (raw !== undefined) found.push(...listOf(raw));
     let start = mark ? from - mark[0].length + (mark[1] || '').length : from;
-    // Its code block goes with it.
+    // Its code block goes with it. A fence that closes an earlier block stays with that one.
+    const inBlock = (text) => text.split('```').length % 2 === 0;
+    const closes = mark?.[0].match(/^\s*```(?=[ \t>*_`-]*CARD)/);
+    if (closes && inBlock(s.slice(0, start))) start += closes[0].length - (mark[1] || '').length;
     const before = s.slice(0, start);
-    const open = before.match(/(?:^|\n)[ \t]*```\w*\s*$/) || (mark && /```/.test(mark[0]) ? [''] : null);
+    const open = (inBlock(before) && before.match(/(?:^|\n)[ \t]*```\w*\s*$/)) || (/```/.test(s.slice(start, from)) ? [''] : null);
     const after = s.slice(end).match(/^\s*```/) || s.slice(end).match(/^[ \t*_`]+(?=\n|$)/);
     if (open) start -= open[0].length;
     if (after && (open || !after[0].includes('```'))) end += after[0].length;
@@ -169,13 +175,13 @@ function takeCards(reply, prompt) {
  * What a reply in Ask holds: { text, picks, bad }. `picks` are up to two { name, filters, notes } or { card, notes }; `bad`
  * means it asked for a card that doesn't exist or doesn't fit. `text` never has a card's JSON left in it.
  */
-export function readCards(reply, { cards, filtersFor, prompt = '' }) {
-  const { text, found, cut } = takeCards(String(reply || ''), prompt);
+export function readCards(reply, { cards, filtersFor, prompt = '', q = readQuestion(prompt), last = null, attached = false }) {
+  const { text, found, cut } = takeCards(String(reply || ''), prompt, attached);
   const picks = [];
   const seen = new Set();
   for (const raw of found.slice(0, MAX_CARDS)) {
     if (!raw || JSON.stringify(raw).length > MAX_CARD) continue;
-    const pick = typeof raw.card === 'string' ? savedPick(raw, cards, filtersFor, prompt) : tidyCard(raw, prompt);
+    const pick = typeof raw.card === 'string' ? savedPick(raw, cards, filtersFor, prompt, q, last) : tidyCard(asAsked(raw, q, last), prompt);
     if (!pick || pick.errors) continue;
     const key = cardKey(pick.card || withFilters(cards[pick.name].card, pick.filters));
     if (!seen.has(key)) picks.push(pick);
@@ -184,9 +190,23 @@ export function readCards(reply, { cards, filtersFor, prompt = '' }) {
   return { text, picks, bad: cut && !picks.length };
 }
 
-function savedPick(raw, cards, filtersFor, prompt) {
+const isPlain = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+/** A new card as a model wrote it, without a region nobody asked for, in its filters or its words. */
+function asAsked(raw, q, last) {
+  if (!isPlain(raw) || (raw.where && !isPlain(raw.where))) return raw;
+  const { region, ...where } = raw.where || {};
+  const gone = region !== undefined && !regionAsked(region, q, last);
+  const said = (text) => (gone && typeof text === 'string' ? text.replace(` in ${region}`, '') : text);
+  const phrase = isPlain(raw.phrase) ? Object.fromEntries(Object.entries(raw.phrase).map(([k, v]) => [k, said(v)])) : raw.source === 'projects' ? projectWords(where.status).phrase : undefined;
+  return JSON.parse(JSON.stringify({ ...raw, where: gone ? where : raw.where || {}, title: said(raw.title), phrase })); // without what's undefined
+}
+
+function savedPick(raw, cards, filtersFor, prompt, q, last) {
   const entry = Object.hasOwn(cards, raw.card) ? cards[raw.card] : null;
-  const filters = entry && filtersFor(entry.card, { where: raw.where ?? undefined, within: raw.days === undefined || raw.days === null ? undefined : { days: raw.days } });
+  if (!entry || (entry.card.where?.region && !regionAsked(entry.card.where.region, q, last))) return null;
+  const { where } = asAsked({ where: raw.where }, q, last);
+  const filters = filtersFor(entry.card, { where, within: raw.days === undefined || raw.days === null ? undefined : { days: raw.days } });
   if (!filters) return null;
   const missing = leftOut(prompt, withFilters(entry.card, filters));
   return { name: raw.card, filters, notes: missing.length ? [missingNote(missing, entry.card)] : [] };
@@ -195,6 +215,8 @@ function savedPick(raw, cards, filtersFor, prompt) {
 /* ---------- The sentence above a card ---------- */
 const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A sentence without the names on the card, which may have digits or telling words of their own. */
+const withoutNames = (sentence, result) => (result.rows || []).flatMap((r) => r.cells).filter((c) => typeof c === 'string' && c.length > 1).reduce((s, n) => s.replace(new RegExp(escapeRe(n), 'gi'), ' '), sentence);
 
 /** Figures on a card: its value, total, points and cells. */
 function figuresOn(result, card) {
@@ -206,9 +228,7 @@ function figuresOn(result, card) {
 function holdsUp(sentence, card, result) {
   if (result.unavailable || result.partial) return false;
   const count = result.total ?? (Array.isArray(result.points) ? result.points.reduce((n, p) => n + p.value, 0) : result.value);
-  // Names on the card may have digits of their own.
-  const names = (result.rows || []).flatMap((r) => r.cells).filter((c) => typeof c === 'string' && c.length > 1);
-  const said = names.reduce((s, n) => s.replace(new RegExp(escapeRe(n), 'gi'), ' '), sentence);
+  const said = withoutNames(sentence, result);
   const figures = [...(said.match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => Number(n.replace(/,/g, ''))), ...NUMBER_WORDS.flatMap((w, n) => (new RegExp(`\\b${w}\\b`, 'i').test(said) ? [n] : []))];
   const shown = figuresOn(result, card);
   if (figures.some((n) => !shown.has(n))) return false;
@@ -219,12 +239,19 @@ function holdsUp(sentence, card, result) {
 }
 
 /** What Workplane says above a card when the model's own words don't hold up. */
-function ownSentence(result, chip) {
+function ownSentence({ result, chip, own }) {
   if (result.unavailable) return result.unavailable;
-  if (result.partial) return 'Some of this couldn’t be read, so it may not be everything.';
-  if (chip?.phrase && result.type !== 'chart') return `${chip.phrase.join('')}.`;
+  if (result.partial) {
+    const count = result.total ?? result.points?.reduce((n, p) => n + p.value, 0) ?? result.value;
+    const missing = result.missing ? `${result.missing} ${result.missing === 1 ? 'project' : 'projects'}` : 'some of this';
+    return typeof count === 'number' ? `${phraseParts(chipOf(own) || own, count).join('')}, but ${missing} couldn’t be read.` : 'Some of this couldn’t be read, so it may not be everything.';
+  }
+  if (chip?.phrase && !result.dates) {
+    const parts = (result.points || []).map((p) => `${p.label || 'Unknown'}${result.points.length > 1 ? ` ${p.value}` : ''}`);
+    return `${chip.phrase.join('')}${parts.length ? `: ${parts.join(', ')}` : ''}.`;
+  }
   const name = result.title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
-  return result.type === 'chart' ? `Here’s a chart of ${name}.` : `Here’s ${name}.`;
+  return `Here’s ${result.type === 'chart' ? 'a chart' : 'the card'} of ${name}.`;
 }
 
 const THINGS = /\b(?:projects?|deploys?|deployments?|changes?|notices?|timers?|templates?|outputs?|tokens?|they|them|these|those|everything|everyone)\b/i;
@@ -233,11 +260,18 @@ const COUNTS = /\b(?:there(?:['’]s| is| are| were)|totals?|in all|altogether|o
 const VAGUE = /\b(?:all|every\w*|each|always|dozens?|hundreds?|thousands?|several|many|few|most|half|no|none|nothing|nobody)\b|(?:\bnot|\bnever|n['’]t)\s+(?:\w+\s+)?(?:fail|broken|wrong|healthy)/i;
 const UNIT = /\b\d[\d,.]*\s?(?:vCPUs?|[KMGT]i?B|minutes?|seconds?|hours?)\b/gi;
 
+const ADVICE = /\b(?:should|could|can|may|might|if|ask|check|look|see|open|review|contact|try|make sure|don['’]t)\b/i;
+/** True when a sentence states something no card here shows: who owns a project, what it costs, if it's safe, or another region. Advice may name these. */
+function claimsMore(sentence, shown) {
+  if (ADVICE.test(sentence)) return false;
+  const regions = regionsIn(sentence);
+  return shown.every(({ own: card, result }) => statesMore(withoutNames(sentence, result), card) || regions.some((r) => !regionsIn(JSON.stringify([card.where, result.rows, result.points])).includes(r)));
+}
+
 /** True when a sentence beside a card may stay: advice and reasons do, what it says about the card's data must match it. */
 function mayStay(sentence, { own: card, result }) {
   if (holdsUp(sentence, card, result)) return true;
-  const said = (result.rows || []).flatMap((r) => r.cells).filter((c) => typeof c === 'string' && c.length > 1)
-    .reduce((s, n) => s.replace(new RegExp(escapeRe(n), 'gi'), ' '), sentence).replace(/^\s*(?:\d+[.)]|[-*+])\s+/, '').replace(['timers', 'deploys'].includes(card.source) ? /$^/ : UNIT, ' ');
+  const said = withoutNames(sentence, result).replace(/^\s*(?:\d+[.)]|[-*+])\s+/, '').replace(['timers', 'deploys'].includes(card.source) ? /$^/ : UNIT, ' ');
   const about = THINGS.test(said) || STATES.test(said);
   const shown = figuresOn(result, card);
   const digits = (said.match(/\d[\d,]*(?:\.\d+)?/g) || []).map((n) => Number(n.replace(/,/g, '')));
@@ -277,6 +311,7 @@ export function wordsAround(text, shown, notes = []) {
         if (!plain) return false;
         if (/^\d+[.)]$/.test(plain)) return true;
         looked += 1;
+        if (claimsMore(plain, shown)) return false;
         if (single && !item && looked <= 4 && !plain.endsWith(':') && plain.length <= 200 && holdsUp(plain, single.own, single.result)) return (led = true);
         if (isStub(plain.replace(/:$/, ''))) {
           listing = plain.endsWith(':');
@@ -293,7 +328,7 @@ export function wordsAround(text, shown, notes = []) {
     const next = kept.slice(i + 1).find((x) => x.trim()); // "Next steps:" with none left
     return Boolean(next) && /^\s*(?:[-*+]|\d+[.)]|```)/.test(next);
   }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  const own = led ? [] : shown.map((s) => ownSentence(s.result, s.chip));
+  const own = led ? [] : shown.map(ownSentence);
   const [first, ...rest] = led ? body.split('\n') : [own.join(' '), ...(body ? ['', ...body.split('\n')] : [])];
   return [[/[.!?:]$/.test(first) || rest.length ? first : `${first}.`, ...notes].join(' '), ...rest].join('\n');
 }

@@ -1,4 +1,4 @@
-import { leftOut, regionsIn, TIME } from '../../public/cardPhrases.js';
+import { leftOut, NOT, regionsIn, statusAsked, TIME } from '../../public/cardPhrases.js';
 
 /** The longest question Ask takes. Nothing here reads past it, so a longer one is refused before it costs any time. */
 export const MAX_QUESTION = 4000;
@@ -48,7 +48,6 @@ const NEEDS = {
   timers: /\btimers?\b|\bend(?:s|ing)?\b|\bexpir\w+|\bdestruct\w*|\bsandbox(?:es)?\b|\btorn\b|\bdeleted?\b|\btime left\b|\bruns? out\b/
 };
 const NOT_PROJECTS = /\b(?:deploys|deployments|changes?|changed|activity|notes?|skills?|people|members?|notices?|incidents?|timers?|templates?|catalog|allowance|tokens?|charts?|by (?:status|region|owner))\b/;
-const COLOURS = { green: 'healthy', red: 'failed', yellow: 'attention' };
 const UNHELD = /\b(?:new|newest|latest|recent|recently|live|running|down|least|most)\b/;
 const FOLLOW_UP = /^(?:ok(?:ay)?,? |and |now |then |please |can you )*(?:only|just|as an?|by|last|without|make (?:it|that|them)|(?:show|give|see) (?:me )?(?:it|that|them|those)|what about|how about|in|for|from|sort(?:ed)?|narrow|same|the|failed|failing|healthy)\b/;
 const PRONOUN = /\b(?:it|its|it's|that project|this project|that one|this one)\b/;
@@ -92,7 +91,7 @@ export function readQuestion(prompt, { projects = [], last = null, history = [] 
     if (said?.length === 1) named = said;
   }
   const inNoCard = topics.some((t) => t.holds === never);
-  return { text: p, named, topics, odd, followUp, words: TEXT_ONLY.test(p) || inNoCard || named.length > 0 };
+  return { text: p, named, topics, odd, followUp, inUs: /\bUS\b/.test(prompt) || /\bin (?:the )?us\b/.test(p), words: TEXT_ONLY.test(p) || inNoCard || named.length > 0 };
 }
 
 /** True when this card answers the question. `last` is the card a follow-up changes. */
@@ -103,14 +102,28 @@ export function fits(card, q, last = null) {
   if (NEEDS[card.source] && !NEEDS[card.source].test(q.text)) return false;
   // Words that pick some projects, but by something a projects card can't filter on.
   const unheld = card.source === 'projects' && UNHELD.test(q.text);
-  const colour = card.source === 'projects' && card.group !== 'status' && Object.entries(COLOURS).some(([word, value]) => hasWord(q.text, word) && ![card.where?.status].flat().includes(value));
-  if (unheld || colour) return false;
+  const otherState = card.source === 'projects' && leftOut(q.text, card).some((m) => !TIME.test(m) && !regionsIn(m).length);
+  if (unheld || otherState) return false;
+  // "Which projects have not failed?" isn't answered by the failed ones.
+  if (card.source === 'projects' && card.where?.status && card.where.status === statusAsked(q.text.match(/(?:\bnot|n't) (?:\w+ )?(fail\w*|broken|healthy|green)\b/)?.[1])) return false;
   const narrowed = Object.keys(card.where || {}).some((k) => k !== 'whose') || Boolean(card.within?.days);
   // Everything there is answers only a question about everything.
   // Where things are doesn't narrow what was asked about them.
   const byPlace = Object.keys(card.where || {}).every((k) => k === 'region') && !card.within?.days;
   return (narrowed && !(byPlace && q.odd.length)) || (!q.odd.length && !leftOut(q.text, card).some((m) => !TIME.test(m)));
 }
+
+/**
+ * False for a region a model put on a card when nothing in the question hints at one: it names no region, and has no word
+ * Workplane doesn't know that could be a place. Every other condition a model adds is taken to be one that was asked for.
+ */
+export function regionAsked(region, q, last = null) {
+  if ([last?.where?.region].flat().includes(region)) return true;
+  return regionsIn(q.text).includes(region) || q.odd.length > 0 || q.inUs;
+}
+
+/** Whether a sentence states a fact of a kind this card doesn't hold, such as what a project costs. */
+export const statesMore = (text, card) => TOPICS.some((t) => ['cost', 'security', 'owner'].includes(t.id) && t.re.test(text.toLowerCase()) && !t.holds(card));
 
 /** A sentence that only introduces a card, and says nothing once the card is gone. */
 export const isStub = (text) => !text || (text.length < 120 && !/:\s*\S/.test(text) && (/:\s*$/.test(text) || /^(?:here(?:['’]s| is| are| you| they)\b|these (?:are\b|\w+ \w+)|the following\b|this (?:is|shows|card|list|chart)\b|sure\b|see\b|below\b)/i.test(text.trim()) || /\b(?:below|listed here|shown here)\b/i.test(text)));
@@ -129,17 +142,16 @@ function stateOf(p) {
   const why = attention(p)[0];
   return `**${p.name}** is in ${p.region || 'an unknown region'}: ${p.statusLabel || 'state unknown'}${why ? ` (${why})` : ''}.`;
 }
-function lastDeploy(p, resources) {
-  const runs = (resources?.[p.id]?.configs || []).map((c) => c.lastDeploy).filter((d) => d?.at).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  return runs[0] ? `**${p.name}** was last deployed on ${day(runs[0].at)}${runs[0].result ? ` (${runs[0].result})` : ''}.` : `Workplane doesn’t hold when **${p.name}** was last deployed. Its history is in ${projectLink(p)}.`;
-}
+// IBM Cloud gives a configuration's last change, not its last deploy, so a date here would be wrong.
+const lastDeploy = (p) => `Workplane doesn’t hold when **${p.name}** was last deployed. Its history is in ${projectLink(p)}.`;
 function outputsOf(p, text) {
   const all = p.outputs || [];
   if (!all.length) return `**${p.name}** has no outputs yet.`;
   const kind = outputKind(text);
   const found = kind ? all.filter((o) => kind.key.test(o.key)) : all;
   const rows = (found.length ? found : all).slice(0, 8).map((o) => `- ${o.key}: ${shownValue(o)}`);
-  return [found.length ? `**${p.name}**:` : `**${p.name}** has no ${kind.name} in its outputs. It has:`, '', ...rows].join('\n');
+  const more = (found.length ? found : all).length - rows.length;
+  return [found.length ? `**${p.name}**:` : `**${p.name}** has no ${kind.name} in its outputs. It has:`, '', ...rows, ...(more > 0 ? [`- and ${more} more, in the project’s outputs`] : [])].join('\n');
 }
 /** The kind of output a question wants, or null for any. */
 const outputKind = (text) => (/\burls?\b|\blinks?\b|\bendpoints?\b|\baddress(?:es)?\b|\bhostnames?\b/.test(text) ? { name: 'URL', key: /url|endpoint|host|ingress/i } : /\bip\b/.test(text) ? { name: 'IP address', key: /(?:^|_)ip(?:_|$)/i } : /\bpasswords?\b/.test(text) ? { name: 'password', key: /password/i } : null);
@@ -197,9 +209,10 @@ export function answerInWords(q, { projects = [], resources = {}, notes = null }
     return one ? `${stateOf(one)} The logs are in ${projectLink(one)}.` : told.length ? told.map((p) => `- ${stateOf(p)}`).join('\n') : '';
   }
   if (topic === 'services') return servicesAnswer(q, about, resources);
-  if (topic === 'deployed') return about.slice(0, 8).map((p) => lastDeploy(p, resources)).join(one ? '' : '\n\n');
+  if (topic === 'deployed') return about.slice(0, 8).map(lastDeploy).join(one ? '' : '\n\n');
   if (topic === 'outputs') return outputsAnswer(q, about);
   if (topic === 'owner') {
+    if (about.some((p) => p.ownerUnread) && (!one || !ownerName(one))) return `Workplane couldn’t read who owns ${one ? `**${one.name}**` : 'every project'} yet. Try again in a minute.`;
     if (one) return ownerName(one) ? `${ownerName(one)} owns **${one.name}**.` : `Nobody is set as the owner of **${one.name}**. An Admin can set one on the project.`;
     const none = /\b(?:no|without|unowned|nobody|missing)\b/.test(q.text);
     const theirs = about.filter((p) => (none ? !ownerName(p) : ownerName(p) && hasWord(q.text, plain(ownerName(p)).split(' ')[0])));
@@ -223,8 +236,9 @@ export function answerInWords(q, { projects = [], resources = {}, notes = null }
  * question about projects; '' otherwise.
  */
 export function projectsInWords(q, { projects = [] } = {}) {
-  if (q.topics.length || q.named.length || q.odd.length || UNHELD.test(q.text) || NOT_PROJECTS.test(q.text)) return '';
-  const wants = /\b(?:fail\w*|broken?|red)\b/.test(q.text) ? ['red'] : /\b(?:attention|drift\w*|problems?|issues?|trouble|wrong|unhealthy|yellow)\b/.test(q.text) ? ['red', 'yellow'] : /\b(?:healthy|green)\b/.test(q.text) ? ['green'] : null;
+  if (q.topics.length || q.named.length || q.odd.length || NOT.test(q.text) || UNHELD.test(q.text) || NOT_PROJECTS.test(q.text)) return '';
+  const asked = statusAsked(q.text);
+  const wants = asked && [asked].flat().map((s) => ({ failed: 'red', attention: 'yellow', healthy: 'green' })[s]);
   const regions = regionsIn(q.text);
   if (!wants && !regions.length && !/\bprojects?\b/.test(q.text)) return '';
   const hit = projects.filter((p) => (!wants || wants.includes(p.statusTone)) && (!regions.length || regions.includes(String(p.region).toLowerCase())));

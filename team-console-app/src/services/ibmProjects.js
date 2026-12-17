@@ -832,7 +832,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
-   * What a project deployed, from IBM Cloud Projects: each configuration's state, last deploy result and time,
+   * What a project deployed, from IBM Cloud Projects: each configuration's state, last deploy result (`at` is its last change),
    * attention items and resources (type, name, CRN, region, status). Cached a minute. Never throws: a config whose
    * resources can't be read is marked `resourcesUnavailable`, and an unreachable API gives `{ unavailable: true }`.
    */

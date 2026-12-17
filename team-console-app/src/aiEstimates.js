@@ -6,8 +6,8 @@
  */
 import { DEFAULT_MAX_TOKENS, DETAIL_MAX_TOKENS, buildChatSystemPrompt } from './services/watsonx.js';
 
-/** Typical questions: one that needs only the always-on context, one that pulls in project detail. */
-export const SAMPLE_QUESTIONS = ['Which app should I use to check our costs?', 'What needs attention in our projects?'];
+/** Typical questions that need the model (Workplane answers many itself, with no tokens): one that needs only the always-on context, one that pulls in project detail. */
+export const SAMPLE_QUESTIONS = ['Which app should I use to check our costs?', 'Why did our project fail to deploy?'];
 /** Chat-template tokens around each message (role markers, end-of-turn). */
 const PER_MESSAGE_OVERHEAD = 6;
 /** Questions this month before observed usage replaces the computed figure entirely. */

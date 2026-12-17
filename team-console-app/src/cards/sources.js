@@ -4,7 +4,7 @@ import { canViewActivity, memberEntries } from '../activityView.js';
 
 /**
  * Rows for each card source, read from the same services as the rest of Workplane and as one viewer sees them. Every
- * reader returns { rows, partial?, since?, unavailable? } and nothing here widens what that person already sees:
+ * reader returns { rows, partial?, missing?, since?, unavailable? } and nothing here widens what that person already sees:
  * - activity goes through the member view (hidden types, Admins only, own actions);
  * - outputs marked sensitive never give their value;
  * - status is the viewer's own Status pulse; the allowance is theirs and the team's totals, never another person's.
@@ -15,6 +15,10 @@ const tone = (p) => {
   return { red: 'failed', yellow: 'attention', green: 'healthy' }[p.statusTone] || 'draft';
 };
 const personName = (name) => (String(name || '').includes('@') ? 'A teammate' : String(name || '') || 'Workplane');
+/** An owner that couldn't be looked up yet isn't the same as none. */
+const ownerOf = (p) => (p.owner?.name ? personName(p.owner.name) : p.ownerUnread ? 'Unknown' : 'Nobody');
+/** How many projects couldn't be read, when any. */
+const unread = (list) => { const missing = list.filter((p) => p.configsUnavailable).length; return missing ? { partial: true, missing } : {}; };
 
 export function createCardSources({ listProjects, statusPulse, auditLog, teamCatalog, allowance, now = () => Date.now() }) {
   /** One reader per request: each source is read at most once, however many cards use it. */
@@ -30,8 +34,8 @@ export function createCardSources({ listProjects, statusPulse, auditLog, teamCat
       async projects() {
         const list = await projects();
         return {
-          rows: list.map((p) => ({ projectId: p.id, project: p.name, status: p.configsUnavailable ? null : tone(p), state: p.configsUnavailable ? "Can't be read" : p.deployment?.active ? p.deployment.label : p.statusLabel || '', region: p.region || '', owner: personName(p.owner?.name || 'Nobody') })),
-          partial: list.some((p) => p.configsUnavailable)
+          rows: list.map((p) => ({ projectId: p.id, project: p.name, status: p.configsUnavailable ? null : tone(p), state: p.configsUnavailable ? "Can't be read" : p.deployment?.active ? p.deployment.label : p.statusLabel || '', region: p.region || '', owner: ownerOf(p) })),
+          ...unread(list)
         };
       },
       async deploys() {
@@ -67,8 +71,8 @@ export function createCardSources({ listProjects, statusPulse, auditLog, teamCat
       async timers() {
         const list = await projects();
         return {
-          rows: list.filter((p) => p.selfDestruct?.expiresAt && !p.selfDestruct.tornDownAt).map((p) => ({ projectId: p.id, project: p.name, ends: p.selfDestruct.expiresAt, hoursLeft: Math.max(0, Math.round((Date.parse(p.selfDestruct.expiresAt) - now()) / 3_600_000)), owner: personName(p.owner?.name || 'Nobody') })),
-          partial: list.some((p) => p.configsUnavailable)
+          rows: list.filter((p) => p.selfDestruct?.expiresAt && !p.selfDestruct.tornDownAt).map((p) => ({ projectId: p.id, project: p.name, ends: p.selfDestruct.expiresAt, hoursLeft: Math.max(0, Math.round((Date.parse(p.selfDestruct.expiresAt) - now()) / 3_600_000)), owner: ownerOf(p) })),
+          ...unread(list)
         };
       },
       async allowance() {

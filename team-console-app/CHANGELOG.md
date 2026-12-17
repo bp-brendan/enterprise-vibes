@@ -2,8 +2,18 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## v2.9.1
 
+- **Plain questions get their card at once, with no AI tokens** ([docs](../docs/team-console.md#cards-in-ask-and-on-home)). Ask "Which projects failed?", "How are our projects doing?" or "List our projects" and Workplane picks the card itself. Before, the AI model sometimes left the card out or said something the data didn't back up.
+  - Who owns a project you name, and what its outputs are, are answered the same way.
+  - These answers still work when the AI allowance is used up or the AI model can't be reached. Questions that need the model are refused as before.
+  - A question that doesn't say what it's about, such as "what happened?", goes to the AI model once a conversation is under way.
+  - A question that asks for more, such as "which projects failed and why?", still goes to the AI model.
+- **A card from the AI model no longer narrows to a region nobody mentioned.** The instructions it gets are also about 60 tokens shorter.
+- **"How are our projects doing?" shows each state in IBM Cloud's own words,** such as Undeployed, where it said draft.
+- **No more wrong deploy dates.** Ask gave the date a configuration last changed as its last deploy. It now says Workplane doesn't hold that date and links to the project's history.
+- **What couldn't be read is said.** A count says how many projects couldn't be read, and an owner that isn't known yet shows as Unknown, not Nobody.
+- **Tidier answers beside a card:** a code block keeps its end, JSON from your own file stays, a card never shows as raw JSON, and a claim the card can't back up, such as who owns a project, is left out.
 - **An undeploy tries to delete the AI project behind Ask too, and never fails because of it.** watsonx may refuse, for a reason we don't know; then it stays, costs nothing by itself, and the undeploy's log says how to delete it. It also stays if it holds work of your own or another app uses it. [When it stays](../docs/undeploy.md#the-ai-project). To be sure, delete it first in **Customize → AI → Team AI assistant**.
 
 ## v2.9.0

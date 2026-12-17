@@ -8,6 +8,10 @@ import { CARD_LIMITS, CARD_SOURCES, CARD_STATES, filterText } from './cardTypes.
 export const PHRASE_FORMS = ['one', 'many', 'none'];
 export const REGIONS = ['us-south', 'us-east', 'eu-gb', 'eu-de', 'eu-es', 'ca-tor', 'ca-mon', 'jp-tok', 'jp-osa', 'au-syd', 'br-sao'];
 const REGION = new RegExp(`\\b(?:${REGIONS.join('|')})\\b`, 'gi');
+const CITIES = { dallas: 'us-south', washington: 'us-east', london: 'eu-gb', frankfurt: 'eu-de', madrid: 'eu-es', toronto: 'ca-tor', montreal: 'ca-mon', tokyo: 'jp-tok', osaka: 'jp-osa', sydney: 'au-syd', 'sao paulo': 'br-sao' };
+/** What a region can be called in a question: its ID or its city. */
+export const PLACES = [...REGIONS, ...Object.keys(CITIES)];
+export const placeId = (name) => CITIES[name] || name;
 export const regionsIn = (text) => [...new Set((String(text).match(REGION) || []).map((r) => r.toLowerCase()))];
 
 const asList = (v) => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
@@ -51,11 +55,14 @@ export function phraseParts(card, value, extra = null) {
 /* ---------- What words claim, and whether the card counts that ---------- */
 const PROBLEMS = ['failed', 'attention', 'red', 'yellow'];
 const CLAIMS = [
-  { re: /\b(?:fail\w*|broken?|errors?)\b/i, values: ['failed', 'red'] },
-  { re: /\b(?:attention|drift\w*|problems?|issues?|trouble|wrong|unhealthy|not healthy)\b/i, values: PROBLEMS },
-  { re: /(?<!not )\bhealthy\b/i, values: ['healthy', 'green'] },
+  { re: /\b(?:fail\w*|broken?|errors?|red)\b/i, values: ['failed', 'red'] },
+  { re: /\b(?:attention|drift\w*|problems?|issues?|trouble|wrong|unhealthy|not healthy|yellow)\b/i, values: PROBLEMS },
+  { re: /(?<!not )\b(?:healthy|green)\b/i, values: ['healthy', 'green'] },
   { re: /\b(?:deploying|validating)\b/i, values: ['deploying', 'validating', 'approving'] }
 ];
+/** The project status, or statuses, a question's words ask for; undefined when it names none. */
+export const statusAsked = (text) => [['failed'], ['failed', 'attention'], ['healthy']].map((s) => (s.length > 1 ? s : s[0]))[CLAIMS.slice(0, 3).findIndex(({ re }) => re.test(text || ''))];
+export const NOT = /\b(?:not|no|without)\b|n['’]t\b/i;
 export const TIME = /\b(?:today|yesterday|recent(?:ly)?|soon|(?:this|last|past|next) (?:\d+ )?(?:hours?|days?|weeks?|months?))\b/i;
 const stateValues = (where = {}) => ['status', 'stage', 'level'].flatMap((k) => asList(where[k]));
 const inRegions = (card, r) => asList(card.where?.region).some((v) => String(v).toLowerCase() === r);
@@ -97,8 +104,8 @@ export function leftOut(prompt, card) {
   const has = stateValues(card.where);
   const split = ['status', 'stage', 'level'].includes(card.group);
   const out = CLAIMS.filter(({ re, values }) => re.test(text) && !split && !has.some((v) => values.includes(v))
-    // "Is everything healthy?" is answered by what isn't.
-    && !(values.includes('healthy') && has.includes('failed') && has.includes('attention'))).map(({ re }) => text.match(re)[0]);
+    // "Not failed" is answered by any other state, and "Is everything healthy?" by what isn't.
+    && !(has.length && NOT.test(text)) && !(values.includes('healthy') && has.includes('failed') && has.includes('attention'))).map(({ re }) => text.match(re)[0]);
   const when = text.match(TIME)?.[0];
   if (when && !card.within?.days && card.source !== 'allowance') out.push(when);
   return [...out, ...regionsIn(text).filter((r) => !inRegions(card, r) && card.group !== 'region')];
