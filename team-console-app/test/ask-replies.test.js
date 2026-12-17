@@ -83,13 +83,13 @@ test('a card that can’t be shown leaves an answer that stands on its own', asy
   for (const bad of ['CARD {"title":"Failed","type":"list","sou', `CARD ${JSON.stringify({ ...FAILED, fields: ['project', 'cost'] })}`, 'CARD {"card":"nope"}']) {
     for (const intro of ['Here are the failed projects.', 'These projects failed:', 'The failed projects are listed below.', '']) {
       await withModel(`${intro}\n${bad}`, async ({ ask }) => {
-        const d = await ask('Which projects failed?');
+        const d = await ask('Which projects failed in the workspace?');
         assert.deepEqual([d.cards, d.reply], [undefined, 'Right now:\n\n- **web** is in eu-de: Deploy failed.'], `${intro} ${bad}`);
-        assert.equal((await ask('any failed projects in us-south?')).reply, 'Right now Workplane shows no failed projects in us-south.');
-        assert.match((await ask('what changed this week?')).reply, /couldn’t put a card together/);
+        assert.equal((await ask('any failed workspace projects in us-south?')).reply, 'Right now Workplane shows no failed projects in us-south.');
+        assert.match((await ask('what changed in the workspace this week?')).reply, /couldn’t put a card together/);
       });
     }
-    await withModel(`Maya is fixing web.\n${bad}`, async ({ ask }) => assert.equal((await ask('Which projects failed?')).reply, 'Maya is fixing web.'));
+    await withModel(`Maya is fixing web.\n${bad}`, async ({ ask }) => assert.equal((await ask('Which projects failed in the workspace?')).reply, 'Maya is fixing web.'));
   }
 });
 

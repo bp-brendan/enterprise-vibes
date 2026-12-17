@@ -2293,7 +2293,7 @@ function skillLabel(name) {
   return String((state.skills || []).find((s) => s.name === name)?.buttonLabel || '').trim();
 }
 
-/** True when Ask can't answer right now (turned off, or this month's allowance is used up). */
+/** True when the AI model can't answer right now (turned off, or this month's allowance is used up). */
 function askUnavailable() {
   return state.config?.aiEnabled === false || state.aiUsage?.aiEnabled === false || Boolean(state.aiUsage?.blocked);
 }
@@ -2445,13 +2445,13 @@ function syncAskPlaceholder() {
   if (!hero) return;
   if (!hero.dataset.placeholderLong) hero.dataset.placeholderLong = hero.placeholder;
   if (askUnavailable()) {
-    // AI answers are paused, but @ search and skills with a $0 fallback still work: say so before Send.
+    // AI answers are paused, but @ search, skills with a $0 fallback and (allowance used up) answers without AI still work: say so before Send.
     hero.placeholder = narrowPlaceholder() ? ASK_OUT_PLACEHOLDER_SHORT : state.aiUsage?.blocked ? ASK_OUT_PLACEHOLDER : ASK_OFF_PLACEHOLDER;
     return;
   }
   hero.placeholder = narrowPlaceholder() ? hero.dataset.placeholderShort || hero.dataset.placeholderLong : hero.dataset.placeholderLong;
 }
-const ASK_OUT_PLACEHOLDER = 'Search with @ or run / skills. AI answers resume next month';
+const ASK_OUT_PLACEHOLDER = 'Ask which projects failed, use @ or / skills. AI is back next month';
 const ASK_OFF_PLACEHOLDER = 'Search with @ or run / skills. AI answers are turned off';
 const ASK_OUT_PLACEHOLDER_SHORT = 'Search with @ or run / skills';
 if (typeof matchMedia === 'function') {
@@ -11434,12 +11434,7 @@ function wireEvents() {
       openConnectAiDrawer('skills', { openAddSkill: true });
       return;
     }
-    const heroCmd = parseSkillCommand(q);
-    if (state.aiUsage?.blocked && !(heroCmd && hasFallback(enabledSkills().find((s) => s.name === heroCmd.skill)))) {
-      renderAiMeter();
-      showToast(state.aiUsage.blocked === 'team' ? 'Your team’s AI allowance is used up for this month.' : 'Your AI allowance is used up for this month.');
-      return;
-    }
+    // With the allowance used up it still goes: Workplane answers some questions without AI, and the server refuses the rest.
     input.value = '';
     heroTray?.clear();
     heroMentions?.clear();

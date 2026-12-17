@@ -130,9 +130,12 @@ test('a model that adds the project list to everything: the list goes, its answe
   const wordsOnly = TABLE.filter(([, want]) => want instanceof RegExp && !/overview/.test(want)).map(([p]) => p).filter((p) => !/overview|weather/.test(p));
   const said = 'Maya owns 3 of them, and 12 people use it.';
   await withModel(`${said}\n${BROAD}`, async ({ ask }) => {
+    const direct = [];
     for (const prompt of wordsOnly) {
       const d = await ask(prompt);
-      assert.deepEqual([d.cards, d.reply], [undefined, said], prompt);
+      // Who owns a project and its outputs: Workplane says those itself.
+      if (d.modelUsed === 'none') direct.push(prompt);
+      else assert.deepEqual([d.cards, d.reply], [undefined, said], prompt);
     }
     const last = { card: { card: { title: 'Failed', type: 'list', source: 'projects', where: { status: 'failed' }, fields: ['project'] } } };
     assert.equal((await ask('what is the weather like', last)).cards, undefined, 'after a card too');
@@ -153,7 +156,7 @@ test('a card dropped with nothing said: Workplane answers from what it holds, or
 test('a card for the one project a question names may stay; a wrong figure takes only its own sentence away', async () => {
   const one = `It failed.\nCARD {"title":"Radio","type":"list","source":"projects","where":{"project":"${radio}"},"fields":["project","state"]}`;
   await withModel(one, async ({ ask }) => assert.equal((await ask(`how is ${radio} doing`)).cards[0].total, 1));
-  await withModel('There are 9 of them. The radio one failed.\nCARD {"card":"failed-deploys"}', async ({ ask }) => assert.equal((await ask('which projects failed?')).reply, 'The radio one failed.'));
+  await withModel('There are 9 of them. The radio one failed.\nCARD {"card":"failed-deploys"}', async ({ ask }) => assert.equal((await ask('which projects failed in the workspace?')).reply, 'The radio one failed.'));
 });
 
 test('the card format is sent only when a card could answer, and words get the owners the state leaves out', async () => {
@@ -162,9 +165,9 @@ test('the card format is sent only when a card could answer, and words get the o
     assert.match(sent.at(-1).cardsPrompt, /^## How to answer this[\s\S]*Never guess[\s\S]*Project owners: prod-internal-radio: /);
     await ask('which project costs the most');
     assert.ok(approxTokens(sent.at(-1).cardsPrompt) < 100, String(approxTokens(sent.at(-1).cardsPrompt)));
-    await ask('which projects failed?');
+    await ask('which projects failed in the workspace?');
     assert.match(sent.at(-1).cardsPrompt, /^## Cards/);
-    assert.ok(approxTokens(sent.at(-1).cardsPrompt) <= 563, String(approxTokens(sent.at(-1).cardsPrompt)));
+    assert.ok(approxTokens(sent.at(-1).cardsPrompt) <= 510, String(approxTokens(sent.at(-1).cardsPrompt)));
   });
 });
 

@@ -49,9 +49,10 @@ To show Workplane to someone, an Admin turns on **Customize → Content & layout
 
 watsonx.ai Lite gives the account 300,000 tokens a month. Workplane shares them fairly:
 - **Per person:** each teammate can use up to 30,000 tokens a month by default. Admins change this in the console's settings (config key `aiMonthlyTokensPerPerson`); `0` means no per-person cap.
-- **Team-wide stop:** Ask stops for everyone when the team reaches 300,000 tokens in the month, so the Lite plan is never exceeded. It starts again the next month.
+- **Team-wide stop:** the AI model stops for everyone when the team reaches 300,000 tokens in the month, so the Lite plan is never exceeded. It starts again the next month.
+- **Answers that use no tokens:** Workplane answers plain questions about what it holds by itself, such as "Which projects failed?". They use none of the allowance and still work when it's used up or the AI model can't be reached. [Which ones](#cards-in-ask-and-on-home).
 - **Meter:** a meter under Ask shows how much of your own allowance you've used this month.
-- **What the allowance buys:** next to the allowance in Customize → AI, Admins see "≈ X questions or Y skill runs per person per month", updated as they type. It prices the prompt Ask really sends today (shared workspace context, team notes, the skill's own SKILL.md, each step of a step-by-step skill) plus the reply cap (400 tokens; 1,200 for "More detail"), so it grows with your workspace; once the team has asked questions this month it says "based on your team's last N questions" and moves toward what was actually used. *How this is worked out* lists a plain question's cost and the heaviest skills. Admins only (`GET /api/ai/estimates`, refreshed every 5 minutes; no emails).
+- **What the allowance buys:** next to the allowance in Customize → AI, Admins see "≈ X questions or Y skill runs per person per month", updated as they type. It prices the prompt Ask really sends today (shared workspace context, team notes, the skill's own SKILL.md, each step of a step-by-step skill) plus the reply cap (400 tokens; 1,200 for "More detail"), so it grows with your workspace; it counts only questions that go to the AI model. Once the team has asked some this month it says "based on your team's last N questions" and moves toward what was actually used. *How this is worked out* lists a plain question's cost and the heaviest skills. Admins only (`GET /api/ai/estimates`, refreshed every 5 minutes; no emails).
 
 Agents connected over MCP don't use the allowance: MCP tools read team context and never call watsonx.ai.
 
@@ -94,7 +95,14 @@ Type **@** in the Ask box for a list of what Workplane already has loaded: **Pro
 
 ### Cards in Ask and on Home
 
-Ask a question about your projects, deploys, changes, notices, timers, templates or AI allowance, and the answer can come with a live card: a list, a table, a chart or one number. Workplane fills in every figure from what you're allowed to see. The AI model only proposes which card to show, and Workplane checks it. Anything else, such as who owns a project or what it costs, is answered in words.
+Ask a question about your projects, deploys, changes, notices, timers, templates or AI allowance, and the answer can come with a live card: a list, a table, a chart or one number. Workplane fills in every figure from what you're allowed to see. Anything else, such as what a project costs, is answered in words.
+
+- **Without AI, at once and with no tokens:** Workplane picks the card itself when it understands every word of the question. That covers:
+  - how your projects are doing, and which or how many failed, need attention or are healthy, in one region too
+  - deploys in progress that were started in Workplane
+  - what changed, which timers are ending, the team catalog and its updates, and the AI allowance left
+  - who owns a project you name, and its outputs, in words
+- **With AI:** every other question goes to the AI model, including one that asks for more ("which projects failed and why?"), mentions someone with `@` or comes with a file. The model may propose a card. Workplane checks it, drops any condition you didn't ask for and fills in the figures. This uses tokens from your allowance.
 
 - **Change it:** "only us-south" or "as a chart" changes the card on screen.
 - **Keep it:** **Add to my Home** puts it under Ask on your Home as a chip, such as "3 failed deploys". Select the chip to see the whole card. Admins can also choose **Add to everyone's Home**.

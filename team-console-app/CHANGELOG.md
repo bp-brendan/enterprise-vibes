@@ -2,6 +2,16 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## v2.9.1
+
+- **Plain questions get their card at once, with no AI tokens** ([docs](../docs/team-console.md#cards-in-ask-and-on-home)). Ask "Which projects failed?", "How are our projects doing?" or "List our projects" and Workplane picks the card itself. Before, the AI model sometimes left the card out or said something the data didn't back up.
+  - Who owns a project you name, and what its outputs are, are answered the same way.
+  - These answers still work when the AI allowance is used up or the AI model can't be reached. Questions that need the model are refused as before.
+  - A question that asks for more, such as "which projects failed and why?", still goes to the AI model.
+- **A card from the AI model has only the conditions you asked for.** It could narrow a card to a region nobody mentioned. The instructions it gets are also about 60 tokens shorter.
+- **"How are our projects doing?" shows each state in IBM Cloud's own words,** such as Undeployed, where it said draft.
+- **Tidier answers beside a card:** a code block keeps its end, JSON from your own file stays, a card never shows as raw JSON, and a claim the card can't back up, such as who owns a project, is left out.
+
 ## v2.9.0
 
 - **Ask answers with live cards, and you can keep them on Home** ([docs](../docs/team-console.md#cards-in-ask-and-on-home)). Ask "Which projects failed?" and the answer has a card under it with your team's data. Workplane fills in every figure; the AI model never does.

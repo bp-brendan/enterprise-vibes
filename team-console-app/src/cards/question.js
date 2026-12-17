@@ -112,6 +112,44 @@ export function fits(card, q, last = null) {
   return (narrowed && !(byPlace && q.odd.length)) || (!q.odd.length && !leftOut(q.text, card).some((m) => !TIME.test(m)));
 }
 
+/* ---------- Conditions a model added ---------- */
+const FINE = 'healthy|ok|okay|fine|good|well';
+const TROUBLE = 'problems?|issues?|trouble|wrong|unhealthy|attention|worr\\w+';
+const MOVING = /\b(?:deploying|being deployed|running|progress|validat\w+|approv\w+)\b/;
+/** What in a question asks for each value of a card's fixed fields. */
+const ASKS_FOR = {
+  failed: new RegExp(`\\b(?:fail\\w*|bro[ek]\\w*|errors?|red|${TROUBLE}|${FINE})\\b`), attention: new RegExp(`\\b(?:drift\\w*|yellow|warnings?|${TROUBLE}|${FINE})\\b`),
+  healthy: new RegExp(`\\b(?:green|working|${FINE})\\b`), deploying: MOVING, validating: MOVING, approving: MOVING, draft: /\bdrafts?\b|\bnot deployed\b|\bundeployed\b/, deployed: /\bdeployed\b|\bsucce\w+|\bfinished\b/,
+  projects: /\bprojects?\b/, look: /\b(?:look|themes?|logos?|apps?|shortcuts?|colou?rs?)\b/, notes: /\bnotes?\b|\bbroadcasts?\b/, skills: /\bskills?\b/, catalog: /\bcatalog\b|\btemplates?\b/, people: /\b(?:people|members?|admins?|access|joined|left)\b/, agents: /\bagents?\b|\bmcp\b|\bkeys?\b/, setup: /\b(?:repo|settings?|setup)\b/,
+  oneClick: /\bone.?click\b/, updateAvailable: /\bupdat\w+|\bout of date\b|\bup to date\b|\bnewer\b/
+};
+Object.assign(ASKS_FOR, { red: ASKS_FOR.failed, yellow: ASKS_FOR.attention, green: ASKS_FOR.healthy });
+const PLACES = { 'us-south': /\bdallas\b/, 'us-east': /\bwashington\b/, 'eu-gb': /\blondon\b/, 'eu-de': /\bfrankfurt\b/, 'eu-es': /\bmadrid\b/, 'ca-tor': /\btoronto\b/, 'ca-mon': /\bmontr[eé]al\b/, 'jp-tok': /\btokyo\b/, 'jp-osa': /\bosaka\b/, 'au-syd': /\bsydney\b/, 'br-sao': /\bs[aã]o paulo\b/ };
+const SPAN = /\b(?:today|yesterday|soon|recent\w*|lately|latest|new|hours?|days?|weeks?|months?)\b/;
+
+/**
+ * A model's filters without what nobody asked for: { where, days }. A condition stays when the question has it, when it's
+ * the project the question is about, or when it's on the card a follow-up changes.
+ */
+export function onlyAsked({ where, days }, q, last = null) {
+  const before = q.followUp ? last : null;
+  const asked = (key, value) => {
+    const v = plain(value);
+    if ([before?.where?.[key] ?? []].flat().some((x) => plain(x) === v)) return true;
+    if (key === 'whose') return true; // a choice of whose allowance, not fewer rows
+    if (key === 'region') return hasWord(q.text, v) || Boolean(PLACES[v]?.test(q.text));
+    if (key === 'project' && q.named.some((p) => plain(p.name) === v)) return true;
+    const asks = ASKS_FOR[typeof value === 'boolean' ? key : v];
+    if (asks && ['status', 'stage', 'level', 'kind', 'oneClick', 'updateAvailable'].includes(key)) return asks.test(q.text);
+    return v.split(/[^\p{L}\p{N}]+/u).some((w) => w.length > 2 && hasWord(q.text, w));
+  };
+  const kept = Object.entries(where || {}).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => asked(k, x)) : asked(k, v) ? v : []]).filter(([, v]) => !Array.isArray(v) || v.length);
+  return { where: Object.fromEntries(kept), days: SPAN.test(q.text) || before?.within?.days === days ? days : undefined };
+}
+
+/** Whether a sentence states a fact of a kind this card doesn't hold, such as what a project costs. */
+export const statesMore = (text, card) => TOPICS.some((t) => ['cost', 'security', 'owner'].includes(t.id) && t.re.test(text.toLowerCase()) && !t.holds(card));
+
 /** A sentence that only introduces a card, and says nothing once the card is gone. */
 export const isStub = (text) => !text || (text.length < 120 && !/:\s*\S/.test(text) && (/:\s*$/.test(text) || /^(?:here(?:['’]s| is| are| you| they)\b|these (?:are\b|\w+ \w+)|the following\b|this (?:is|shows|card|list|chart)\b|sure\b|see\b|below\b)/i.test(text.trim()) || /\b(?:below|listed here|shown here)\b/i.test(text)));
 
@@ -139,7 +177,8 @@ function outputsOf(p, text) {
   const kind = outputKind(text);
   const found = kind ? all.filter((o) => kind.key.test(o.key)) : all;
   const rows = (found.length ? found : all).slice(0, 8).map((o) => `- ${o.key}: ${shownValue(o)}`);
-  return [found.length ? `**${p.name}**:` : `**${p.name}** has no ${kind.name} in its outputs. It has:`, '', ...rows].join('\n');
+  const more = (found.length ? found : all).length - rows.length;
+  return [found.length ? `**${p.name}**:` : `**${p.name}** has no ${kind.name} in its outputs. It has:`, '', ...rows, ...(more > 0 ? [`- and ${more} more, in the project’s outputs`] : [])].join('\n');
 }
 /** The kind of output a question wants, or null for any. */
 const outputKind = (text) => (/\burls?\b|\blinks?\b|\bendpoints?\b|\baddress(?:es)?\b|\bhostnames?\b/.test(text) ? { name: 'URL', key: /url|endpoint|host|ingress/i } : /\bip\b/.test(text) ? { name: 'IP address', key: /(?:^|_)ip(?:_|$)/i } : /\bpasswords?\b/.test(text) ? { name: 'password', key: /password/i } : null);
