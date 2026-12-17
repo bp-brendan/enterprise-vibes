@@ -320,6 +320,9 @@ class LocalBackend {
   }
 }
 
+/** A write without an answer by then counts as failed. What it may have done all the same is looked up, or stopped. */
+const WRITE_TIMEOUT_MS = 60_000;
+
 class CosBackend {
   constructor(config, iamClient, fetchImpl = globalThis.fetch) {
     this.endpoint = config.cosEndpoint;
@@ -380,7 +383,9 @@ class CosBackend {
     return { body: Buffer.from(arr), etag: res.headers?.get?.('etag') || null };
   }
 
-  async putObject(key, buffer, contentType = 'application/octet-stream', { ifMatch, ifNoneMatch } = {}) {
+  /** `must`: not at all when the condition can't be checked. */
+  async putObject(key, buffer, contentType = 'application/octet-stream', { ifMatch, ifNoneMatch, must = false } = {}) {
+    if (must && !(this.supportsConditionalWrites && (ifMatch || ifNoneMatch))) throw Object.assign(new Error('No conditional writes'), { code: 'no_conditions' });
     const extra = { 'Content-Type': contentType };
     const conditional = this.supportsConditionalWrites && (ifMatch || ifNoneMatch);
     if (conditional && ifMatch) extra['If-Match'] = ifMatch;
@@ -388,12 +393,13 @@ class CosBackend {
     const res = await this.fetchImpl(this._objectUrl(key), {
       method: 'PUT',
       headers: await this._headers(extra),
-      body: buffer
+      body: buffer,
+      signal: AbortSignal.timeout(WRITE_TIMEOUT_MS)
     });
     if (res.status === 412 && conditional) throw conflictError();
     if (res.status === 501 && conditional) {
       this.supportsConditionalWrites = false;
-      return this.putObject(key, buffer, contentType);
+      return this.putObject(key, buffer, contentType, { must });
     }
     if (!res.ok) await this._fail('PUT', key, res);
     return { etag: res.headers?.get?.('etag') || null };
@@ -435,7 +441,7 @@ class CosBackend {
 const MANIFEST_KEY = '_meta/manifest.json';
 /** What a save is about to put live, there only while it runs: see settleInterrupted. */
 const SAVING_KEY = '_meta/saving.json';
-/** Another instance's save that has been going on for longer than this has broken off. */
+/** Another instance's save that has been going on for longer than this is taken to have broken off, and is stopped. */
 const SAVE_MAY_TAKE_MS = 30_000;
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
@@ -630,51 +636,117 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
   }
 
   /**
-   * Writes one live file only if it is still the object that was read (`live`, null when there was none), so a
-   * refused save never goes live, also when another instance saves at the same time. Returns how to take it back.
+   * The site's files for a save that keeps most of them. A file that another instance's unfinished save has put live
+   * already comes from the current version instead, and goes into `guards`, so this save puts it back.
    */
-  async function putGuarded(safePath, live, buf) {
-    const key = `live/${safePath}`;
-    const mime = getMimeType(safePath);
-    const { etag } = await backend.putObject(key, buf, mime, live ? { ifMatch: live.etag } : { ifNoneMatch: '*' });
-    return async () => {
+  async function loadForSave(manifest) {
+    const files = await loadLiveUnlocked(manifest);
+    const guards = new Map();
+    let note;
+    for (const meta of manifest.files) {
+      const buf = files.get(meta.path);
+      if (!buf || !meta.sha || sha256(buf) === meta.sha) continue;
+      note ??= (await readJson(SAVING_KEY, null)) || {};
+      const live = note.files?.some((f) => f.path === meta.path && f.sha === sha256(buf)) ? await backend.getObjectWithEtag(`live/${meta.path}`) : null;
+      const body = live && await backend.getObject(`versions/${manifest.versionId}/files/${meta.path}`);
+      if (!body) continue;
+      files.set(meta.path, body);
+      guards.set(meta.path, live);
+    }
+    return { files, guards };
+  }
+
+  /**
+   * Writes one live file only if it is still the object that was read (`live`, null when there was none), so a
+   * refused save never goes live, also when another instance saves at the same time.
+   */
+  const putGuarded = (safePath, live, buf) =>
+    backend.putObject(`live/${safePath}`, buf, getMimeType(safePath), live ? { ifMatch: live.etag } : { ifNoneMatch: '*' });
+
+  /**
+   * Was this version committed? After a "no" it can't be any more: the manifest is written again with another ETag, so a
+   * save that is still running, or a write that is still on its way, gets a 409.
+   */
+  async function committedOrStopped(versionId) {
+    for (let tries = 0; tries < 5; tries += 1) {
+      const { value: current, etag } = await readManifestOrThrow();
+      if (!current) return false;
+      if (current.versionId === versionId) return true;
       try {
-        if (!etag) return;
-        if (live) await backend.putObject(key, live.body, mime, { ifMatch: etag });
-        else if ((await backend.getObjectWithEtag(key))?.etag === etag) await backend.deleteObject(key);
+        await writeJson(MANIFEST_KEY, { ...current, settled: crypto.randomUUID() }, { ifMatch: etag, must: true });
+        return false;
       } catch (err) {
-        logError(`Taking back ${key} after a refused save failed`, err); // a newer save may be there already
+        if (err.code === 'no_conditions') return false; // this storage can't stop it
+        if (err.statusCode !== 409) throw err; // else someone saved in between: look again
       }
-    };
+    }
+    throw storageUnavailable(new Error('The manifest kept changing'));
+  }
+
+  /**
+   * Takes back what a save that wasn't committed put live: changed files go back to the current version, new ones are
+   * removed. Only files that still are what that save wrote, and that no other save has written just the same.
+   */
+  async function putBack(saving, left = new Map(saving.files.map((f) => [f.path, f.sha]))) {
+    const unlessChanged = (put) => put.catch((err) => {
+      if (err.statusCode !== 409) throw err;
+      return null; // it's someone else's file now
+    });
+    // left: each file as this save left it (null: removed).
+    // Another save may commit, or write its files, while this goes on: an ETag says what's in a file, not who wrote it,
+    // and a removal has no condition at all. So look again until nothing moves. (Snapshots are there before the note.)
+    for (let round = 0; round < 8; round += 1) {
+      // The note first: a save that finishes in between is then in the manifest.
+      const note = await readJson(SAVING_KEY, null);
+      const { value: current } = await readManifestOrThrow();
+      if (!current) return;
+      let moved = false;
+      for (const f of saving.files) {
+        const now = left.get(f.path);
+        const named = (files) => files?.find((x) => x.path === f.path);
+        const theirs = note && note.versionId !== saving.versionId ? named(note.files) : null;
+        const [want, from] = theirs && (!now || [now, f.sha].includes(theirs.sha)) ? [theirs, note.versionId] : [named(current.files), current.versionId];
+        if (now === (want ? want.sha : null)) continue;
+        const key = `live/${sanitizeRelativePath(f.path)}`;
+        const live = await backend.getObjectWithEtag(key);
+        if ((live ? sha256(live.body) : null) !== now) continue; // someone else's file now
+        const body = want ? await backend.getObject(`versions/${from}/files/${f.path}`) : null;
+        if (want && (!body || sha256(body) === now || !(await unlessChanged(putGuarded(f.path, live, body))))) continue;
+        if (!want) await backend.deleteObject(key);
+        left.set(f.path, body ? sha256(body) : null);
+        moved = true;
+      }
+      if (!moved) return;
+    }
+    throw storageUnavailable(new Error('The site kept changing'));
+  }
+
+  /** Removes the note of a save, unless another save has written its own since. */
+  async function dropNote(versionId) {
+    const note = await readJson(SAVING_KEY, null);
+    if (note && note.versionId === versionId) await backend.deleteObject(SAVING_KEY);
+  }
+
+  /** Takes back a save for good. Once more without its note: until then another save may have kept a file for its sake. */
+  async function undoSave(saving) {
+    const left = new Map(saving.files.map((f) => [f.path, f.sha]));
+    await putBack(saving, left);
+    await dropNote(saving.versionId);
+    await putBack(saving, left);
   }
 
   /**
    * After a save that broke off (storage failed, or the app stopped): if its version was committed there's nothing to do.
-   * If not, the files it put live go back to the current version, and new ones are removed. Only files that still are
-   * what that save wrote are touched. Call it with the lock held.
+   * If not, it can't be any more, and its files are taken back. Call it with the lock held.
    */
   async function settleInterrupted() {
     const saving = await readJson(SAVING_KEY, null);
     if (saving && Array.isArray(saving.files)) {
-      const { value: current } = await readManifestOrThrow();
-      if (current && saving.after === current.versionId && saving.versionId !== current.versionId) {
-        // Another instance may be in the middle of it: the commit decides between its save and ours.
-        if (saving.by !== instanceId && Date.now() - Date.parse(saving.at) < SAVE_MAY_TAKE_MS) return;
-        for (const f of saving.files) {
-          const key = `live/${sanitizeRelativePath(f.path)}`;
-          const was = current.files.find((x) => x.path === f.path);
-          const live = await backend.getObjectWithEtag(key);
-          if (!live || sha256(live.body) !== f.sha || was?.sha === f.sha) continue;
-          if (!was) {
-            await backend.deleteObject(key);
-            continue;
-          }
-          const body = await backend.getObject(`versions/${current.versionId}/files/${f.path}`);
-          if (body) await backend.putObject(key, body, getMimeType(f.path), live.etag ? { ifMatch: live.etag } : undefined);
-        }
-      }
-    }
-    if (saving) await backend.deleteObject(SAVING_KEY);
+      // Another instance may be in the middle of it. A slower one is stopped: it then says that nothing was saved.
+      if (saving.by !== instanceId && Date.now() - Date.parse(saving.at) < SAVE_MAY_TAKE_MS) return;
+      if (await committedOrStopped(saving.versionId)) await dropNote(saving.versionId);
+      else await undoSave(saving);
+    } else if (saving) await backend.deleteObject(SAVING_KEY);
     unsure = false;
   }
 
@@ -756,24 +828,32 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     };
 
     await writeJson(`versions/${versionId}/manifest.json`, manifest);
-    const written = []; // how to take back each guarded file that went live
-    const takeBack = async () => {
-      for (const undo of written.reverse()) await undo();
-    };
     const guarded = [...(meta.guards || [])].filter(([safePath]) => normalized.has(safePath)); // the others are deleted: see 3
+    const saving = { versionId, by: instanceId, at: new Date().toISOString(), files: guarded.map(([p]) => ({ path: p, sha: sha256(normalized.get(p)) })) };
     /** All of the files, or none. What can't be taken back now is put right before the next read or save. */
     const giveUp = async (err) => {
+      const before = unsure;
       unsure = true;
-      await takeBack();
-      await settleInterrupted().catch((e) => logError('Clearing up after a failed save failed', e));
+      try {
+        await undoSave(saving);
+        unsure = before;
+      } catch (e) {
+        logError('Clearing up after a failed save failed', e);
+      }
       throw err;
     };
     if (guarded.length) {
       try {
-        await writeJson(SAVING_KEY, { versionId, after: current.value?.versionId ?? null, by: instanceId, at: new Date().toISOString(), files: guarded.map(([p]) => ({ path: p, sha: sha256(normalized.get(p)) })) });
-        for (const [safePath, live] of guarded) written.push(await putGuarded(safePath, live, normalized.get(safePath)));
+        // One such save at a time: the note of another one stays.
+        await writeJson(SAVING_KEY, saving, { ifNoneMatch: '*' }).catch((err) => {
+          if (err.statusCode === 409) saving.refused = true;
+          throw err;
+        });
+        for (const [safePath, live] of guarded) await putGuarded(safePath, live, normalized.get(safePath));
       } catch (err) {
-        await giveUp(err);
+        if (!saving.refused) await giveUp(err);
+        unsure = true; // whose note is it? The next read or save looks.
+        throw err;
       }
     }
 
@@ -789,7 +869,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       let committed = false;
       if (err.statusCode !== 409) {
         try {
-          committed = (await readManifestOrThrow()).value?.versionId === versionId;
+          committed = await committedOrStopped(versionId);
         } catch {
           unsure = true; // can't tell: the next read or save finds out
           throw err;
@@ -798,7 +878,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       if (!committed) await giveUp(err);
     }
     if (guarded.length) {
-      await backend.deleteObject(SAVING_KEY).catch((err) => {
+      await dropNote(versionId).catch((err) => {
         unsure = true;
         logError('Removing the note of a finished save failed', err);
       });
@@ -807,18 +887,21 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     // 3. Best-effort removal of live objects no longer in the workspace.
     try {
       const existingLiveKeys = await backend.listKeys('live/');
+      const gone = [];
       for (const key of existingLiveKeys) {
         const rel = key.slice('live/'.length);
         if (!normalized.has(rel)) {
           try {
             await backend.deleteObject(key);
+            gone.push({ path: rel, sha: null });
           } catch (err) {
             logError(`Stale live object cleanup failed for ${key}`, err);
           }
         }
       }
+      if (gone.length) await putBack({ versionId, files: gone }); // what another save has added since
     } catch (err) {
-      logError('Stale live object listing failed', err);
+      logError('Stale live object cleanup failed', err);
     }
 
     // 4. Version history + best-effort snapshot pruning (never fails the save).
@@ -891,7 +974,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       if (unsure) await settleInterrupted(); // never on top of half a save
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
-      const files = await loadLiveUnlocked(current.value);
+      const { files, guards: halfSaved } = await loadForSave(current.value);
       const guards = new Map();
       for (const safePath of shas.size || changes.size > 1 ? changes.keys() : []) {
         // The object itself, like GET /api/site/file: a deleted file's object can outlive the manifest.
@@ -901,6 +984,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
           throw Object.assign(httpError(409, `${safePath} changed since you read it, so nothing was saved. Read it again first.`), { code: 'file_changed' });
         }
       }
+      if (guards.size) for (const [safePath, live] of halfSaved) if (!guards.has(safePath)) guards.set(safePath, live);
       for (const [safePath, buf] of changes) {
         if (buf === null) files.delete(safePath);
         else files.set(safePath, buf);
@@ -927,7 +1011,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       if (unsure) await settleInterrupted();
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
-      const files = await loadLiveUnlocked(current.value);
+      const { files } = await loadForSave(current.value);
       if (!files.has(safePath)) {
         throw httpError(404, `File not found: ${safePath}`);
       }
