@@ -18,7 +18,7 @@ variable "prefix" {
 
 variable "region" {
   type        = string
-  description = "IBM Cloud region for every regional resource (Code Engine, App ID, the COS bucket, watsonx.ai). Limited to regions offering Code Engine, App ID and watsonx.ai Lite. IBM Cloud has no per-user or per-project default region that Terraform or the catalog can read, so this defaults to us-south."
+  description = "IBM Cloud region for every regional resource (Code Engine, the COS bucket, watsonx.ai and, when used, App ID). Limited to regions offering Code Engine, App ID and watsonx.ai Lite. IBM Cloud has no per-user or per-project default region that Terraform or the catalog can read, so this defaults to us-south."
   default     = "us-south"
 
   validation {
@@ -29,12 +29,24 @@ variable "region" {
 
 variable "admin_email" {
   type        = string
-  description = "Email of the single Studio owner created in App ID. Leave blank to use the email in the deploying IAM token. If there is none (service ID or trusted profile authentication), no App ID user is created at deploy time: open the one-time studio_launch_url and claim sign-in with your email in the Studio, which then creates the App ID user."
+  description = "Email of the single Studio owner. Leave blank to use the email in the deploying IAM token. If there is none (service ID or trusted profile authentication), open the one-time studio_launch_url and set up sign-in with your email in the Studio. With signin_method = 'app-id' this is also the owner's App ID user."
   default     = null
 
   validation {
     condition     = var.admin_email == null || trimspace(coalesce(var.admin_email, " ")) == "" || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", trimspace(coalesce(var.admin_email, " "))))
     error_message = "admin_email must be a valid email address (or left blank to auto-detect it from your IAM token)."
+  }
+}
+
+variable "signin_method" {
+  type        = string
+  description = "How people sign in. 'passkey' (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), checked by the studio itself, with no extra IBM Cloud service. 'app-id': IBM Cloud App ID, for company SSO (SAML), Google or email and password. From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier). App ID is also used, whatever this says, when any sso_idp_* input is set or existing_appid_instance_crn is given. UPDATING a deployment that signs in with App ID: the default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup; set 'app-id' before you deploy the update to keep it. Any change of method issues a new one-time studio_launch_url, and invited colleagues need a new invite."
+  default     = "passkey"
+  nullable    = false
+
+  validation {
+    condition     = contains(["passkey", "app-id"], var.signin_method)
+    error_message = "signin_method must be one of: passkey, app-id."
   }
 }
 
@@ -185,7 +197,7 @@ variable "enable_vibes_data" {
 
 variable "colleague_access" {
   type        = string
-  description = "Who besides you can sign in to USE the hosted tools (never the Studio). 'none' (default): only you. 'invite': you invite colleagues by email in the Studio's People panel; App ID emails each of them a link to set a password (App ID graduated tier: the first 1,000 authentication events and 1,000 users a month are free). Combine with share_mode = 'users'. Keeps an App ID Writer access policy for the Studio's trusted profile so it can create and remove those App ID users."
+  description = "Who besides you can sign in to USE the hosted tools (never the Studio). 'none' (default): only you. 'invite': you invite colleagues by email address in the Studio's People panel. With passkeys, each invite is a one-time link, good for 7 days, that you copy and send; the colleague opens it and creates a passkey. With signin_method = 'app-id', App ID emails them a link to set a password, and the Studio's trusted profile keeps an App ID Writer access policy to create and remove those users. Combine with share_mode = 'users'."
   default     = "none"
 
   validation {
@@ -213,7 +225,7 @@ variable "existing_cloudant_instance_crn" {
 
 variable "existing_appid_instance_crn" {
   type        = string
-  description = "Already have an App ID instance? Paste its CRN. A new application and owner user are added to it. Its tenant-wide settings (Cloud Directory, Google/Facebook sign-in, login theme, redirect URLs) are left alone unless manage_existing_appid_settings is true. When they are left alone, add the appid_callback_url output to App ID > Manage authentication > Authentication settings > Web redirect URLs yourself after deploy, and make sure Cloud Directory is enabled with self sign-up turned off."
+  description = "Already have an App ID instance? Paste its CRN; sign-in then uses App ID, whatever signin_method says. A new application and owner user are added to it. Its tenant-wide settings (Cloud Directory, Google/Facebook sign-in, login theme, redirect URLs) are left alone unless manage_existing_appid_settings is true. When they are left alone, add the appid_callback_url output to App ID > Manage authentication > Authentication settings > Web redirect URLs yourself after deploy, and make sure Cloud Directory is enabled with self sign-up turned off."
   default     = null
 }
 
@@ -243,8 +255,8 @@ variable "enable_cbr" {
 
 variable "cbr_enforcement_mode" {
   type        = string
-  description = "Context-Based Restrictions (CBR) rule mode for the site bucket: 'report' (default: logs what would be blocked, blocks nothing), 'enabled' (blocks access from outside Code Engine, Schematics and allowed_admin_ips; the apps switch to the COS direct endpoint), or 'disabled'."
-  default     = "report"
+  description = "Context-Based Restrictions (CBR) rule mode for the site bucket: 'enabled' (default: blocks access from outside Code Engine, Schematics and allowed_admin_ips; the apps use the COS direct endpoint), 'report' (logs what would be blocked, blocks nothing), or 'disabled'. Running Terraform on your own computer? Put its IP in allowed_admin_ips first."
+  default     = "enabled"
 
   validation {
     condition     = contains(["report", "enabled", "disabled"], var.cbr_enforcement_mode)
@@ -260,25 +272,25 @@ variable "allowed_admin_ips" {
 
 variable "rotate_bootstrap_token" {
   type        = string
-  description = "Change this to any new value (for example today's date) to issue a new one-time studio_launch_url on the next deploy, even if the old link was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Leave null to keep the current link. Don't clear it afterwards: that issues a new link too."
+  description = "Change this to any new value (for example today's date) to issue a new one-time studio_launch_url on the next deploy, even if the old link was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when you lost every device with your passkey. Leave null to keep the current link. Don't clear it afterwards: that issues a new link too."
   default     = null
 }
 
 variable "owner_claim_window_open" {
   type        = bool
-  description = "Only matters when no owner email is known at deploy time. true (default): the Studio's trusted profile holds an App ID Writer policy so the first-run owner claim can create your App ID user. Set false after you have claimed sign-in to remove that policy."
+  description = "Only used with signin_method = 'app-id', when no owner email is known at deploy time. true (default): the Studio's trusted profile holds an App ID Writer policy so the first-run owner claim can create your App ID user. Set false after you have claimed sign-in to remove that policy."
   default     = true
 }
 
 variable "rotate_admin_password" {
   type        = string
-  description = "Change this to any new value (for example today's date) to replace the password on the owner's App ID user with a new random one that nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Afterwards sign in with Google, or set a new password from the emailed link. Leave null to keep the current password. Don't clear it afterwards: that replaces the password again."
+  description = "Only used with signin_method = 'app-id'. Change this to any new value (for example today's date) to replace the password on the owner's App ID user with a new random one that nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Afterwards sign in with Google, or set a new password from the emailed link. Leave null to keep the current password. Don't clear it afterwards: that replaces the password again."
   default     = null
 }
 
 variable "owner_signin" {
   type        = string
-  description = "How you sign in to your studio. 'both' (default): Google (if you use Google for IBM Cloud) or your email and password. 'google': Google only is offered and no set-your-password email is sent; Forgot password? on the App ID sign-in page still works as a fallback. 'password': email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages (new instances, or manage_existing_appid_settings = true); without google_client_id it uses IBM's shared development credentials, limited to 20 Google sign-ins a day."
+  description = "Only used with signin_method = 'app-id': how you sign in to your studio with App ID. 'both' (default): Google (if you use Google for IBM Cloud) or your email and password. 'google': Google only is offered and no set-your-password email is sent; Forgot password? on the App ID sign-in page still works as a fallback. 'password': email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages (new instances, or manage_existing_appid_settings = true); without google_client_id it uses IBM's shared development credentials, limited to 20 Google sign-ins a day."
   default     = "both"
 
   validation {
@@ -289,7 +301,7 @@ variable "owner_signin" {
 
 variable "google_client_id" {
   type        = string
-  description = "Optional. Client ID of your own Google OAuth client (Google Cloud console > APIs & Services > Credentials > OAuth client ID, type Web application), used instead of IBM's shared development credentials. Register the google_oauth_redirect_uri output as an authorized redirect URI. Set together with google_client_secret. Leave null to use IBM's credentials."
+  description = "Optional, only with signin_method = 'app-id'. Client ID of your own Google OAuth client (Google Cloud console > APIs & Services > Credentials > OAuth client ID, type Web application), used instead of IBM's shared development credentials. Register the google_oauth_redirect_uri output as an authorized redirect URI. Set together with google_client_secret. Leave null to use IBM's credentials."
   default     = null
   sensitive   = true
 }
@@ -308,17 +320,18 @@ variable "google_client_secret" {
 
 variable "owner_mfa" {
   type        = bool
-  description = "true: password sign-ins also ask for a 6-digit code sent to your email (App ID Cloud Directory multifactor authentication, email channel). Google sign-ins are not affected (use Google's own 2-Step Verification). Only applied to App ID instances this deployment manages. Note: App ID bills MFA as advanced security events, which are not in the free allowance. Default false."
+  description = "Only used with signin_method = 'app-id'. true: password sign-ins also ask for a 6-digit code sent to your email (App ID Cloud Directory multifactor authentication, email channel). Google sign-ins are not affected (use Google's own 2-Step Verification). Only applied to App ID instances this deployment manages. Note: App ID bills MFA as advanced security events, on top of its instance price. Default false."
   default     = false
 }
 
 variable "resend_owner_password_email" {
   type        = string
-  description = "Change this to any new value (for example today's date) to email the owner a new set-your-password link on the next deploy. The first email is sent automatically when the owner's App ID user is created. Not used when owner_signin is 'google'. Leave null otherwise."
+  description = "Only used with signin_method = 'app-id'. Change this to any new value (for example today's date) to email the owner a new set-your-password link on the next deploy. The first email is sent automatically when the owner's App ID user is created. Not used when owner_signin is 'google'. Leave null otherwise."
   default     = null
 }
 
-# Company SSO (SAML 2.0), optional. All empty by default: the deploy stays one-click and adds nothing. Set the
+# Company SSO (SAML 2.0), optional. All empty by default: the deploy stays one-click and adds nothing. Setting any
+# sso_idp_* input makes sign-in use App ID (local.signin_method). Set the
 # identity provider's metadata XML (or its entity ID, sign-in URL and signing certificate) to add a company
 # sign-in button to App ID; clear them to remove it. Only applied to App ID instances this deployment manages.
 # The same settings are also available as a separate catalog product (solutions/saml-sso); use one or the other.
@@ -331,7 +344,7 @@ variable "sso_display_name" {
 
 variable "sso_idp_metadata_xml" {
   type        = string
-  description = "Turns on company SSO: paste your identity provider's SAML 2.0 metadata XML (the whole document, not its URL). The entity ID, sign-in URL and signing certificates are read from it. Empty (default): SSO off. Clearing it (and sso_idp_entity_id) turns SSO off again. See docs/sso.md."
+  description = "Turns on company SSO, which needs App ID, so sign-in switches to App ID whatever signin_method says (From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier)). Paste your identity provider's SAML 2.0 metadata XML (the whole document, not its URL). The entity ID, sign-in URL and signing certificates are read from it. Empty (default): SSO off. Clearing it (and sso_idp_entity_id) turns SSO off again. See docs/sso.md."
   default     = ""
   nullable    = false
 }

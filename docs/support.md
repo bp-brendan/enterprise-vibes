@@ -9,7 +9,7 @@ This covers both products in this repository: **Enterprise Vibes Clubhouse** and
 | Area | Who supports it | How to get help |
 | --- | --- | --- |
 | The Clubhouse and Workplane apps, their deployable architectures (Terraform, catalog inputs) and the Workplane broker | Best Practice | Email **hello@madewithbestpractice.com** or open a [GitHub Issue](https://github.com/bp-brendan/enterprise-vibes/issues) |
-| The IBM Cloud services they run on (Code Engine, Cloud Object Storage, App ID, watsonx.ai, watsonx Orchestrate, Cloudant, Private Catalog, IAM, Projects, Schematics) | IBM, under your IBM Cloud account terms | Open an [IBM Cloud Support case](https://cloud.ibm.com/unifiedsupport/supportcenter) |
+| The IBM Cloud services they run on (Code Engine, Cloud Object Storage, App ID when you use it, watsonx.ai, watsonx Orchestrate, Cloudant, Private Catalog, IAM, Projects, Schematics) | IBM, under your IBM Cloud account terms | Open an [IBM Cloud Support case](https://cloud.ibm.com/unifiedsupport/supportcenter) |
 | The DevSecOps add-on's toolchains (IBM's DevSecOps Application Lifecycle Management deployable architecture) | IBM | IBM Cloud Support case |
 
 When an IBM Cloud call fails, Workplane shows Admins IBM's **transaction ID** (and request ID when there is one). Copy it into the IBM Cloud Support case: it lets IBM find the failing call.

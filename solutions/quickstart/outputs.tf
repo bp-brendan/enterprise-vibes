@@ -1,7 +1,7 @@
 # Open your studio: IBM Cloud Projects shows next_steps_text and the next_step_* links (below) as the
 # deployment's "Next steps".
 output "studio_url" {
-  description = "Open your studio: where you build, upload and share your site. Bookmark it. First visit: open the sensitive studio_launch_url output instead, which signs you in once without a password. After that, sign in here as the owner (admin_email, normally the deploying IBM Cloud user's email) with Google or your App ID password."
+  description = "Open your studio: where you build, upload and share your site. Bookmark it. First visit: open the sensitive studio_launch_url output instead, where you create your passkey (Face ID, Touch ID, security key or device PIN). After that, sign in here with your passkey, or through App ID when signin_method is app-id."
   value       = "${ibm_code_engine_app.studio.endpoint}/studio"
 }
 
@@ -21,23 +21,29 @@ output "hosted_site_url" {
 }
 
 output "studio_launch_url" {
-  description = "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. In IBM Cloud Projects, open the configuration's Outputs and reveal it; after it is used, sign in at studio_url. It works once and expires 7 days after it was issued. Used or expired? Set rotate_bootstrap_token to a new value and deploy for a fresh one."
-  value       = "${ibm_code_engine_app.studio.endpoint}/auth/bootstrap?token=${random_password.bootstrap_token.result}"
-  sensitive   = true
+  description = "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with signin_method = app-id it signs you in once, without a password). In IBM Cloud Projects, open the configuration's Outputs and reveal it; after it is used, sign in at studio_url. It works once and expires 7 days after it was issued. A change of sign-in method issues a new one. Used, expired, or lost every device with your passkey? Set rotate_bootstrap_token to a new value and deploy for a fresh one."
+  # With passkeys the token is in the fragment, which browsers never send, so it stays out of request logs.
+  value     = local.use_appid ? "${ibm_code_engine_app.studio.endpoint}/auth/bootstrap?token=${random_password.bootstrap_token.result}" : "${ibm_code_engine_app.studio.endpoint}/auth/passkey#launch=${random_password.bootstrap_token.result}"
+  sensitive = true
+}
+
+output "signin_method" {
+  description = "How people sign in to this deployment: passkey or app-id. It is app-id when signin_method says so, when a company SSO input is set, or when an existing App ID instance is reused."
+  value       = local.signin_method
 }
 
 output "appid_callback_url" {
-  description = "App ID redirect (callback) URL of the Studio. Registered automatically unless an existing App ID instance is reused with manage_existing_appid_settings = false; then add it to the instance's web redirect URLs yourself."
-  value       = "${ibm_code_engine_app.studio.endpoint}/auth/callback"
+  description = "Only with App ID sign-in (empty with passkeys): App ID redirect (callback) URL of the Studio. Registered automatically unless an existing App ID instance is reused with manage_existing_appid_settings = false; then add it to the instance's web redirect URLs yourself."
+  value       = local.use_appid ? "${ibm_code_engine_app.studio.endpoint}/auth/callback" : ""
 }
 
 output "google_oauth_redirect_uri" {
-  description = "Only needed for your own Google OAuth client (google_client_id / google_client_secret): add this URI to the client's Authorized redirect URIs in the Google Cloud console. It is App ID's Google callback for this instance."
-  value       = coalesce(try(ibm_appid_idp_google.owner[0].redirect_url, ""), local.google_oauth_redirect_uri)
+  description = "Only needed with App ID sign-in (empty with passkeys) and your own Google OAuth client (google_client_id / google_client_secret): add this URI to the client's Authorized redirect URIs in the Google Cloud console. It is App ID's Google callback for this instance."
+  value       = !local.use_appid ? "" : coalesce(try(ibm_appid_idp_google.owner[0].redirect_url, ""), local.google_oauth_redirect_uri)
 }
 
 output "admin_email" {
-  description = "Owner email provisioned in App ID (empty when none was known at deploy time; the owner claims sign-in in the Studio)."
+  description = "Email of the studio's owner (empty when none was known at deploy time; the owner sets it up in the Studio)."
   value       = local.resolved_admin_email
 }
 
@@ -57,7 +63,7 @@ output "trusted_profile_id" {
 }
 
 output "cbr_rule_id" {
-  description = "Context-Based Restrictions (CBR) rule ID covering the site bucket (report-only unless cbr_enforcement_mode is 'enabled'). Empty when enable_cbr is false."
+  description = "Context-Based Restrictions (CBR) rule ID covering the site bucket (enforced unless cbr_enforcement_mode says otherwise). Empty when enable_cbr is false."
   value       = var.enable_cbr ? ibm_cbr_rule.cos_guard[0].id : ""
 }
 
@@ -94,27 +100,29 @@ output "design_mode" {
 # Post-deploy "next steps" outputs, shown by IBM Cloud Projects (same names as terraform-ibm-modules DAs).
 output "next_steps_text" {
   description = "Short next step shown in IBM Cloud Projects. The full guide is the getting_started output."
-  value       = "Open your studio. First visit, within 7 days: use the sensitive studio_launch_url output to sign in once (later, rotate_bootstrap_token issues a new one). More in the getting_started output."
+  value       = local.use_appid ? "Open your studio. First visit, within 7 days: use the sensitive studio_launch_url output to sign in once (later, rotate_bootstrap_token issues a new one). More in the getting_started output." : "Open your studio. First visit, within 7 days: open the sensitive studio_launch_url output and create your passkey (Face ID, Touch ID, security key or device PIN). Later, rotate_bootstrap_token issues a new link. More in the getting_started output."
 }
 
 output "getting_started" {
   description = "Full first-run guide (sign-in, sharing, data, backups). The short version is next_steps_text."
   value = join("\n", compact([
     "Your Enterprise Vibes Clubhouse studio is ready.",
-    "1. For your first visit, open the studio_launch_url output (marked sensitive: reveal it in the Outputs list). It signs you in once without a password and expires after 7 days. Can't get in later? Change the hidden input rotate_bootstrap_token to any new value and deploy for a new link.",
+    "1. For your first visit, open the studio_launch_url output (marked sensitive: reveal it in the Outputs list). ${local.use_appid ? "It signs you in once without a password and expires after 7 days." : "Create your passkey there (Face ID, Touch ID, security key or device PIN). The link works once, for 7 days."} Can't get in later? Change the hidden input rotate_bootstrap_token to any new value and deploy for a new link.",
     "2. Bookmark your studio: ${ibm_code_engine_app.studio.endpoint}/studio",
-    local.owner_email_known ? (
+    !local.use_appid ? "3. Later, sign in with your passkey. Add a second one on another device, so a lost device never locks you out." : local.owner_email_known ? (
       var.owner_signin == "google" ? "3. Later, sign in with Google as ${local.resolved_admin_email}." :
       var.owner_signin == "password" ? "3. Check your email (and spam) for a link to set your password, then sign in with ${local.resolved_admin_email} and that password." :
       "3. Check your email (and spam) for a link to set your password, or sign in with Google. Your studio sign-in is ${local.resolved_admin_email}."
     ) : "3. No owner email was found at deploy time, so after the launch link the studio asks for your email once and sets up your App ID sign-in. Later sign-ins use App ID with that email. After setting up sign-in, set owner_claim_window_open = false and deploy.",
     local.effective_share_mode == "users" ? "4. Sharing is 'users': your tools at ${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/ open only for people who sign in (you and the colleagues you invite). Share links from the studio's Share button still work for anyone who has one." : "4. Sharing is '${local.effective_share_mode}'. Hosted pages run on their own address (${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}); create and revoke share links with the studio's Share button.",
-    local.colleague_invite ? "Invite colleagues in the studio's People panel: App ID emails each one a link to set a password (from IBM's sender, so ask them to check spam)${var.owner_signin == "password" ? "" : ", or they can sign in with Google using the invited address"}. Colleagues can use your hosted tools but can never open the studio. App ID's first 1,000 sign-in events and 1,000 users a month are free." : "",
+    local.colleague_invite && !local.use_appid ? "Invite colleagues in the studio's People panel: each invite is a one-time link, good for 7 days, that you copy and send yourself (no email goes out). Your colleague opens it and creates a passkey. Colleagues can use your hosted tools but can never open the studio." : "",
+    local.colleague_invite && local.use_appid ? "Invite colleagues in the studio's People panel: App ID emails each one a link to set a password (from IBM's sender, so ask them to check spam)${var.owner_signin == "password" ? "" : ", or they can sign in with Google using the invited address"}. Colleagues can use your hosted tools but can never open the studio." : "",
     local.data_enabled ? "Vibes Data is on: hosted pages save data with <script src=\"_data/client.js\"></script> (relative path). Create collections and their access rules in the studio's Data panel. Data lives in the Cloudant database ${local.cloudant_db_name}${var.cloudant_plan == "lite" ? " (Lite: 1 GB, about 10 writes and 20 reads a second; IBM may delete Lite instances after 30 days without activity)" : ""}; Export ZIP includes it as _vibes/data.json." : "",
     var.enable_watsonx_ai ? "5. The Vibe assistant uses watsonx.ai Granite (300,000 free tokens a month)." : "5. watsonx.ai is turned off (enable_watsonx_ai = false), so the Vibe assistant is unavailable.",
     local.data_enabled ? "6. Back up often: IBM may delete Lite services after 30 days without development activity. Export ZIP in the studio saves the site and your data; upload it again to restore the site, and use Data > Restore for the data. The Versions list covers site rollbacks." : "6. Back up often: IBM may delete Lite services after 30 days without development activity. Use Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and the Versions list for rollbacks.",
     "Before you undeploy: deployments in one account share its free Lite instances. Undeploying the deployment that created an instance deletes everything in it, including other deployments' sites and data, so export first and undeploy that one last. ${try("${module.watsonx_project[0].undeploy_note} ", "")}${local.create_watsonx_ai ? "The account-wide watsonx setting force_account_scope, which watsonx.ai setup turned on, stays on. " : ""}See https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/undeploy.md",
-    local.manage_appid_settings ? "" : "7. You reused an existing App ID instance without letting this deployment manage it: add ${ibm_code_engine_app.studio.endpoint}/auth/callback to that instance's web redirect URLs.",
+    local.use_appid ? "You sign in with App ID. From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier). Passkeys need no App ID: set signin_method = passkey, with no company SSO input and no existing App ID instance." : "",
+    !local.use_appid || local.manage_appid_settings ? "" : "7. You reused an existing App ID instance without letting this deployment manage it: add ${ibm_code_engine_app.studio.endpoint}/auth/callback to that instance's web redirect URLs.",
     var.design_system == "carbon" ? "Carbon mode is on: the studio and connected agents build pages from IBM Carbon components, and every save is checked (${var.design_enforcement == "enforce" ? "pages with errors are refused" : var.design_enforcement == "off" ? "checks are turned off" : "problems are listed, saves still go through"})." : "",
     local.sso_enabled ? "Company SSO is on: give your identity provider the sso_sp_metadata output (App ID's service provider metadata), with NameID format emailAddress and signed assertions. Then the App ID sign-in page shows '${module.saml_sso[0].display_name}'. Only the emails your studio allows can get in. See docs/sso.md." : (local.sso_requested ? "Company SSO inputs are set but were not applied: this deployment does not manage the existing App ID instance (set manage_existing_appid_settings = true)." : ""),
   ]))
@@ -151,12 +159,12 @@ output "vibes_data_database" {
 }
 
 output "appid_tenant_id" {
-  description = "GUID (tenant ID) of the App ID instance that signs people in. The Company SSO (SAML) product reads it."
+  description = "GUID (tenant ID) of the App ID instance that signs people in (empty with passkeys: set signin_method = app-id first). The Company SSO (SAML) product reads it."
   value       = local.appid_guid
 }
 
 output "appid_region" {
-  description = "Region of the App ID instance. The Company SSO (SAML) product reads it."
+  description = "Region of the App ID instance (empty with passkeys). The Company SSO (SAML) product reads it."
   value       = local.appid_region
 }
 

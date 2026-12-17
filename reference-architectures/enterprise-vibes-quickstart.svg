@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 938" width="1440" height="938" role="img" aria-labelledby="t d">
 <title id="t">Enterprise Vibes Clubhouse · Quickstart</title>
-<desc id="d">What happens in the Quickstart. 1: You sign in; only your email can. 2: You build in your studio, ask the AI helper, or paste one Agent Connect prompt into your own AI agent. 3: Every change stores your site and a version in your files. 4: Visitors open your website on its own address. The studio and website are Code Engine apps, sign-in is App ID, files are in Cloud Object Storage (Lite) and the AI helper is watsonx.ai Lite. Everything runs in your IBM Cloud account, $0 on free plans.</desc>
+<desc id="d">What happens in the Quickstart. 1: You sign in with your passkey; only you can. 2: You build in your studio, ask the AI helper, or paste one Agent Connect prompt into your own AI agent. 3: Every change stores your site and a version in your files. 4: Visitors open your website on its own address. The studio and website are Code Engine apps, the studio checks your passkey itself, files are in Cloud Object Storage (Lite) and the AI helper is watsonx.ai Lite. Everything runs in your IBM Cloud account, $0 on free plans.</desc>
 <defs><style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}.h1{font-size:30px;font-weight:700;fill:#161616}.lead{font-size:19px;fill:#525252}.t{font-size:20px;font-weight:700;fill:#161616}.b{font-size:17px;fill:#393939}.s{font-size:16px;fill:#525252}.who{font-size:19px;font-weight:700;fill:#161616}.zone{font-size:18px;font-weight:700;fill:#0f62fe}.lab{font-size:16px;font-weight:700;fill:#161616;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}.labd{font-size:16px;font-weight:600;fill:#525252;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}.num{font-size:15px;font-weight:700;fill:#fff}.leg{font-size:16px;fill:#393939}.tag{font-size:14px;font-weight:700;fill:#525252;letter-spacing:.5px}.pill{font-size:16px;font-weight:700;fill:#0e6027}</style>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#161616"/></marker>
 <marker id="as" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="#161616"/></marker>
@@ -39,9 +39,9 @@
 <rect width="360" height="130" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
 <path d="M0 12 a12 12 0 0 1 12 -12 h336 a12 12 0 0 1 12 12 v-5 h-360 z" fill="#da1e28"/>
 <text x="20" y="38" class="t">Sign-in (only you)</text>
-<text x="20" y="66" class="b">Locked to your email</text>
+<text x="20" y="66" class="b">With your face, finger or PIN</text>
 <line x1="20" y1="89" x2="340" y2="89" stroke="#e0e0e0"/>
-<text x="20" y="114" class="s">App ID</text>
+<text x="20" y="114" class="s">Passkey · built into the studio</text>
 </g>
 <g transform="translate(560,360)">
 <rect width="360" height="170" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
@@ -109,7 +109,7 @@
 <rect x="40" y="790" width="1360" height="124" rx="12" fill="#f4f4f4"/>
 <circle cx="70" cy="819" r="12" fill="#0f62fe"/>
 <text x="70" y="824" text-anchor="middle" class="num" style="font-size:13px">1</text>
-<text x="92" y="824" class="leg">You sign in (only your email can)</text>
+<text x="92" y="824" class="leg">You sign in with your passkey (only you can)</text>
 <circle cx="590" cy="819" r="12" fill="#0f62fe"/>
 <text x="590" y="824" text-anchor="middle" class="num" style="font-size:13px">2</text>
 <text x="612" y="824" class="leg">Build in the studio, ask the AI, or use your agent</text>

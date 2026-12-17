@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 938" width="1440" height="938" role="img" aria-labelledby="t d">
 <title id="t">Workplane · Quickstart</title>
-<desc id="d">What happens in the Workplane Quickstart. 1: Your team opens Workplane and signs in. 2: Everyone sees the team's apps and shortcuts, projects and outputs, and Team Notes and Skills. 3: Anyone can ask the AI assistant. 4: Your coding agent connects through Connect AI: one prompt gives it the Agent Kit, Team Skills and a read-only MCP server. Optionally, a GitHub repo holds the settings as code: everyday edits sync in the background and governed changes become pull requests. Workplane is a Code Engine app with App ID sign-in and roles in IAM access groups; notes and skills are kept in Cloud Object Storage (Lite), projects in IBM Cloud Projects and the Team Catalog, and the assistant uses watsonx.ai Lite. $0 on free plans.</desc>
+<desc id="d">What happens in the Workplane Quickstart. 1: Your team opens Workplane and signs in with passkeys. 2: Everyone sees the team's apps and shortcuts, projects and outputs, and Team Notes and Skills. 3: Anyone can ask the AI assistant. 4: Your coding agent connects through Connect AI: one prompt gives it the Agent Kit, Team Skills and a read-only MCP server. Optionally, a GitHub repo holds the settings as code: everyday edits sync in the background and governed changes become pull requests. Workplane is a Code Engine app with built-in passkey sign-in and roles in IAM access groups; notes and skills are kept in Cloud Object Storage (Lite), projects in IBM Cloud Projects and the Team Catalog, and the assistant uses watsonx.ai Lite. $0 on free plans.</desc>
 <defs><style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}.h1{font-size:30px;font-weight:700;fill:#161616}.lead{font-size:19px;fill:#525252}.t{font-size:20px;font-weight:700;fill:#161616}.b{font-size:17px;fill:#393939}.s{font-size:16px;fill:#525252}.who{font-size:19px;font-weight:700;fill:#161616}.zone{font-size:18px;font-weight:700;fill:#0f62fe}.lab{font-size:16px;font-weight:700;fill:#161616;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}.labd{font-size:16px;font-weight:600;fill:#525252;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}.num{font-size:15px;font-weight:700;fill:#fff}.leg{font-size:16px;fill:#393939}.tag{font-size:14px;font-weight:700;fill:#525252;letter-spacing:.5px}.pill{font-size:16px;font-weight:700;fill:#0e6027}</style>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#161616"/></marker>
 <marker id="as" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="#161616"/></marker>
@@ -47,7 +47,7 @@
 <text x="20" y="158" class="b">Status Pulse shows what</text>
 <text x="20" y="181" class="b">needs attention now.</text>
 <line x1="20" y1="513" x2="360" y2="513" stroke="#e0e0e0"/>
-<text x="20" y="538" class="s">Code Engine app · App ID sign-in</text>
+<text x="20" y="538" class="s">Code Engine app · passkeys</text>
 <text x="20" y="559" class="s">IAM access groups</text>
 </g>
 <rect x="580" y="400" width="340" height="130" rx="8" fill="#f2f6ff" stroke="#0f62fe" stroke-width="1.5"/>
@@ -115,7 +115,7 @@
 <rect x="40" y="790" width="1360" height="124" rx="12" fill="#f4f4f4"/>
 <circle cx="70" cy="819" r="12" fill="#0f62fe"/>
 <text x="70" y="824" text-anchor="middle" class="num" style="font-size:13px">1</text>
-<text x="92" y="824" class="leg">Your team opens Workplane and signs in</text>
+<text x="92" y="824" class="leg">Your team signs in to Workplane with passkeys</text>
 <circle cx="590" cy="819" r="12" fill="#0f62fe"/>
 <text x="590" y="824" text-anchor="middle" class="num" style="font-size:13px">2</text>
 <text x="612" y="824" class="leg">See apps, projects, notes and skills</text>
@@ -129,5 +129,5 @@
 <text x="1206" y="824" class="leg">people and agents</text>
 <line x1="1150" y1="849" x2="1194" y2="849" stroke="#6f6f6f" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ad)"/>
 <text x="1206" y="854" class="leg">behind the scenes</text>
-<text x="70" y="888" class="s">No cloud keys are stored: the app reaches only its own groups, sign-in, bucket, projects and Team Catalog.</text>
+<text x="70" y="888" class="s">No cloud keys are stored: the app reaches only its own groups, bucket, projects and Team Catalog.</text>
 </svg>

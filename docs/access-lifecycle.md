@@ -72,7 +72,7 @@ To find both, look in **Manage → Access (IAM)** for anyone with Editor or high
 
 ## Spin up
 
-1. **Sign in.** The person signs in through App ID. Workplane checks that their email is in the Users or Admins group, and refuses everyone else.
+1. **Sign in.** The person signs in with a passkey (or through App ID, when `signin_method` is `app-id`). Workplane checks that their email is in the Users or Admins group, and refuses everyone else.
 2. **Check.** Workplane applies the team's rules on the server: the template, the resource group, the locked settings, the timer and the per-person limit ([Who can deploy what](#who-can-deploy-what)).
 3. **Create the project.** Workplane's profile creates an empty project in its own resource group. IBM Cloud checks this permission against the whole account, so it's the one project permission that isn't limited to the group.
 4. **Trust that one project.** Workplane adds the project's CRN, its unique ID in IBM Cloud, to the deploy profile's trust. Other projects still can't use the profile.
@@ -215,7 +215,7 @@ From `modules/team-console-core/main.tf`. "The group" is Workplane's resource gr
 | IAM Access Groups | Editor | The Users and Admins groups only |
 | User Management | Editor, or Viewer with `enable_invites = false` | **Account** |
 | Object Storage | Writer | Workplane's own bucket |
-| App ID | Manager | Its own instance |
+| App ID, only with `signin_method = "app-id"` | Manager | Its own instance |
 | Code Engine | Writer | Its own Code Engine project |
 | watsonx.ai | Viewer, Writer | Its instance |
 | Optional: Projects discovery, one Secrets Manager secret, Event Notifications | Viewer; SecretsReader; Event Notification Publisher or Manager | **Account** (read-only); that secret; that instance |

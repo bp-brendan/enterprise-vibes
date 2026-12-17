@@ -38,9 +38,8 @@ locals {
 
   # Owner email: explicit admin_email wins, then the deploying user's IAM email. ADMIN_EMAIL deliberately has
   # no placeholder fallback. Service IDs and trusted profiles (common for IBM Cloud Projects) have no email:
-  # then ADMIN_EMAIL is empty, a new deployment creates no App ID user, and the owner claims sign-in in the
-  # Studio after opening the one-time studio_launch_url (the studio creates the Cloud Directory user via the
-  # App ID management API).
+  # then ADMIN_EMAIL is empty and the owner sets up sign-in in the Studio after opening the one-time
+  # studio_launch_url (with App ID, the studio then creates the Cloud Directory user via its management API).
   admin_email_input    = var.admin_email != null ? trimspace(var.admin_email) : ""
   resolved_admin_email = local.admin_email_input != "" ? local.admin_email_input : local.deployer_email
   owner_email_known    = local.resolved_admin_email != ""
@@ -48,7 +47,7 @@ locals {
   # upgraded deployment that user is kept (never destroyed), and its v1 sign-in keeps working once the owner
   # claims it (rotate_bootstrap_token re-issues the launch link). New deployments never create it.
   v1_placeholder_email = "owner@enterprise-vibes.local"
-  create_owner_user    = local.owner_email_known || local.legacy_state
+  create_owner_user    = local.use_appid && (local.owner_email_known || local.legacy_state)
   # The provider compares the email App ID returns letter for letter, and an update resets the owner's password. New
   # deployments create the user in lower case, so it matches whichever case App ID keeps. Existing ones keep the case
   # they were created with: changing it would itself be an update.
@@ -56,7 +55,7 @@ locals {
   owner_login_email     = local.owner_email_lowercase ? lower(local.resolved_admin_email) : local.resolved_admin_email
   owner_user_email      = local.owner_email_known ? local.owner_login_email : local.v1_placeholder_email
   # The studio may create the owner's App ID user (first-run claim) only while no email is known.
-  owner_claim_policy = !local.owner_email_known && var.owner_claim_window_open
+  owner_claim_policy = local.use_appid && !local.owner_email_known && var.owner_claim_window_open
   # Internal Tools (v2.1): invited colleagues sign in to use hosted tools. The studio creates and removes their
   # App ID Cloud Directory users, so it keeps the same App ID Writer policy as the first-run claim
   # (studio_appid_writer, below).
@@ -86,19 +85,35 @@ locals {
   cbr_mode     = var.enable_cbr ? var.cbr_enforcement_mode : "off"
   cos_endpoint = local.cbr_mode == "enabled" ? local.cos_direct_endpoint : local.cos_public_endpoint
 
-  # App ID resolution
-  create_appid_instance = var.existing_appid_instance_crn == null || trimspace(var.existing_appid_instance_crn) == ""
-  appid_guid            = local.create_appid_instance ? ibm_resource_instance.appid[0].guid : split(":", var.existing_appid_instance_crn)[7]
-  appid_region          = local.create_appid_instance ? var.region : split(":", var.existing_appid_instance_crn)[5]
-  appid_management_url  = "https://${local.appid_region}.appid.cloud.ibm.com/management/v4/${local.appid_guid}"
+  # Sign-in method (signin_method). Company SSO and a reused App ID instance only work with App ID, so either one means
+  # app-id. With passkeys nothing below touches App ID: no instance, no policy, no API call, no setting for the apps.
+  # sso_display_name alone is only a label and doesn't count.
+  sso_inputs_set = anytrue([
+    for v in [var.sso_idp_metadata_xml, var.sso_idp_entity_id, var.sso_idp_sign_in_url, var.sso_idp_signing_certificate] : trimspace(v) != ""
+  ])
+  existing_appid_crn = var.existing_appid_instance_crn != null ? trimspace(var.existing_appid_instance_crn) : ""
+  signin_method      = var.signin_method == "app-id" || local.sso_inputs_set || local.existing_appid_crn != "" ? "app-id" : "passkey"
+  use_appid          = local.signin_method == "app-id"
+  # What the launch link's token is tied to, besides rotate_bootstrap_token: a change of sign-in method issues a new link,
+  # so it never locks the owner out. Unchanged (null) for app-id, so deployments that stay on App ID keep their link.
+  bootstrap_keepers = merge(
+    local.use_appid ? {} : { signin_method = local.signin_method },
+    var.rotate_bootstrap_token == null ? {} : { rotation = var.rotate_bootstrap_token }
+  )
+
+  # App ID resolution (signin_method = app-id only; empty with passkeys)
+  create_appid_instance = local.use_appid && local.existing_appid_crn == ""
+  appid_guid            = !local.use_appid ? "" : (local.create_appid_instance ? ibm_resource_instance.appid[0].guid : split(":", local.existing_appid_crn)[7])
+  appid_region          = !local.use_appid ? "" : (local.create_appid_instance ? var.region : split(":", local.existing_appid_crn)[5])
+  appid_management_url  = !local.use_appid ? "" : "https://${local.appid_region}.appid.cloud.ibm.com/management/v4/${local.appid_guid}"
   # Tenant-wide App ID settings (Cloud Directory, login theme, redirect URL list) are managed on instances
   # this deployable architecture creates, on existing instances when the owner opts in, and by default on
   # deployments upgraded from v1 (v1 always managed them; dropping them from Terraform would reset the
   # tenant). Google/Facebook sign-in were never managed by v1, so on an existing instance they are only
   # turned off with an explicit manage_existing_appid_settings = true.
-  manage_appid_settings    = local.create_appid_instance || coalesce(var.manage_existing_appid_settings, local.legacy_state)
-  manage_appid_social_idps = local.create_appid_instance || var.manage_existing_appid_settings == true
-  appid_settings_opted_out = !local.create_appid_instance && local.legacy_state && var.manage_existing_appid_settings == false
+  manage_appid_settings    = local.use_appid && (local.create_appid_instance || coalesce(var.manage_existing_appid_settings, local.legacy_state))
+  manage_appid_social_idps = local.use_appid && (local.create_appid_instance || var.manage_existing_appid_settings == true)
+  appid_settings_opted_out = local.use_appid && !local.create_appid_instance && local.legacy_state && var.manage_existing_appid_settings == false
   # Settings added in v2.0.5 (Google sign-in, the set-your-password email template, MFA) follow the same rule
   # as Google/Facebook: only on instances this deployment creates or explicitly manages.
   manage_appid_owner_signin = local.manage_appid_social_idps
@@ -111,7 +126,7 @@ locals {
   # neither). nonsensitive() only reveals whether they are set, never the values.
   google_custom_credentials = nonsensitive(trimspace(coalesce(var.google_client_id, " ")) != "" && trimspace(coalesce(var.google_client_secret, " ")) != "")
   # App ID's Google callback for this tenant (the format App ID returns as redirectURL for the Google IdP).
-  google_oauth_redirect_uri = "https://${local.appid_region}.appid.cloud.ibm.com/oauth/v4/${local.appid_guid}/Google/callback"
+  google_oauth_redirect_uri = !local.use_appid ? "" : "https://${local.appid_region}.appid.cloud.ibm.com/oauth/v4/${local.appid_guid}/Google/callback"
   # Where the set-your-password email sends the owner after App ID's "password changed" page.
   studio_signin_url = "${ibm_code_engine_app.studio.endpoint}/studio"
 
@@ -120,10 +135,10 @@ locals {
   password_email_invite_hint = local.colleague_invite ? "Invited to use a tool? Open the tool link you were sent. " : ""
 
   # Deploy-time set-your-password email: only for a real owner email this deployment created a user for.
-  send_owner_password_email = local.password_email_enabled && local.owner_email_known
+  send_owner_password_email = local.use_appid && local.password_email_enabled && local.owner_email_known
   # The studio's App ID Writer policy: for the first-run owner claim (creates the Cloud Directory user) and for
   # the sign-in page's "Email me a link to set my password" (App ID's forgot_password API needs Writer).
-  studio_appid_writer = local.owner_claim_policy || local.password_email_enabled || local.colleague_invite
+  studio_appid_writer = local.use_appid && (local.owner_claim_policy || local.password_email_enabled || local.colleague_invite)
 
   # Company SSO (SAML, v2.1): on when an identity provider is given and this deployment manages the App ID
   # instance. The studio discovers SAML at runtime (GET /config/idps/saml), so SSO added by the separate
@@ -281,7 +296,7 @@ check "users_share_mode_needs_invites" {
 
 check "colleague_invites_need_managed_appid" {
   assert {
-    condition     = !local.colleague_invite || local.manage_appid_settings
+    condition     = !local.use_appid || !local.colleague_invite || local.manage_appid_settings
     error_message = "colleague_access = \"invite\" on an existing App ID instance whose settings this deployment does not manage: make sure Cloud Directory is enabled with \"forgot password\" emails turned on, or invited colleagues will not receive their set-password email."
   }
 }
@@ -290,13 +305,6 @@ check "sso_needs_managed_appid" {
   assert {
     condition     = !local.sso_requested || local.manage_appid_owner_signin
     error_message = "Company SSO inputs are set, but this deployment does not manage the existing App ID instance (manage_existing_appid_settings is not true), so SSO was NOT configured. Set manage_existing_appid_settings = true, or configure SAML on that instance yourself."
-  }
-}
-
-check "cbr_mode_without_cbr" {
-  assert {
-    condition     = var.enable_cbr || var.cbr_enforcement_mode != "enabled"
-    error_message = "cbr_enforcement_mode is \"enabled\" but enable_cbr is false, so no network rule is created and nothing is blocked. Set enable_cbr = true (the deployer needs the Context-Based Restrictions Administrator role) to enforce it."
   }
 }
 

@@ -93,7 +93,7 @@ variable "existing_cos_instance_crn" {
 
 variable "existing_appid_instance_crn" {
   type        = string
-  description = "Optional CRN of an existing App ID instance. Leave null to provision a free Graduated Tier App ID instance."
+  description = "Optional CRN of an existing App ID instance. Sign-in then uses App ID, whatever signin_method says."
   default     = null
 }
 
@@ -109,9 +109,21 @@ variable "existing_watsonx_ai_runtime_crn" {
   default     = null
 }
 
+variable "signin_method" {
+  type        = string
+  description = "How people sign in. 'passkey' (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), checked by Workplane itself, with no extra IBM Cloud service. 'app-id': IBM Cloud App ID, for company SSO (SAML), Google or email and password. From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier). App ID is also used, whatever this says, when any sso_idp_* input is set or existing_appid_instance_crn is given. UPDATING a deployment that signs in with App ID: the default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup; set 'app-id' before you deploy the update to keep it. Any change of method issues a new one-time workplane_launch_url, and teammates then need an invite link from an Admin. Who gets in is still decided by the IAM access groups."
+  default     = "passkey"
+  nullable    = false
+
+  validation {
+    condition     = contains(["passkey", "app-id"], var.signin_method)
+    error_message = "signin_method must be one of: passkey, app-id."
+  }
+}
+
 variable "owner_signin" {
   type        = string
-  description = "Sign-in providers enabled in App ID: 'both' (Google + email/password), 'google', or 'password'."
+  description = "Only used with signin_method = 'app-id'. Sign-in providers enabled in App ID: 'both' (Google + email/password), 'google', or 'password'."
   default     = "both"
 
   validation {
@@ -129,7 +141,7 @@ variable "sso_display_name" {
 
 variable "sso_idp_metadata_xml" {
   type        = string
-  description = "Optional SAML 2.0 identity provider metadata XML. Leave empty to disable Company SSO."
+  description = "Optional SAML 2.0 identity provider metadata XML. Setting it turns on Company SSO, which uses App ID whatever signin_method says. Leave empty to disable Company SSO."
   default     = ""
   nullable    = false
 }
@@ -213,8 +225,8 @@ variable "repo_sync_mode" {
 
 variable "cbr_enforcement_mode" {
   type        = string
-  description = "Context-Based Restrictions (CBR) rule mode for the console COS bucket: 'disabled', 'report', or 'enabled'."
-  default     = "disabled"
+  description = "Context-Based Restrictions (CBR) rule mode for the console COS bucket: 'enabled' (default: blocks access from outside Code Engine, Schematics and allowed_admin_ips), 'report' (logs only) or 'disabled' (no zone or rule, for a deployer without the account-level Context-Based Restrictions Administrator role)."
+  default     = "enabled"
 
   validation {
     condition     = contains(["disabled", "report", "enabled"], var.cbr_enforcement_mode)

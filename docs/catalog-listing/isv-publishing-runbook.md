@@ -92,7 +92,7 @@ CI runs the same commands in the optional `icat` job when the `ICAT_IBMCLOUD_API
 
 1. Onboard and validate the main product first (steps 2–5), so its offering ID exists.
 2. Replace the two placeholders, commit, and tag a new release (never re-point an existing tag), or onboard the add-on from a commit that has the IDs.
-3. In the staging private catalog, add the add-on as its own deployable architecture from the same tarball; check that the dependency resolves and that `appid_tenant_id` and `region` are filled from the main configuration.
+3. In the staging private catalog, add the add-on as its own deployable architecture from the same tarball; set `signin_method = "app-id"` on the main configuration and deploy it (with passkeys there is no App ID instance, and the add-on's plan stops with a message that says so); then check that the dependency resolves and that `appid_tenant_id` and `region` are filled from it.
 4. Validate it in the same project as a validated main deployment, with a test identity provider's metadata (any SAML IdP sandbox). Confirm the sign-in page shows the button and that a non-owner email is refused. Then undeploy the add-on **before** the main deployment.
 5. Create its own Partner Center listing (pricing **Free**), linking the validated version.
 

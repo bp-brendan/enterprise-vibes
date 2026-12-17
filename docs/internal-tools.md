@@ -8,17 +8,18 @@ This guide is for the owner. It covers the **Internal Tools Studio** flavor, and
 
 ## What you get
 
-- **Colleagues sign in to your tools, never your studio.** Invite people by email in the studio's **⋮ → People** panel. App ID emails each one a link to set a password. They open your tools address, sign in, and use the tools. The studio, its APIs, agent tokens and the AI assistant stay yours alone.
+- **Colleagues sign in to your tools, never your studio.** Invite people in the studio's **⋮ → People** panel and send each one their one-time link. They open it, create a passkey (Face ID, Touch ID, security key or device PIN), and use the tools. The studio, its APIs, agent tokens and the AI assistant stay yours alone.
 - **Saved data with simple rules.** Pages save JSON items into **collections** through a small API on the site (`_data/<collection>`). Each collection has one rule that decides who reads and who writes.
 - **Two starting tools.** A request form with an owner review table, and a team tracker with an inline status per item. Both are Carbon pages already wired to saved data.
 - **Consistent, phone-friendly pages.** The Internal Tools flavor uses Carbon in `enforce` mode: a page that breaks Carbon or responsive-layout rules is refused at save, so nobody sees a half-broken tool.
 - **Backups that include the data.** **Export ZIP** contains the site and `_vibes/data.json`.
-- **$0 on free plans.** Cloudant Lite (1 GB) holds the data; App ID's first 1,000 sign-in events and 1,000 users a month are free. See [pricing](catalog-listing/pricing-and-free-tier.md).
+- **$0 on free plans.** Cloudant Lite (1 GB) holds the data, and passkeys need no extra service. See [pricing](catalog-listing/pricing-and-free-tier.md).
 
 | Setting (hidden input) | Internal Tools flavor | Other flavors |
 | --- | --- | --- |
 | `share_mode` | `users` (team sign-in) | empty (`link`) |
 | `colleague_access` | `invite` | `none` |
+| `signin_method` | `passkey` | `passkey` |
 | `enable_vibes_data` | `true` | `false` |
 | `design_system` / `design_enforcement` | `carbon` / `enforce` | `none` or `carbon` / `report` |
 | `cloudant_plan` | `lite` | `lite` |
@@ -32,20 +33,29 @@ Change any of them in IBM Cloud Projects (the configuration's hidden inputs, the
 1. **Deploy** the Internal Tools flavor and open the studio with `studio_launch_url` (as for any flavor; it works once, within 7 days).
 2. **Start a tool.** **⋮ → Upload → New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
 3. **Check it.** The preview acts as you (the owner), so you can add test items. Saved items are real: delete them in **Data** afterwards. Use the preview's phone and tablet widths to check the layout.
-4. **Invite people.** **⋮ → People** → enter an email → **Invite**. App ID sends the "reset your password" email from IBM's sender; ask colleagues to check spam. Then send them the **Team address** shown in **People** (or **⋮ → Share**).
-5. **They set a password** from the email, which then offers **Open your tools**, and **sign in** on the team address with their email and new password (or with Google, when `owner_signin` allows it and their Google email is the invited one), and land on the tool.
+4. **Invite people.** **⋮ → People** → enter an email → **Invite**. (The studio asks for your own email first, so your tools can tell you and your colleagues apart.) Copy the invite link and send it yourself, for example in a chat: no email goes out. It works once, for 7 days, and is shown only then. Send it only to that person, because whoever opens it first gets the sign-in. Also send the **Team address** shown in **People** (or **⋮ → Share**).
+5. **They open the link and create a passkey,** then go to the team address and sign in with it.
 
 ---
 
 ## People
 
-- **Invite:** creates the colleague's App ID account (with a random password nobody sees) and asks App ID to email a set-password link. If the colleague already has an account in your App ID instance, it is reused, they get a password-reset email instead, and their email must be verified in App ID before they can sign in.
-- **Resend invite:** sends the set-password email again (at most once a minute).
-- **Remove:** takes them off the list first, so their access ends **within 30 seconds** everywhere, even mid-session. The App ID account is deleted too if the studio created it.
+- **Invite:** makes a one-time link for that email address, good for 7 days. You copy it and send it. The studio keeps only a fingerprint of the link, so it can't show it again.
+- **New link:** for someone whose link expired, or who lost their device. It replaces their last link; passkeys they already have keep working.
+- **Remove:** takes them off the list first, so their access ends **within 30 seconds** everywhere, even mid-session, and their passkeys stop working. To shut out a lost device, remove the person and invite them again.
 - **Status:** *Invited* until their first sign-in, then *Active* with the last sign-in time.
 - Up to 200 people. You (the owner) are always allowed and can't be invited.
 
 Sign-in to the tools is fail-closed: if the invite list can't be read, nobody but you gets in.
+
+### With App ID instead
+
+Want colleagues to use company SSO, Google or a password? Set `signin_method = "app-id"` (or a `sso_idp_*` input for [company SSO](sso.md)) and deploy. From January 1, 2027 IBM charges US$100 a month per App ID instance (graduated tier).
+
+- **Invite** then creates the colleague's App ID account and App ID emails them a set-password link from IBM's sender; ask them to check spam. If they already have an account in your App ID instance, it is reused, and their email must be verified there before they can sign in.
+- **Resend invite** sends that email again (at most once a minute).
+- **Remove** also deletes the App ID account if the studio created it.
+- **Changing the method later** keeps your list of people, but each one needs a new invite: passkeys and App ID accounts don't carry over.
 
 ## Data
 
@@ -108,8 +118,8 @@ Raw HTTP, if you prefer: `GET _data/<c>`, `POST _data/<c>`, `POST _data/<c>/_que
 
 The site app (your tools address) never holds the studio's sign-in key, so it can't create studio sessions. Instead:
 
-1. The tools address sends the browser (a full page, never a frame) to the studio's App ID sign-in.
-2. After sign-in the studio checks the email against you and your invite list, then sends the browser back with a **ticket**: signed with the share key the site holds, naming the person, valid for 60 seconds, usable once, and bound to the browser that started the sign-in.
+1. The tools address sends the browser (a full page, never a frame) to the studio's sign-in page.
+2. After they use their passkey, the studio checks them against you and your invite list, then sends the browser back with a **ticket**: signed with the share key the site holds, naming the person, valid for 60 seconds, usable once, and bound to the browser that started the sign-in.
 3. The site turns the ticket into its own sign-in cookie (8 hours, only for the tools address) and re-checks the invite list on every request.
 
 Details and the frame limitation: [sharing.md](sharing.md#team-sign-in-share_mode--users).
@@ -131,6 +141,9 @@ Set `enable_vibes_data = true` for saved data, `colleague_access = "invite"` for
 ## Troubleshooting
 
 - **"Not set up yet" in a tool:** the collection has no rule. Create it in **Data** with the rule the page expects.
-- **Invite email never arrives:** check spam, then **Resend invite**. On an existing App ID instance this deployment doesn't manage, make sure Cloud Directory is on and password-reset emails are enabled.
+- **An invite link doesn't work:** it was used, replaced by a newer one, or is more than 7 days old. Click **New link** next to the person and send them that one.
+- **A colleague's passkey doesn't work:** it works only at the address it was made at. If your studio's address changed, send a new link.
+- **Nobody can sign in, not even you:** see [the README](../README.md#nobody-can-sign-in-and-a-new-launch-link-doesnt-work-either).
+- **Invite email never arrives (App ID only):** check spam, then **Resend invite**. On an existing App ID instance this deployment doesn't manage, make sure Cloud Directory is on and password-reset emails are enabled.
 - **"The data store is busy":** Cloudant Lite allows about 10 writes a second for the whole database. Wait a moment.
 - **Colleague can't change an item:** under `users-write` they can only change their own unless you tick *colleagues can edit each other's items*.
