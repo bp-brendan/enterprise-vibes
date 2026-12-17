@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { CROSS_ORIGIN_ROUTES, originAllowed } from '../src/server.js';
+import { CROSS_ORIGIN_ROUTES, originAllowed } from '../src/requestOrigin.js';
 import { PROD_ENV, fakeIamService, startServer } from './helpers.js';
 
 const ADMIN = 'admin@corp.example';
@@ -17,10 +17,17 @@ async function signedInServer() {
   return { srv, cookie: res.headers.get('set-cookie').split(';')[0] };
 }
 
-/** Every "pathname === '/x' && method === 'POST'" in server.js, plus one path no route knows. */
+/** Every "pathname === '/x' && method === 'POST'" in server.js, some routes with an id in the path, and one no route knows. */
 function changingRoutes() {
   const found = [...source.matchAll(/pathname === '([^']+)' && method === '(POST|PUT|PATCH|DELETE)'/g)].map((m) => [m[2], m[1]]);
-  return [...found, ['POST', '/api/added-tomorrow']].filter(([, p]) => !CROSS_ORIGIN_ROUTES.has(p) && !p.startsWith('/oauth/'));
+  return [
+    ...found,
+    ['POST', '/api/projects/p1/configs/c1/deploy'],
+    ['POST', '/api/projects/p1/configs/c1/approve'],
+    ['POST', '/api/mcp/tokens/mcp_1/regenerate'],
+    ['DELETE', '/api/mcp/tokens/mcp_1'],
+    ['POST', '/api/added-tomorrow']
+  ].filter(([, p]) => !CROSS_ORIGIN_ROUTES.has(p) && !p.startsWith('/oauth/'));
 }
 
 test("a signed-in Admin's browser can't be used by another site, on any changing route", async () => {
@@ -66,6 +73,8 @@ test('the exceptions stay few, with a reason each, and each still guards itself'
   try {
     const post = (path) => fetch(srv.baseUrl + path, { method: 'POST', headers: { Cookie: cookie, Origin: SIBLING, 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal((await post('/mcp')).status, 403);
+    const sameSite = await fetch(`${srv.baseUrl}/mcp`, { method: 'POST', headers: { Cookie: cookie, 'Sec-Fetch-Site': 'same-site', 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(sameSite.status, 403);
     assert.equal((await post('/launch')).status, 403);
     assert.ok([401, 503].includes((await post('/hooks/github')).status));
   } finally {
@@ -80,4 +89,11 @@ test('a second address of the same Workplane works; a page that only claims it d
   assert.equal(originAllowed(req({ origin: SIBLING, host: 'direct.example' }), '/api/x', base), false);
   assert.equal(originAllowed(req({ origin: 'https://direct.example', host: 'direct.example', 'sec-fetch-site': 'same-site' }), '/api/x', base), false);
   assert.equal(originAllowed(req({ origin: SIBLING }, 'GET'), '/api/x', base), true);
+});
+
+test('only requestOrigin.js decides where a request came from', async () => {
+  for (const file of ['server.js', 'oauth.js', 'auth.js', 'mcp.js']) {
+    const text = await fs.readFile(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /sec-fetch-site/i, file);
+  }
 });

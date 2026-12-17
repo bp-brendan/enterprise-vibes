@@ -5,6 +5,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 ## v2.9.2
 
 - **Security: only Workplane's own pages can make changes.** One check now refuses every changing request that comes from another website, before anything else looks at it. Earlier versions relied on browser cookie rules that don't separate one Code Engine app from another, so a hostile page could have acted as a signed-in person who opened it. We know of no case where that happened. **Update to this version.** Agents, keys, the GitHub webhook and launch links work as before.
+- **Approving a coding agent's sign-in is no longer refused in Chrome.** Allow could answer that the request came from another site.
 
 ## v2.9.1
 
