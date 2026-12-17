@@ -7,7 +7,7 @@ dir="$1"; lines="$2"; branches="$3"; funcs="$4"
 cd "$dir"
 out="$(mktemp)"
 status=0
-node --disable-warning=ExperimentalWarning --test --test-reporter=spec \
+node --disable-warning=ExperimentalWarning --test --test-timeout=180000 --test-reporter=spec \
   --experimental-test-coverage --test-coverage-exclude='test/**' \
   --test-coverage-lines="$lines" --test-coverage-branches="$branches" --test-coverage-functions="$funcs" \
   test/*.test.js 2>&1 | tee "$out" || status=$?

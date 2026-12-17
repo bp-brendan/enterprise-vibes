@@ -3670,11 +3670,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   server.headersTimeout = 625_000;
   // The whole request, body included: a little more than settleBody() waits (request.js).
   server.requestTimeout = BODY_TIMEOUT_MS + 10_000;
-  // Closing waits for open requests: the app's own must not be one of them.
+  // Closing waits for open requests: the app's own must not be one of them. Node ends the connections that are idle when
+  // it's called; one that becomes idle later would stay for keepAliveTimeout, so look again until all are gone.
   const closeServer = server.close.bind(server);
   server.close = (done) => {
     stayAwake.stop();
-    return closeServer(done);
+    const idle = setInterval(() => server.closeIdleConnections(), 250);
+    idle.unref();
+    return closeServer((err) => {
+      clearInterval(idle);
+      done?.(err);
+    });
   };
   // A deploy that was running when the last instance stopped: carry on, without waiting for someone to visit.
   server.on('listening', () => {
