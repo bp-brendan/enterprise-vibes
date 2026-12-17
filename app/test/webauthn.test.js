@@ -151,6 +151,9 @@ test('webauthn: every sign-in check refuses', () => {
   refuses('malformed', { userHandle: null });
   refuses('unknown_credential', {}, { passkey: null });
   refuses('unknown_credential', {}, { passkey: { ...passkey, id: 'AAAA' } });
+  refuses('backup_eligibility_changed', { flags: 0x0d });
+  refuses('backup_eligibility_changed', {}, { passkey: { ...passkey, backupEligible: true } });
+  refuses('backup_eligibility_changed', {}, { passkey: { ...passkey, backupEligible: undefined } });
   refuses('counter_not_advanced', { counter: 1 });
   refuses('counter_not_advanced', { counter: 0 });
   refuses('counter_not_advanced', {}, { passkey: { ...passkey, counter: undefined } });

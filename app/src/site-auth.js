@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { parseCookies } from './auth.js';
 import { sanitizeReturnPath } from './return-path.js';
+import { createSeenList } from './seen-list.js';
 
 export { sanitizeReturnPath };
 
@@ -39,9 +40,9 @@ const HASH_RE = /^[A-Za-z0-9_-]{43}$/;
 const ROLES = new Set(['owner', 'user']);
 
 /**
- * With passkeys a ticket and the site cookie also say which sign-in they belong to, so removing a passkey or a person
- * ends them: `e` is the studio's session epoch (the owner), `u` the person's signInId in _meta/users.json (a colleague).
- * The site compares both with the bucket on each request (server.js).
+ * A ticket and the site cookie also say which sign-in they belong to, so signing out, or removing a passkey or a person,
+ * ends them: `e` is the epoch of the owner's studio session (sessionGuard.stamp(), never read here), `u` the person's
+ * signInId in _meta/users.json (a colleague, with passkeys). server.js checks both on each request.
  */
 function bindingOf(value) {
   if (Number.isInteger(value?.e)) return { e: value.e };
@@ -74,7 +75,7 @@ export function isValidNonceHash(h) {
 export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) {
   const signingSecret = secret || config.shareSecret || config.sessionSecret || crypto.randomBytes(32).toString('hex');
   // jti -> expiry (ms). Tickets are single-use per instance; the browser binding covers other instances.
-  const usedTickets = new Map();
+  const usedTickets = createSeenList({ now });
 
   function sign(purpose, payloadB64) {
     return b64url(crypto.createHmac('sha256', signingSecret).update(`${purpose}.${payloadB64}`).digest());
@@ -147,11 +148,6 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
   }
 
   // ---------- step 3 (site): redeem ----------
-  function pruneUsed(currentMs) {
-    if (usedTickets.size < 256) return;
-    for (const [jti, exp] of usedTickets) if (exp <= currentMs) usedTickets.delete(jti);
-  }
-
   /** Verifies signature, expiry, browser binding and single use. Returns the payload or null. */
   function redeemTicket(ticket, loginNonce) {
     const raw = String(ticket || '');
@@ -160,10 +156,8 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
     if (!payload || typeof payload.jti !== 'string' || !payload.jti) return null;
     if (payload.exp - now() > TICKET_TTL_MS + 5_000) return null;
     if (!loginNonce || !safeEqual(payload.h, hashNonce(loginNonce))) return null;
-    const currentMs = now();
-    pruneUsed(currentMs);
     if (usedTickets.has(payload.jti)) return null;
-    usedTickets.set(payload.jti, payload.exp);
+    usedTickets.add(payload.jti, payload.exp);
     return { email: payload.sub, role: payload.r, ret: sanitizeReturnPath(payload.ret), ...(payload.b ? { bound: bindingOf(payload.b) } : {}) };
   }
 

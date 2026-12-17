@@ -1197,16 +1197,37 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     });
   }
 
-  async function getSessionEpoch() {
-    const data = await readJson('_meta/session-epoch.json', null);
-    const n = Number(data?.epoch);
-    return Number.isInteger(n) && n >= 0 ? n : 0;
+  const isEpoch = (n) => Number.isInteger(n) && n >= 0;
+
+  /** With passkeys a damaged file throws: read as 0 it would bring back sessions that were signed out. */
+  function epochIn(res) {
+    if (!res.exists) return 0;
+    if (!isEpoch(res.value?.epoch)) throw storageUnavailable(new Error('session-epoch.json has no epoch'));
+    return res.value.epoch;
   }
 
-  async function bumpSessionEpoch() {
+  async function getSessionEpoch() {
+    if (config.signinMethod === 'passkey') return epochIn(await readJsonStrict('_meta/session-epoch.json'));
+    const data = await readJson('_meta/session-epoch.json', null);
+    const n = Number(data?.epoch);
+    return isEpoch(n) ? n : 0;
+  }
+
+  /** Starts a new epoch, which ends every session. With `from`, only if that is still the current one: else null. */
+  async function bumpSessionEpoch({ from } = {}) {
     assertWritable();
+    if (config.signinMethod === 'passkey') {
+      let moved = false;
+      const next = await updateIfUnchanged('_meta/session-epoch.json', epochIn, (current) => {
+        moved = from !== undefined && current !== from;
+        return moved ? null : current + 1;
+      }, (epoch) => ({ epoch, updatedAt: new Date().toISOString() }));
+      return moved ? null : next;
+    }
     return lock.run(async () => {
-      const next = (await getSessionEpoch()) + 1;
+      const current = await getSessionEpoch();
+      if (from !== undefined && current !== from) return null;
+      const next = current + 1;
       await writeJson('_meta/session-epoch.json', { epoch: next, updatedAt: new Date().toISOString() });
       return next;
     });

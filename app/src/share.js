@@ -43,9 +43,9 @@ export function createShareManager(config, { storage, now = () => Date.now(), se
     return b64url(crypto.createHmac('sha256', signingSecret).update(`evs1.${payloadB64}`).digest());
   }
 
-  function encodeToken({ id, k, r, exp, a = false }) {
+  function encodeToken({ id, k, r, exp, a = false, e }) {
     // Fixed key order so re-signing a stored link always reproduces the same token.
-    const payload = { v: 1, id, k, r: Boolean(r), exp: Number(exp), ...(a ? { a: true } : {}) };
+    const payload = { v: 1, id, k, r: Boolean(r), exp: Number(exp), ...(a ? { a: true } : {}), ...(Number.isInteger(e) ? { e } : {}) };
     const payloadB64 = b64url(JSON.stringify(payload));
     return `${SHARE_TOKEN_PREFIX}${payloadB64}.${sign(payloadB64)}`;
   }
@@ -200,8 +200,9 @@ export function createShareManager(config, { storage, now = () => Date.now(), se
   }
 
   /** `agent`: a preview for an agent token, which opens the pages but never carries the owner's data rights. */
-  function createPreviewToken({ agent = false } = {}) {
-    return encodeToken({ id: b64url(crypto.randomBytes(16)), k: 'preview', r: false, exp: now() + PREVIEW_TTL_MS, a: agent === true });
+  /** `stamp` (sessionGuard.js): the epoch of the session that asked, so signing out ends its preview links too. */
+  function createPreviewToken({ agent = false, stamp = null } = {}) {
+    return encodeToken({ id: b64url(crypto.randomBytes(16)), k: 'preview', r: false, exp: now() + PREVIEW_TTL_MS, a: agent === true, e: stamp?.e });
   }
 
   return {

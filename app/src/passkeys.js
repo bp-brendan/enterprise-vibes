@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import { parseCookies } from './auth.js';
-import { createRateLimiter } from './data/service.js';
 import { httpError, logError } from './errors.js';
 import { sanitizeReturnPath } from './return-path.js';
+import { createSeenList } from './seen-list.js';
+import { sharedRead } from './sessionGuard.js';
 import {
   CEREMONY_TIMEOUT_MS,
   WebAuthnError,
@@ -32,7 +33,6 @@ import {
 
 export const PASSKEY_MAX = 10;
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const RECENT_SIGN_IN_MS = 10 * 60 * 1000;
 export const CEREMONY_COOKIE = 'ev_passkey';
 export const ARRIVAL_COOKIE = 'ev_passkey_done';
 const ARRIVAL_TTL_MS = 2 * 60 * 1000;
@@ -40,8 +40,6 @@ const CACHE_MS = 30 * 1000;
 const MAX_NAME = 60;
 const MAX_USED_LAUNCH_LINKS = 20;
 const RP_NAME = 'Enterprise Vibes Clubhouse';
-// Per minute and per instance: for one address, and for everyone together (addresses can be made up).
-const PUBLIC_LIMITS = { passkey: { address: 60, everyone: 600 } };
 const SECRET_RE = /^[A-Za-z0-9_-]{43}$/;
 
 const SIGN_IN_REFUSED = "That passkey can't be used to sign in here. Try another one, or ask for a new link if it was removed.";
@@ -65,26 +63,30 @@ function cleanName(raw) {
   return String(raw ?? '').replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, ' ').trim().slice(0, MAX_NAME);
 }
 
+export const ownerAccountOf = (doc) => doc.accounts.find((a) => a.role === 'owner') || null;
+
 export function createPasskeyManager(config, {
   storage,
   now = () => Date.now(),
   getOwnerEmail = async () => '',
   checkLaunchLink = async () => ({ ok: false, status: 404, code: 'disabled', reason: 'The launch link is not enabled.' }),
-  audit = () => {}
+  audit = () => {},
+  guard = () => null, // sessionGuard.js: signs, says whether a sign-in is recent, and forgets what it knew after a change
+  onChange = () => {}
 } = {}) {
   const enabled = config.signinMethod === 'passkey' && config.appRole !== 'site';
-  const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
-  const limiter = createRateLimiter({ now, limits: PUBLIC_LIMITS });
   const cacheMs = Number.isFinite(config.passkeysCacheMs) ? config.passkeysCacheMs : CACHE_MS;
+  // Only for what the pages say, and to find a passkey that is then looked up again in the write: never for who is signed in.
   let cache = null; // { at, doc }
   // Requests answered here, right or wrong: a wrong answer uses its request up too. Right ones are also in storage.
-  const attempted = new Map(); // id -> expiry
+  const attempted = createSeenList({ now });
 
   // ---------- where this studio is ----------
 
   function originOf(req) {
     if (config.passkeyOrigin) return config.passkeyOrigin;
-    // Local development only: Code Engine deployments always have an address of their own (config.js).
+    // Local development only. A deployment that doesn't know its own address never takes a request's word for it.
+    if (config.storageMode !== 'local' || config.publicBaseUrl) return '';
     const proto = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https' ? 'https' : 'http';
     const host = String(req?.headers?.host || '');
     return /^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host) ? `${proto}://${host.toLowerCase()}` : '';
@@ -101,25 +103,8 @@ export function createPasskeyManager(config, {
 
   // ---------- cookies: signed, HttpOnly, and __Host- (Secure, this host only) on HTTPS ----------
 
-  function sign(purpose, payload) {
-    const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-    const mac = crypto.createHmac('sha256', signingSecret).update(`passkey-${purpose}.${body}`).digest('base64url');
-    return `${body}.${mac}`;
-  }
-
-  function open(purpose, value) {
-    const [body, mac, more] = String(value || '').split('.');
-    if (!body || !mac || more !== undefined) return null;
-    const expected = crypto.createHmac('sha256', signingSecret).update(`passkey-${purpose}.${body}`).digest();
-    const got = Buffer.from(mac, 'base64url');
-    if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) return null;
-    try {
-      const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-      return typeof payload?.exp === 'number' && payload.exp > now() ? payload : null;
-    } catch {
-      return null;
-    }
-  }
+  const sign = (purpose, payload) => guard().sign(`passkey-${purpose}`, payload);
+  const open = (purpose, value) => guard().open(`passkey-${purpose}`, value);
 
   const cookieName = (req, name) => (isHttps(req) ? `__Host-${name}` : name);
 
@@ -142,8 +127,7 @@ export function createPasskeyManager(config, {
   function takeCeremony(req, purpose) {
     const state = open(purpose, readCookie(req, CEREMONY_COOKIE));
     if (!state || attempted.has(state.id)) throw startAgain();
-    if (attempted.size > 1000) for (const [id, exp] of attempted) if (exp <= now()) attempted.delete(id);
-    attempted.set(state.id, state.exp);
+    attempted.add(state.id, state.exp);
     return state;
   }
 
@@ -155,10 +139,13 @@ export function createPasskeyManager(config, {
 
   // ---------- storage ----------
 
+  const read = sharedRead(() => storage.getPasskeys()); // a flood of made-up links or passkeys costs few reads
+
   async function load({ fresh = false } = {}) {
     if (!fresh && cache && now() - cache.at < cacheMs) return cache.doc;
-    const doc = await storage.getPasskeys();
-    cache = { at: now(), doc };
+    const at = now();
+    const doc = await read();
+    cache = { at, doc };
     return doc;
   }
 
@@ -167,12 +154,12 @@ export function createPasskeyManager(config, {
     const doc = await storage.updatePasskeys((current) => {
       current.invites = current.invites.filter((i) => Date.parse(i.expiresAt) > now());
       return mutator(current);
-    });
+    }).finally(onChange);
     cache = { at: now(), doc };
     return doc;
   }
 
-  const ownerOf = (doc) => doc.accounts.find((a) => a.role === 'owner') || null;
+  const ownerOf = ownerAccountOf;
   const iso = (ms) => new Date(ms).toISOString();
 
   /** The colleague behind a uid, from the list that decides (_meta/users.json). Throws when it can't be read. */
@@ -208,7 +195,7 @@ export function createPasskeyManager(config, {
       return { by: 'invite', hash, role: 'user', uid: found.uid, email: found.email, account: doc.accounts.find((a) => a.uid === found.uid) || null };
     }
     if (session?.method !== 'passkey') throw passkeyError(403, 'no_link', 'Open your link again to create a passkey.');
-    if (!(now() - session.at < RECENT_SIGN_IN_MS)) throw passkeyError(403, 'confirm', "Confirm it's you with your passkey first.");
+    guard().requireRecent(guard().assertFresh(session));
     const doc = await load({ fresh: true });
     const account = ownerOf(doc);
     if (!account?.passkeys.some((p) => p.recordId === session.pk)) throw passkeyError(403, 'confirm', "Confirm it's you with your passkey first.");
@@ -255,6 +242,7 @@ export function createPasskeyManager(config, {
       publicKey: made.publicKey,
       alg: made.alg,
       counter: made.counter,
+      backupEligible: made.backupEligible,
       rpId,
       transports: made.transports,
       name: cleanName(name) || 'Passkey',
@@ -359,11 +347,6 @@ export function createPasskeyManager(config, {
     return { method: 'passkey', pk: recordId, at: now() };
   }
 
-  /** A studio session counts only while the passkey it was made with is still the owner's. */
-  async function ownerHasPasskey(recordId) {
-    return Boolean(recordId) && Boolean(ownerOf(await load())?.passkeys.some((p) => p.recordId === recordId));
-  }
-
   // ---------- a colleague who has just created a passkey, on the way to the tools ----------
   // Not a studio session: it only saves them a second prompt when the site sends them back here a moment later.
 
@@ -407,8 +390,9 @@ export function createPasskeyManager(config, {
   }
 
   /** Removes one of the owner's passkeys, never the last that works at this address. The caller ends the sessions. */
-  async function remove(req, recordId) {
+  async function remove(req, session, recordId) {
     const { rpId } = place(req);
+    guard().requireRecent(guard().assertFresh(session)); // as for adding one: a browser left open isn't enough
     await change((doc) => {
       const account = ownerOf(doc);
       const passkey = account?.passkeys.find((p) => p.recordId === recordId);
@@ -474,24 +458,16 @@ export function createPasskeyManager(config, {
     return { origin, supportedHere: Boolean(rpId), hostname: rpId, state: here ? 'ready' : all.length ? 'moved' : 'none', count: all.length };
   }
 
-  /** The public endpoints answer a limited number of requests a minute. */
-  function limit(address) {
-    limiter.check({ kind: 'address', key: address }, 'passkey');
-    limiter.check({ kind: 'everyone', key: '*' }, 'passkey');
-  }
-
   return {
     enabled,
     isHttps,
     originOf,
-    limit,
     authorize,
     registerStart,
     registerFinish,
     signInStart,
     signInFinish,
     sessionFor,
-    ownerHasPasskey,
     arrivalCookie,
     clearArrival,
     clearCeremony,

@@ -80,6 +80,17 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await text(page, '#passkeyList', 'Security key');
       await axe(page, `${at} list`, '#passkeyModal');
       await shot(page, 'clubhouse', vp, 'passkey-list');
+      // Removing one when the sign-in is more than 10 minutes old (the server's first answer says so): confirm, then it goes.
+      await page.route('**/api/passkeys/*', (route) => route.fulfill({ status: 403, json: { error: "Confirm it's you with your passkey first.", code: 'confirm' } }), { times: 1 });
+      page.once('dialog', (d) => d.accept());
+      await page.locator('#passkeyList button', { hasText: 'Remove' }).first().click();
+      await text(page, '#passkeyMsg', 'Removed "');
+      check('one left, and still signed in', (await page.locator('#passkeyList li').count()) === 1);
+      await page.frameLocator('#previewFrame').locator('body').waitFor({ state: 'attached' });
+      await key.remove();
+      const key2 = await addDevice(page, 'usb');
+      await page.locator('#passkeyAddBtn').click();
+      await text(page, '#passkeyMsg', 'Passkey added.');
       page.once('dialog', (d) => d.accept());
       await page.locator('#passkeyList button', { hasText: 'Remove' }).first().click();
       await page.waitForURL(/\/auth\/login/); // that was the one this session used
@@ -116,7 +127,7 @@ export async function passkeyJourney(browser, { viewports, fail, note, axe, shot
       await colleague.page.goto(`${STUDIO}/studio`);
       await colleague.page.locator('#pkBtn').click();
       await text(colleague.page, '#pkError', 'only for its owner');
-      await key.remove();
+      await key2.remove();
       for (const e of [...errors, ...colleague.errors]) fail(`${at}: ${e}`);
 
       // A browser without passkeys.
