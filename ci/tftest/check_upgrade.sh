@@ -14,4 +14,14 @@ if grep -E 'restapi_object\.[a-z_]+.* (will|must) be (destroyed|replaced)' "$log
 if ! grep -A 3 'name *= "WATSONX_KNOWN_PROJECT_ID"' "$log" | grep -q 'value *= "b2549f22-7565-4193-9434-9b77e15757cc"'; then
   echo "The app doesn't get the project ID it used before:"; grep -A 3 'WATSONX_KNOWN_PROJECT_ID' "$log" || true; exit 1
 fi
+# A deployment that stays on App ID keeps what it has: same resources (some at a new address), same launch link.
+app=studio; kept=random_password.admin_password
+case "$PWD" in */team-console) app=console; kept=ibm_iam_trusted_profile_policy.console_appid ;; esac
+for r in "ibm_appid_application.$app" "$kept"; do
+  if ! grep -Eq "(^|[ .])$r has moved to .*$r\[0\]" "$log"; then echo "The plan doesn't keep $r:"; grep -n "$r" "$log" || true; exit 1; fi
+done
+if grep -E "(ibm_appid_application\.$app|$kept|random_password\.bootstrap_token)(\[0\])? (will|must) be " "$log"; then
+  echo "An update that stays on App ID must leave its App ID resources and launch token alone."; exit 1
+fi
+echo "Upgrade: a deployment that stays on App ID keeps its App ID resources and launch link."
 echo "Upgrade: the app keeps its project ID, and the watsonx.ai project leaves Terraform's state and is left as it is."

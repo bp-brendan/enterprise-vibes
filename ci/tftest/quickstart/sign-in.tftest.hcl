@@ -46,7 +46,7 @@ run "deploy" {
   }
 
   assert {
-    condition     = ibm_appid_cloud_directory_user.owner[0].password == random_password.admin_password.result
+    condition     = ibm_appid_cloud_directory_user.owner[0].password == random_password.admin_password[0].result
     error_message = "The owner's App ID user is created with the generated password."
   }
   assert {
@@ -79,7 +79,7 @@ run "redeploy_changes_nothing" {
     error_message = "An ordinary redeploy must not restart the launch link's 7 days."
   }
   assert {
-    condition     = ibm_appid_cloud_directory_user.owner[0].password == random_password.admin_password.result && length(random_password.admin_password.result) == 20
+    condition     = ibm_appid_cloud_directory_user.owner[0].password == random_password.admin_password[0].result && length(random_password.admin_password[0].result) == 20
     error_message = "An ordinary redeploy must not reset the owner's password."
   }
 }
@@ -125,7 +125,7 @@ run "new_launch_link_keeps_the_password" {
   }
 
   assert {
-    condition     = ibm_appid_cloud_directory_user.owner[0].password == random_password.admin_password.result && length(random_password.admin_password.result) == 20
+    condition     = ibm_appid_cloud_directory_user.owner[0].password == random_password.admin_password[0].result && length(random_password.admin_password[0].result) == 20
     error_message = "A new launch link must not reset the owner's password."
   }
 }
