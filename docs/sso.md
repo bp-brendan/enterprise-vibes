@@ -2,6 +2,8 @@
 
 Sign in to Enterprise Vibes Clubhouse with your company account: Okta, Microsoft Entra ID (Azure AD), Google Workspace, ADFS, PingFederate or any other SAML 2.0 identity provider. The sign-in page gets a button with your company's name next to email and password.
 
+**Company sign-in uses IBM Cloud App ID.** IBM bills it separately and it may not be free: check IBM's current App ID price. Without it, people sign in with a passkey (Face ID, Touch ID, security key or device PIN), which needs no extra service.
+
 Company sign-in never widens access:
 
 - **The studio** still admits only its owner (`admin_email`).
@@ -9,6 +11,12 @@ Company sign-in never widens access:
 - **If the studio can't confirm that company sign-in is on, SAML sign-ins are refused.** The studio asks App ID every minute; nothing else changes.
 
 It's off by default, and the normal one-click deploy is unchanged.
+
+## Switching from passkeys
+
+- **You get a new launch link.** Turning company sign-in on switches the deployment to App ID and issues a new `studio_launch_url`, so you can always get in, even if the identity provider isn't set up right yet.
+- **Passkeys stop being used,** yours and your colleagues'. Invite each colleague again in **⋮ → People**.
+- **Turning it off** goes back to `signin_method`. With the default (`passkey`), the deploy removes the App ID instance this deployment created, and you create a passkey with a new launch link. Set `signin_method = "app-id"` to keep App ID for Google or passwords.
 
 ## What you need from your IT team
 
@@ -36,10 +44,10 @@ Both use the same Terraform module ([`modules/saml-sso`](../modules/saml-sso/REA
 1. In IBM Cloud Projects, open your Enterprise Vibes Clubhouse configuration → **Edit** → hidden inputs.
 2. Paste the metadata XML into `sso_idp_metadata_xml`. Optionally set `sso_display_name` (the button name, default "Company SSO").
    Without metadata, set `sso_idp_entity_id`, `sso_idp_sign_in_url` and `sso_idp_signing_certificate` instead. These fields also override what's in the metadata.
-3. **Validate** and **Deploy**.
+3. **Validate** and **Deploy**. Any `sso_idp_*` input switches sign-in to App ID, whatever `signin_method` says. `sso_display_name` alone changes nothing.
 4. Give your IT team the `sso_sp_metadata` output (App ID's service provider metadata). `sso_sp_entity_id` and `sso_acs_url` show the two values most identity providers ask for; they are derived from App ID's URL pattern, so if they ever differ from the metadata, the metadata wins.
 
-**To remove it:** clear `sso_idp_metadata_xml` and `sso_idp_entity_id`, then deploy. The SAML provider is set back to inactive and the button disappears.
+**To remove it:** clear `sso_idp_metadata_xml` and `sso_idp_entity_id`, then deploy. The button disappears, and sign-in goes back to `signin_method` (see [above](#switching-from-passkeys)).
 
 This only works on App ID instances the deployment created (or manages with `manage_existing_appid_settings = true`). Otherwise the plan warns and nothing is changed.
 
@@ -47,7 +55,8 @@ This only works on App ID instances the deployment created (or manages with `man
 
 A separate catalog product, *Enterprise Vibes Clubhouse: Company SSO (SAML)*, for teams that want SSO as its own configuration (for example, owned by IT).
 
-1. Open the project that holds your Enterprise Vibes Clubhouse deployment (v2.1.0 or later).
+1. Open the project that holds your Enterprise Vibes Clubhouse deployment (v2.1.0 or later). **Set its hidden input `signin_method` to `app-id` and deploy it first.** The add-on needs the App ID instance, and with passkeys there is none: its plan then stops with a message that says so.
+   **Already using the add-on? Set `signin_method = "app-id"` on the Clubhouse before you update it.** It can't see the add-on, so with the default the update would remove the App ID instance and company sign-in with it.
 2. **Add configuration** → *Enterprise Vibes Clubhouse: Company SSO (SAML)*. The App ID instance ID and region are filled in from your Clubhouse deployment's `appid_tenant_id` and `appid_region` outputs.
 3. Paste the metadata XML (or the three fields), optionally a button name, then **Validate** and **Deploy**.
 4. Give your IT team the `sp_metadata` output.
@@ -66,8 +75,8 @@ Deploying straight from Terraform: `solutions/saml-sso` takes `appid_tenant_id` 
 
 ## What it costs
 
-- App ID's `graduated-tier` includes the **first 1,000 authentication events and 1,000 authorized users each month free**. Each SAML sign-in (and each token refresh) is an ordinary authentication event and counts toward that allowance, exactly like a password or Google sign-in.
-- IBM's App ID pricing page lists its paid **advanced security** features as multi-factor authentication, runtime activity tracking and password policy management. **SAML isn't one of them**, so company sign-in adds no charge by itself. Only going past the free monthly allowance costs money.
+- IBM bills App ID separately and it may not be free: check IBM's current App ID price. Each SAML sign-in counts as one authentication event.
+- IBM's App ID pricing page lists its paid **advanced security** features as multi-factor authentication, runtime activity tracking and password policy management. **SAML isn't one of them**, so company sign-in adds nothing on top of the instance's price.
 - MFA done by your company identity provider is not App ID MFA and isn't billed by App ID.
 
 ## How it works (for reviewers)

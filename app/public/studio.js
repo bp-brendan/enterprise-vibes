@@ -192,6 +192,10 @@
     peopleEmailInput: $('peopleEmailInput'),
     peopleInviteBtn: $('peopleInviteBtn'),
     peopleMsg: $('peopleMsg'),
+    peopleLinkBox: $('peopleLinkBox'),
+    peopleLinkTitle: $('peopleLinkTitle'),
+    peopleLinkUrl: $('peopleLinkUrl'),
+    copyPeopleLinkBtn: $('copyPeopleLinkBtn'),
     peopleListTitle: $('peopleListTitle'),
     peopleRemovalNote: $('peopleRemovalNote'),
     peopleList: $('peopleList'),
@@ -1039,6 +1043,7 @@
     applyWatsonxAvailability(wx);
     applyDesignMode(posture);
     applyInternalTools(posture);
+    applyPasskeyMode(sec.signinMethod === 'passkey');
 
     const shareMode = sec.shareMode || posture.share?.mode || state.share?.mode;
     applyShareBadge(shareMode);
@@ -1049,7 +1054,9 @@
       ['Management Plane', `${mp.provider} (${mp.environment})`],
       ['IBM Cloud Project', mp.projectId ? `${mp.projectId}` : 'Managed via Projects Console'],
       ['Signed-In Owner', `${posture.user?.email} (${posture.user?.authMethod})`],
-      ['App ID Single-User Lock', sec.appIdOidcEnabled ? 'OIDC Active (Signup Disabled)' : 'Local Dev Mode'],
+      sec.signinMethod === 'passkey'
+        ? ['Owner Sign-In', `${sec.ownerPasskeys} passkey${sec.ownerPasskeys === 1 ? '' : 's'} for ${sec.passkeyHostname || 'this address'}, with device unlock required`]
+        : ['App ID Single-User Lock', sec.appIdOidcEnabled ? 'OIDC Active (Signup Disabled)' : 'Local Dev Mode'],
       ['IAM Trusted Profile', sec.trustedProfileId || 'Not configured (Local)'],
       ['Compute Resource Token', sec.trustedProfileTokenMounted ? 'Mounted & Active' : sec.iamAuthMethod],
       ['Network Rule (CBR)', cbrText(sec.cbrEnforcementMode)],
@@ -3170,7 +3177,9 @@
       else if (last.ok) lastText = ` Last deploy ${formatWhen(last.at)}: ${sha7}, ${last.files} files.`;
       else lastText = ` Last push ${sha7} ${formatWhen(last.at)} failed: ${last.error}`;
     }
-    repoEls.watchStatus.textContent = where + lastText;
+    repoEls.watchStatus.textContent = watch.reconnect
+      ? `${where} Pushes don't deploy any more: the studio can't read this webhook's secret, because its SESSION_SECRET changed. Click Regenerate secret, then paste the new one into the webhook in GitHub.`
+      : where + lastText;
   }
 
   function showSecret(watch) {
@@ -3313,6 +3322,8 @@
     email: $('ownerEmailInput'),
     submit: $('ownerClaimBtn'),
     msg: $('ownerMsg'),
+    title: $('ownerModalTitle'),
+    intro: $('ownerModalIntro'),
     resultBox: $('ownerResultBox'),
     resultTitle: $('ownerResultTitle'),
     passwordRow: $('ownerPasswordRow'),
@@ -3344,6 +3355,13 @@
       return;
     }
     ownerEls.btn.classList.remove('hidden');
+    if (status.signinMethod === 'passkey') {
+      // The passkey is the sign-in; the address is only needed for tools that colleagues use, so nothing opens by itself.
+      for (const el of [ownerEls.btn, ownerEls.title]) el.textContent = 'Add your email';
+      ownerEls.submit.textContent = 'Save';
+      ownerEls.intro.textContent = 'Your email address tells you and the people you invite apart in the tools you host. You still sign in with your passkey, and no email is sent.';
+      return;
+    }
     openModal(ownerEls.modal, clearOwnerPassword, ownerEls.btn);
   }
 
@@ -3363,7 +3381,7 @@
         return;
       }
       ownerEls.submit.disabled = true;
-      setOwnerMsg('Setting up sign-in…');
+      setOwnerMsg(state.passkeys ? 'Saving…' : 'Setting up sign-in…');
       try {
         const result = await apiJson('/api/owner/claim', {
           method: 'POST',
@@ -3395,6 +3413,179 @@
       }
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // Your passkeys (passkey sign-in only)
+  // ---------------------------------------------------------------------------
+
+  const passkeyEls = { modal: $('passkeyModal'), hint: $('passkeyHint'), add: $('passkeyAddBtn'), msg: $('passkeyMsg'), list: $('passkeyList') };
+
+  function applyPasskeyMode(on) {
+    if (!on || state.passkeys) return;
+    state.passkeys = true;
+    const item = document.createElement('button');
+    item.id = 'passkeysItem';
+    item.type = 'button';
+    item.setAttribute('role', 'menuitem');
+    item.setAttribute('aria-haspopup', 'dialog');
+    item.textContent = 'Your Passkeys';
+    item.addEventListener('click', openPasskeys);
+    els.postureBtn.before(item);
+    $('shareTeamHow').textContent = 'their passkey';
+    $('peopleIntro').textContent = "Invite colleagues to use the tools you host. They create a passkey and sign in with it to open your site; they can't open this studio or change anything in it.";
+    els.peopleInviteBtn.textContent = 'Create invite link';
+    if (window.location.hash === '#passkeys') {
+      window.history.replaceState(null, '', window.location.pathname);
+      openPasskeys();
+    }
+  }
+
+  function openPasskeys() {
+    setPanelMsg(passkeyEls.msg, '');
+    openModal(passkeyEls.modal, null, els.moreMenuBtn);
+    refreshPasskeys().catch((err) => setPanelMsg(passkeyEls.msg, err.message, true));
+  }
+
+  async function refreshPasskeys() {
+    const data = await apiJson('/api/passkeys');
+    passkeyEls.hint.classList.toggle('hidden', data.passkeys.filter((p) => p.worksHere).length > 1);
+    passkeyEls.add.disabled = data.passkeys.length >= data.max;
+    passkeyEls.list.replaceChildren(...data.passkeys.map(passkeyRow));
+  }
+
+  function passkeyRow(passkey) {
+    const li = document.createElement('li');
+    li.className = 'token-row people-row';
+    const info = document.createElement('div');
+    info.className = 'share-row-info';
+    const title = document.createElement('div');
+    title.className = 'share-row-title';
+    const name = document.createElement('span');
+    name.className = 'wrap-anywhere';
+    name.textContent = passkey.name;
+    title.append(name);
+    if (passkey.current) {
+      const badge = document.createElement('span');
+      badge.className = 'tag tag--green';
+      badge.textContent = 'Used for this sign-in';
+      title.append(badge);
+    }
+    const meta = document.createElement('div');
+    meta.className = 'token-meta';
+    meta.textContent = [`created ${formatWhen(passkey.createdAt, false)}`, `last used ${formatWhen(passkey.lastUsedAt)}`,
+      ...(passkey.worksHere ? [] : ["made at an address this studio no longer has, so it doesn't work any more"])].join(' · ');
+    info.append(title, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'agent-btn-row';
+    const rename = makeButton('Rename', 'bx-btn bx-btn--secondary bx-btn--sm', `Rename ${passkey.name}`);
+    rename.addEventListener('click', () => editPasskeyName(li, passkey));
+    const remove = makeButton('Remove', 'bx-btn bx-btn--ghost bx-btn--sm', `Remove ${passkey.name}`);
+    remove.addEventListener('click', async () => {
+      const ok = window.confirm(`Remove the passkey "${passkey.name}"?\n\nIt stops working at once, and you are signed out in every other browser.${passkey.current ? ' You signed in with this one, so you are signed out here too.' : ''}`);
+      if (!ok) return;
+      remove.disabled = true;
+      let confirming = false;
+      try {
+        const done = await withRecentSignIn(() => apiJson(`/api/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'DELETE' }), (on) => {
+          confirming = on;
+          setPanelMsg(passkeyEls.msg, on ? "First confirm it's you with a passkey…" : 'Thanks. Removing it now…');
+        });
+        if (done.signedOut) {
+          window.location.href = '/auth/login';
+          return;
+        }
+        await Promise.all([refreshPasskeys(), refreshPreviewUrl(true)]); // the preview's address was made for the old session
+        setPanelMsg(passkeyEls.msg, `Removed "${passkey.name}". Other browsers are signed out within 30 seconds.${done.links ? ` ${done.links === 1 ? 'An invite link' : `${done.links} invite links`} made with it stopped working: send a new one from People.` : ''}`);
+        $('passkeyModalTitle').focus();
+      } catch (err) {
+        remove.disabled = false;
+        setPanelMsg(passkeyEls.msg, confirming ? `Nothing was removed. ${window.Passkeys.explain(err)}` : err.message, true);
+        remove.focus();
+      }
+    });
+    actions.append(rename, remove);
+    li.append(info, actions);
+    return li;
+  }
+
+  /** Adding or removing a passkey needs a sign-in of the last 10 minutes: uses a passkey again when it's older, then goes on. */
+  async function withRecentSignIn(act, confirming) {
+    try {
+      return await act();
+    } catch (err) {
+      if ((err.code || err.data?.code) !== 'confirm') throw err;
+      confirming(true);
+      await window.Passkeys.signIn();
+      confirming(false);
+      return act();
+    }
+  }
+
+  function editPasskeyName(li, passkey) {
+    const form = document.createElement('form');
+    form.className = 'share-form-row passkey-rename';
+    const input = document.createElement('input');
+    input.className = 'share-text-input';
+    input.type = 'text';
+    input.maxLength = 60;
+    input.value = passkey.name;
+    input.setAttribute('aria-label', `New name for ${passkey.name}`);
+    const save = makeButton('Save', 'bx-btn bx-btn--primary bx-btn--sm');
+    save.type = 'submit';
+    const cancel = makeButton('Cancel', 'bx-btn bx-btn--ghost bx-btn--sm');
+    const back = () => {
+      const row = passkeyRow(passkey);
+      li.replaceWith(row);
+      row.querySelector('button').focus();
+    };
+    cancel.addEventListener('click', back);
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation(); // closes the field, not the dialog
+      back();
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const done = await apiJson(`/api/passkeys/${encodeURIComponent(passkey.id)}`, { method: 'PATCH', body: JSON.stringify({ name: input.value }) });
+        passkey.name = done.name;
+        setPanelMsg(passkeyEls.msg, `Renamed to "${done.name}".`);
+        back();
+      } catch (err) {
+        setPanelMsg(passkeyEls.msg, err.message, true);
+        input.focus();
+      }
+    });
+    form.append(input, save, cancel);
+    li.replaceChildren(form);
+    input.focus();
+    input.select();
+  }
+
+  passkeyEls.add.addEventListener('click', async () => {
+    if (!window.Passkeys.supported()) {
+      setPanelMsg(passkeyEls.msg, "This browser can't use passkeys. Open the studio in a current version of Chrome, Edge, Firefox or Safari.", true);
+      return;
+    }
+    passkeyEls.add.disabled = true;
+    let creating = true;
+    try {
+      setPanelMsg(passkeyEls.msg, 'Follow the steps your browser shows. For another device, choose a phone or a security key there.');
+      await withRecentSignIn(() => window.Passkeys.register(), (on) => {
+        creating = !on;
+        setPanelMsg(passkeyEls.msg, on ? "First confirm it's you with a passkey you already have…" : 'Thanks. Now create the new passkey…');
+      });
+      await refreshPasskeys();
+      setPanelMsg(passkeyEls.msg, 'Passkey added.');
+    } catch (err) {
+      setPanelMsg(passkeyEls.msg, window.Passkeys.explain(err, { creating }), true);
+    } finally {
+      passkeyEls.add.disabled = passkeyEls.list.childElementCount >= 10;
+      passkeyEls.add.focus();
+    }
+  });
 
   // ---------------------------------------------------------------------------
   // Carbon design-system mode
@@ -3508,6 +3699,7 @@
     if (next === 'agent' && previous !== 'agent') refreshAgentPanel().catch((err) => setStatus(err.message, true));
     if (previous === 'repo' && next !== 'repo') clearRepoSecrets();
     if (previous === 'data' && next !== 'data') closeDocs();
+    if (previous === 'people' && next !== 'people') showInviteLink('', '');
     if (next === 'repo' && previous !== 'repo') refreshRepoPanel().catch((err) => setStatus(err.message, true));
     if (next === 'share' && previous !== 'share') openSharePanel();
     if (next === 'people' && previous !== 'people') {
@@ -3962,7 +4154,18 @@
   // People (invited colleagues)
   // ---------------------------------------------------------------------------
 
+  /** The one-time invite link lives only in this field, until the panel closes or another link replaces it. */
+  function showInviteLink(email, url) {
+    els.peopleLinkTitle.textContent = email ? `Invite link for ${email}: works once, for 7 days` : 'Invite link';
+    els.peopleLinkUrl.value = url;
+    els.peopleLinkBox.classList.toggle('hidden', !url);
+  }
+  els.copyPeopleLinkBtn.addEventListener('click', () => {
+    if (els.peopleLinkUrl.value) copyText(els.peopleLinkUrl.value, 'Copied invite link', els.peopleLinkUrl);
+  });
+
   function renderPeople(data) {
+    const byPasskey = data?.signinMethod === 'passkey';
     const users = Array.isArray(data?.users) ? data.users : [];
     const max = Number(data?.maxUsers) || 0;
     els.peopleListTitle.textContent = max ? `Invited people (${users.length} of ${max})` : `Invited people (${users.length})`;
@@ -3970,7 +4173,8 @@
     els.peopleRemovalNote.textContent = seconds
       ? `Removing someone stops their sign-in within ${seconds} seconds.`
       : 'Removing someone stops their sign-in within a few minutes.';
-    els.peopleAppIdNote.textContent = data?.appIdManaged === false
+    if (byPasskey) els.peopleAppIdNote.textContent = 'You send each person their invite link yourself: the studio sends no email. Whoever opens the link first becomes that person, so send it to them directly. If someone loses a device, remove them and invite them again: a new link alone keeps their old passkeys.';
+    else els.peopleAppIdNote.textContent = data?.appIdManaged === false
       ? "This studio doesn't manage your App ID instance, so it can't send invite emails. After you invite someone here, add them as a Cloud Directory user in App ID yourself."
       : "IBM Cloud App ID emails each new person a link to set their password. It comes from IBM's sender, not from you, so ask them to check their spam folder if it doesn't arrive.";
 
@@ -4006,6 +4210,11 @@
       if (user.lastInviteSentAt) parts.push(`email sent ${formatWhen(user.lastInviteSentAt)}`);
       if (user.appIdAccount === 'existing') parts.push('already had an App ID account');
       if (user.appIdAccount === 'none' && data?.appIdManaged) parts.push('no App ID account yet');
+      if (byPasskey) {
+        parts.push(user.passkeys ? `${user.passkeys} passkey${user.passkeys === 1 ? '' : 's'}` : 'no passkey yet');
+        if (user.inviteExpiresAt) parts.push(`open invite link until ${formatWhen(user.inviteExpiresAt, false)}`);
+        else if (!user.passkeys) parts.push('needs a new link');
+      }
       meta.textContent = parts.join(' · ');
       info.append(title, meta);
 
@@ -4026,6 +4235,23 @@
         });
         actions.appendChild(resend);
       }
+      if (byPasskey) {
+        const link = makeButton('New link', 'bx-btn bx-btn--secondary bx-btn--sm', `New link for ${user.email}`);
+        link.addEventListener('click', async () => {
+          link.disabled = true;
+          try {
+            const r = await apiJson('/api/users/resend', { method: 'POST', body: JSON.stringify({ email: user.email }) });
+            await refreshPeople();
+            showInviteLink(user.email, r.inviteUrl);
+            setPanelMsg(els.peopleMsg, r.message);
+            els.copyPeopleLinkBtn.focus();
+          } catch (err) {
+            setPanelMsg(els.peopleMsg, err.message, true);
+            link.disabled = false;
+          }
+        });
+        actions.appendChild(link);
+      }
       const remove = makeButton('Remove', 'bx-btn bx-btn--ghost bx-btn--sm', `Remove ${user.email}`);
       remove.addEventListener('click', async () => {
         const ok = window.confirm(
@@ -4034,6 +4260,7 @@
         if (!ok) return;
         try {
           const r = await apiJson(`/api/users?email=${encodeURIComponent(user.email)}`, { method: 'DELETE' });
+          showInviteLink('', '');
           await refreshPeople();
           setPanelMsg(els.peopleMsg, r.message || `Removed ${user.email}.`);
           els.peopleListTitle.focus();
@@ -4072,11 +4299,15 @@
       els.peopleEmailInput.value = '';
       await refreshPeople();
       setPanelMsg(els.peopleMsg, r.message || `Invited ${email}.`, r.emailSent === false && Boolean(state.people?.appIdManaged));
+      if (r.inviteUrl) {
+        showInviteLink(email, r.inviteUrl);
+        els.copyPeopleLinkBtn.focus();
+      }
     } catch (err) {
       setPanelMsg(els.peopleMsg, err.message, true);
     } finally {
       els.peopleInviteBtn.disabled = false;
-      els.peopleInviteBtn.textContent = 'Send invite';
+      els.peopleInviteBtn.textContent = state.passkeys ? 'Create invite link' : 'Send invite';
     }
   });
 

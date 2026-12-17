@@ -991,6 +991,41 @@ input:disabled {
 }
 
 /* Login extras */
+.login-actions--passkey {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.login-passkey-msg {
+  margin: 0 0 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.login-passkey-msg:empty {
+  margin: 0;
+}
+.login-card h1:focus {
+  outline: none; /* focused by script, to be read out; not a control */
+}
+/* In the panel's column, a long message keeps its height and the link box stays below it. */
+#peopleMsg,
+#peopleLinkBox {
+  flex-shrink: 0;
+}
+#peopleLinkTitle {
+  display: block;
+  overflow-wrap: anywhere;
+}
+#passkeyMsg:not(:empty) {
+  margin: 12px 0;
+}
+.passkey-foot {
+  margin-top: 14px;
+}
+.passkey-rename {
+  flex: 1 1 100%;
+}
 .login-password-email {
   margin: -6px 0 16px;
 }

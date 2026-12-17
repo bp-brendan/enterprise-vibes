@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { parseCookies } from './auth.js';
 import { sanitizeReturnPath } from './return-path.js';
+import { createSeenList } from './seen-list.js';
 
 export { sanitizeReturnPath };
 
@@ -38,6 +39,16 @@ const COOKIE_PURPOSE = 'evsc1';
 const HASH_RE = /^[A-Za-z0-9_-]{43}$/;
 const ROLES = new Set(['owner', 'user']);
 
+/**
+ * A ticket and the site cookie also say which sign-in they belong to, so signing out, or removing a passkey or a person,
+ * ends them: `e` is the epoch of the owner's studio session (sessionGuard.stamp(), never read here), `u` the person's
+ * signInId in _meta/users.json (a colleague, with passkeys). server.js checks both on each request.
+ */
+function bindingOf(value) {
+  if (Number.isInteger(value?.e)) return { e: value.e };
+  return typeof value?.u === 'string' && value.u ? { u: value.u } : null;
+}
+
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -64,7 +75,7 @@ export function isValidNonceHash(h) {
 export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) {
   const signingSecret = secret || config.shareSecret || config.sessionSecret || crypto.randomBytes(32).toString('hex');
   // jti -> expiry (ms). Tickets are single-use per instance; the browser binding covers other instances.
-  const usedTickets = new Map();
+  const usedTickets = createSeenList({ now });
 
   function sign(purpose, payloadB64) {
     return b64url(crypto.createHmac('sha256', signingSecret).update(`${purpose}.${payloadB64}`).digest());
@@ -119,15 +130,17 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
   }
 
   // ---------- step 2 (studio): ticket ----------
-  function issueTicket({ email, role, h, ret }) {
+  function issueTicket({ email, role, h, ret, bound = null }) {
     if (!ROLES.has(role)) throw new Error('Invalid site-user role');
     if (!isValidNonceHash(h)) throw new Error('Invalid sign-in nonce hash');
+    if (bound && !bindingOf(bound)) throw new Error('Invalid sign-in binding');
     const payload = {
       v: 1,
       sub: String(email || '').toLowerCase(),
       r: role,
       h,
       ret: sanitizeReturnPath(ret),
+      ...(bound ? { b: bindingOf(bound) } : {}),
       jti: b64url(crypto.randomBytes(12)),
       exp: now() + TICKET_TTL_MS
     };
@@ -135,11 +148,6 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
   }
 
   // ---------- step 3 (site): redeem ----------
-  function pruneUsed(currentMs) {
-    if (usedTickets.size < 256) return;
-    for (const [jti, exp] of usedTickets) if (exp <= currentMs) usedTickets.delete(jti);
-  }
-
   /** Verifies signature, expiry, browser binding and single use. Returns the payload or null. */
   function redeemTicket(ticket, loginNonce) {
     const raw = String(ticket || '');
@@ -148,11 +156,9 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
     if (!payload || typeof payload.jti !== 'string' || !payload.jti) return null;
     if (payload.exp - now() > TICKET_TTL_MS + 5_000) return null;
     if (!loginNonce || !safeEqual(payload.h, hashNonce(loginNonce))) return null;
-    const currentMs = now();
-    pruneUsed(currentMs);
     if (usedTickets.has(payload.jti)) return null;
-    usedTickets.set(payload.jti, payload.exp);
-    return { email: payload.sub, role: payload.r, ret: sanitizeReturnPath(payload.ret) };
+    usedTickets.add(payload.jti, payload.exp);
+    return { email: payload.sub, role: payload.r, ret: sanitizeReturnPath(payload.ret), ...(payload.b ? { bound: bindingOf(payload.b) } : {}) };
   }
 
   /**
@@ -166,8 +172,8 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
   }
 
   // ---------- site session cookie ----------
-  function buildSessionCookie({ email, role }, isHttps) {
-    const value = encode(COOKIE_PURPOSE, { v: 1, sub: String(email).toLowerCase(), r: role, iat: now(), exp: now() + SITE_SESSION_TTL_MS });
+  function buildSessionCookie({ email, role, bound = null }, isHttps) {
+    const value = encode(COOKIE_PURPOSE, { v: 1, sub: String(email).toLowerCase(), r: role, iat: now(), exp: now() + SITE_SESSION_TTL_MS, ...(bound ? { b: bound } : {}) });
     return cookieAttrs(SITE_USER_COOKIE, value, { maxAgeSec: Math.floor(SITE_SESSION_TTL_MS / 1000), isHttps });
   }
 
@@ -181,7 +187,7 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
     if (!value) return null;
     const payload = decode(COOKIE_PURPOSE, value);
     if (!payload || payload.exp - now() > SITE_SESSION_TTL_MS + 60_000) return null;
-    return { email: payload.sub, role: payload.r, exp: payload.exp };
+    return { email: payload.sub, role: payload.r, exp: payload.exp, ...(payload.b ? { bound: bindingOf(payload.b) } : {}) };
   }
 
   return {

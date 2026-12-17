@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { agentsPolicyOf, createRateLimiter } from './agentActions.js';
 import { logError } from './errors.js';
+import { readBody } from './request.js';
 import { fromOwnPage } from './requestOrigin.js';
 import { MCP_ACTIVE_KEY_LIMIT, OAUTH_SIGNINS_PER_PERSON, limitMessages } from './platformLimits.js';
 
@@ -100,8 +101,13 @@ export function redirectMatches(registered, requested) {
   }
 }
 
-function clientIp(req) {
-  return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim().slice(0, 64) || 'unknown';
+/**
+ * Tells callers apart for the limits below. IBM doesn't document which hop of X-Forwarded-For can be trusted, so it's all
+ * of it: a caller can add to the header but not take out what the platform put in, so nobody can use up the limit of
+ * someone else. They can get around their own: the codes and tokens are 256-bit, so the limits aren't what protects them.
+ */
+function callerKey(req) {
+  return sha256Hex(`${req.headers['x-forwarded-for'] || ''}|${req.socket?.remoteAddress || ''}`);
 }
 
 export function createOAuthServer({ config, store, auth, now = () => Date.now(), limiter = null }) {
@@ -147,20 +153,19 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
     res.end();
   }
 
-  async function readBody(req) {
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of req) {
-      total += chunk.length;
-      if (total > MAX_FORM_BYTES) return null;
-      chunks.push(chunk);
+  /** As text, or null when it's too large or didn't arrive. */
+  async function readText(req) {
+    try {
+      return (await readBody(req, MAX_FORM_BYTES)).toString('utf8');
+    } catch (err) {
+      if (err.statusCode < 500) return null; // also a large one from nobody we know, or one that never ended
+      throw err;
     }
-    return Buffer.concat(chunks).toString('utf8');
   }
 
   /** Form fields as strings (application/x-www-form-urlencoded, or a flat JSON object). Null when too large. */
   async function readForm(req) {
-    const raw = await readBody(req);
+    const raw = await readText(req);
     if (raw === null) return null;
     if (String(req.headers['content-type'] || '').toLowerCase().includes('application/json')) {
       try {
@@ -210,8 +215,8 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
 
   // ---------- Dynamic Client Registration (RFC 7591) ----------
   async function register(req, res) {
-    if (!registerLimiter.take(`reg:${clientIp(req)}`) || !registerAllLimiter.take('reg:all')) return oauthError(res, 429, 'slow_down', 'Too many registrations; try again later.', { 'Retry-After': '60' });
-    const raw = await readBody(req);
+    if (!registerLimiter.take(`reg:${callerKey(req)}`) || !registerAllLimiter.take('reg:all')) return oauthError(res, 429, 'slow_down', 'Too many registrations; try again later.', { 'Retry-After': '60' });
+    const raw = await readText(req);
     if (raw === null) return oauthError(res, 413, 'invalid_client_metadata', 'Registration request is too large.');
     let meta;
     try {
@@ -364,6 +369,8 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
         email: String(session.email).toLowerCase(),
         name: clean(session.name || session.email, 80),
         role: session.role === 'admin' ? 'admin' : 'user',
+        // The session that allowed it: signing out, or losing the passkey, before the code is used ends it too.
+        ...(session.method === 'demo-mode' ? {} : { from: auth.guard.stamp(session) }),
         exp: nowMs + CODE_TTL_MS
       });
       return st;
@@ -485,6 +492,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
     if (resource && resource !== code.resource && resource !== base) return oauthError(res, 400, 'invalid_target', `resource must be ${code.resource}.`);
     const client = await findClient(code.clientId);
     if (!client) return oauthError(res, 400, 'invalid_client', 'Client is no longer registered.');
+    if (!config.demoMode && !(await auth.guard.stampHolds(code.from, { fresh: true }))) return oauthError(res, 400, 'invalid_grant', 'The person signed out of Workplane before the agent was connected. Start again from your agent.');
     const pol = await policy();
     const rules = consentRules({ role: code.role }, pol);
     if (rules.refuse) return oauthError(res, 400, 'invalid_grant', rules.refuse);
@@ -552,7 +560,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
   }
 
   async function token(req, res, base) {
-    if (!tokenLimiter.take(`tok:${clientIp(req)}`)) return oauthError(res, 429, 'slow_down', 'Too many token requests; try again later.', { 'Retry-After': '60' });
+    if (!tokenLimiter.take(`tok:${callerKey(req)}`)) return oauthError(res, 429, 'slow_down', 'Too many token requests; try again later.', { 'Retry-After': '60' });
     const form = await readForm(req);
     if (!form) return oauthError(res, 413, 'invalid_request', 'Token request is too large.');
     // Public clients send client_id in the body; accept HTTP Basic with an empty secret too.
@@ -566,7 +574,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
 
   /** RFC 7009: revoke by access or refresh token; always 200 so callers learn nothing. */
   async function revoke(req, res) {
-    if (!tokenLimiter.take(`rev:${clientIp(req)}`)) return oauthError(res, 429, 'slow_down', 'Too many requests; try again later.', { 'Retry-After': '60' });
+    if (!tokenLimiter.take(`rev:${callerKey(req)}`)) return oauthError(res, 429, 'slow_down', 'Too many requests; try again later.', { 'Retry-After': '60' });
     const form = (await readForm(req)) || {};
     const hash = sha256Hex(form.token);
     if (form.token) {

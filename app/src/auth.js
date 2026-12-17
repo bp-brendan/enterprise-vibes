@@ -3,10 +3,16 @@ import { OWNER_SIGNIN_MODES } from './config.js';
 import { httpError, logError } from './errors.js';
 import { asOutage } from './outage.js';
 import { sanitizeReturnPath } from './return-path.js';
+import { ownerAccountOf } from './passkeys.js';
+import { SESSION_TTL_MS, createSessionGuard } from './sessionGuard.js';
+import { needsFresh } from './session-policy.js';
 
 const COOKIE_NAME = 'ev_session';
 const OIDC_COOKIE_NAME = 'ev_oidc';
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+// Passkey sessions on HTTPS: the browser then refuses a cookie of this name set by any other host, such as the site's.
+const HOST_COOKIE_NAME = `__Host-${COOKIE_NAME}`;
+// Shown for an owner who has not given an email address (the launch link only).
+const OWNER_PLACEHOLDER = 'owner@enterprise-vibes';
 const OIDC_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const CLOCK_SKEW_MS = 60 * 1000;
 // Hints appended to the OIDC state, which App ID returns unchanged (base64url never contains '~'). They survive a lost
@@ -15,7 +21,6 @@ const CLOCK_SKEW_MS = 60 * 1000;
 const OIDC_RETRY_MARK = 'r';
 const OIDC_SITE_MARK = 's';
 const MAX_STATE_RETURN = 300;
-const EPOCH_CACHE_MS = 30 * 1000;
 const JWKS_CACHE_MS = 60 * 60 * 1000;
 const JWKS_MIN_REFETCH_MS = 60 * 1000;
 const MAX_ACTIVE_AGENT_TOKENS = 5;
@@ -116,13 +121,15 @@ export function launchLinkExpired(issuedAt, nowMs = Date.now()) {
   return nowMs - issued >= LAUNCH_LINK_TTL_MS;
 }
 
-export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now(), userDirectory = null, samlStatus = null } = {}) {
-  const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
+export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now(), userDirectory = null, samlStatus = null, passkeys = null } = {}) {
+  // SIGNIN_METHOD=passkey: App ID is off whatever else is set, and only sessions made with a passkey count.
+  const passkeyMode = config.signinMethod === 'passkey';
 
-  const isAppIdConfigured = Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
+  const isAppIdConfigured = !passkeyMode && Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
   const isBootstrapConfigured = Boolean(config.bootstrapToken);
   // Local-dev auto sign-in: only with local storage, no auth configured, studio role, loopback callers.
   const isLocalDevAutoMode =
+    !passkeyMode &&
     !isAppIdConfigured &&
     !isBootstrapConfigured &&
     config.storageMode === 'local' &&
@@ -150,67 +157,39 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     ownerCache = { value: String(email || '').toLowerCase(), at: now() };
   }
 
-  // ---------- signed cookie primitives ----------
-  function hmac(purpose, payloadB64) {
-    return base64UrlEncode(crypto.createHmac('sha256', signingSecret).update(`${purpose}.${payloadB64}`).digest());
+  // ---------- sessions: sessionGuard.js decides, and signs ----------
+  function cannotCheck(err) {
+    // Still refused, but not as "signed out": the cookie can't be checked while the session records are unreadable.
+    logError('Session epoch read failed', err);
+    return asOutage(err, 'the studio') || httpError(503, "Your sign-in can't be checked right now because the studio can't read its storage. Try again in a few minutes.", { expose: true });
   }
 
-  function signValue(purpose, payloadObj) {
-    const payloadB64 = base64UrlEncode(JSON.stringify(payloadObj));
-    return `${payloadB64}.${hmac(purpose, payloadB64)}`;
-  }
+  const sessionCookieName = (isHttps) => (passkeyMode && isHttps ? HOST_COOKIE_NAME : COOKIE_NAME);
 
-  function verifyValue(purpose, token) {
-    if (!token || typeof token !== 'string') return null;
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-    const [payloadB64, sig] = parts;
-    if (!timingSafeEqualStr(sig, hmac(purpose, payloadB64))) return null;
-    try {
-      const payload = JSON.parse(base64UrlDecode(payloadB64).toString('utf8'));
-      if (!payload || typeof payload.exp !== 'number' || now() > payload.exp) return null;
-      return payload;
-    } catch {
-      return null;
-    }
-  }
+  const guard = createSessionGuard({
+    secret: config.sessionSecret,
+    storage,
+    cookieName: sessionCookieName,
+    isHttps: (req) => Boolean(passkeyMode && passkeys?.isHttps(req)),
+    // Only the studio makes or reads studio sessions; the site app uses the guard for its tools sessions' epoch.
+    passkeyAccount: passkeyMode && config.appRole !== 'site' ? (doc) => ownerAccountOf(doc) : null,
+    needsFresh,
+    async admit(claims) {
+      if (!passkeyMode) return claims;
+      try {
+        return { ...claims, email: (await getOwnerEmail()) || OWNER_PLACEHOLDER }; // a label that may change: the passkey is what counts
+      } catch (err) {
+        throw cannotCheck(err);
+      }
+    },
+    unreadable: cannotCheck,
+    now
+  });
 
   function cookieAttrs(name, value, { path = '/', maxAgeSec, isHttps }) {
     const attrs = [`${name}=${encodeURIComponent(value)}`, `Path=${path}`, 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAgeSec}`];
     if (isHttps) attrs.push('Secure');
     return attrs.join('; ');
-  }
-
-  // ---------- session epoch (logout invalidates outstanding cookies) ----------
-  let epochCache = null; // { value, at }
-
-  async function getEpoch() {
-    if (epochCache && now() - epochCache.at < EPOCH_CACHE_MS) return epochCache.value;
-    const value = storage?.getSessionEpoch ? await storage.getSessionEpoch() : 0;
-    epochCache = { value, at: now() };
-    return value;
-  }
-
-  async function logout() {
-    if (!storage?.bumpSessionEpoch) return;
-    const value = await storage.bumpSessionEpoch();
-    epochCache = { value, at: now() };
-  }
-
-  async function verifySessionCookie(req) {
-    const cookies = parseCookies(req.headers.cookie || '');
-    const payload = verifyValue('session', cookies[COOKIE_NAME]);
-    if (!payload) return null;
-    let epoch;
-    try {
-      epoch = await getEpoch();
-    } catch (err) {
-      // Still refused, but not as "signed out": the cookie can't be checked while the session record is unreadable.
-      logError('Session epoch read failed', err);
-      throw asOutage(err, 'the studio') || httpError(503, "Your sign-in can't be checked right now because the studio can't read its storage. Try again in a few minutes.", { expose: true });
-    }
-    if ((payload.ep ?? 0) !== epoch) return null;
-    return payload;
   }
 
   function localDevSession(req) {
@@ -223,22 +202,29 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   }
 
   async function getSession(req) {
-    const cookieSession = await verifySessionCookie(req);
-    if (cookieSession) return cookieSession;
-    return localDevSession(req);
+    return (await guard.check(req)) || localDevSession(req);
   }
 
-  async function createSessionPayload(email, method, idp = '') {
-    return { email, method, ...(idp ? { idp } : {}), ep: await getEpoch() };
-  }
+  /** `start` is guard.begin(), from before the sign-in was checked: being signed out meanwhile counts. */
+  const sessionPayload = (start, email, method, idp = '') => ({ email, method, ...(idp ? { idp } : {}), ep: start.ep });
 
-  function buildSessionCookieHeader(sessionPayload, isHttps) {
-    const value = signValue('session', { ...sessionPayload, exp: now() + SESSION_TTL_MS });
-    return cookieAttrs(COOKIE_NAME, value, { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), isHttps });
+  /** A session in the epoch its payload names (`ep`). */
+  function buildSessionCookieHeader(payload, isHttps) {
+    return cookieAttrs(sessionCookieName(isHttps), guard.issue(payload, payload), { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), isHttps });
   }
 
   function buildClearCookieHeader(isHttps) {
-    return cookieAttrs(COOKIE_NAME, '', { maxAgeSec: 0, isHttps });
+    return cookieAttrs(sessionCookieName(isHttps), '', { maxAgeSec: 0, isHttps });
+  }
+
+  /**
+   * Ends every session of the owner, here and on the site, except the one that asks: its cookie, with the time it has
+   * left, when it may go on (it can't when it was signed out itself).
+   */
+  async function endOtherSessions(session, isHttps, { keep, gen }) {
+    const renewed = keep ? await guard.endOthers(session, { gen }) : await guard.endAll();
+    if (!renewed) return buildClearCookieHeader(isHttps);
+    return cookieAttrs(sessionCookieName(isHttps), renewed.value, { maxAgeSec: Math.floor(renewed.maxAgeMs / 1000), isHttps });
   }
 
   // ---------- one-time bootstrap launch URL ----------
@@ -252,6 +238,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
 
   async function isBootstrapConsumed() {
     if (!storage?.isBootstrapConsumed) return false;
+    if (passkeyMode && isBootstrapConfigured && passkeys?.enabled && (await passkeys.launchLinkUsed(bootstrapTokenHash))) return true;
     return storage.isBootstrapConsumed(bootstrapTokenHash, bootstrapOpts);
   }
 
@@ -272,6 +259,9 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   }
 
   async function handleBootstrap(token) {
+    // With passkeys the link lets its holder create one (passkeys.js); by itself it never signs anyone in.
+    if (passkeyMode) return { ok: false, status: 404, code: 'disabled', reason: 'The launch link opens the page that creates your passkey.' };
+    const start = await guard.begin();
     const check = await checkBootstrapToken(token);
     if (!check.ok) return check;
     const email = (await getOwnerEmail()) || 'deployer@ibm-cloud';
@@ -279,10 +269,11 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     if (!consumed) {
       return { ok: false, status: 403, code: 'used', reason: 'This one-time launch link has already been used.' };
     }
-    return { ok: true, session: await createSessionPayload(email, 'bootstrap-launch-url') };
+    return { ok: true, session: sessionPayload(start, email, 'bootstrap-launch-url') };
   }
 
   function getBaseUrl(req) {
+    if (config.passkeyOrigin) return config.passkeyOrigin;
     if (config.publicBaseUrl) return config.publicBaseUrl;
     const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim().toLowerCase() === 'https' ? 'https' : 'http';
     const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${config.port}`).split(',')[0].trim();
@@ -315,7 +306,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     const nonce = base64UrlEncode(crypto.randomBytes(24));
     const codeVerifier = base64UrlEncode(crypto.randomBytes(32));
     const codeChallenge = base64UrlEncode(crypto.createHash('sha256').update(codeVerifier).digest());
-    const cookieValue = signValue('oidc', {
+    const cookieValue = guard.sign('oidc', {
       s: state,
       v: codeVerifier,
       n: nonce,
@@ -409,10 +400,11 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   async function handleOidcCallback(req, code, state) {
     const problem = await getOidcConfigProblem();
     if (problem) return { ok: false, status: 503, code: 'config', reason: problem };
+    const start = await guard.begin();
     const ownerEmail = await getOwnerEmail();
 
     const cookies = parseCookies(req.headers.cookie || '');
-    const stored = verifyValue('oidc', cookies[OIDC_COOKIE_NAME]);
+    const stored = guard.open('oidc', cookies[OIDC_COOKIE_NAME]);
     if (!stored || !timingSafeEqualStr(stored.s, state)) {
       return {
         ok: false,
@@ -526,7 +518,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     }
 
     if (forSite) {
-      if (isOwner) return { ok: true, email: userEmail, role: 'owner', forSite };
+      if (isOwner) return { ok: true, email: userEmail, role: 'owner', forSite, bound: guard.stamp(start) };
       if (invited) return { ok: true, email: userEmail, role: 'user', forSite };
       return {
         ok: false,
@@ -548,7 +540,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
       };
     }
 
-    return { ok: true, email: userEmail, role: 'owner', session: await createSessionPayload(userEmail, 'appid-oidc', provider) };
+    return { ok: true, email: userEmail, role: 'owner', session: sessionPayload(start, userEmail, 'appid-oidc', provider) };
   }
 
   // ---------- agent tokens ----------
@@ -716,7 +708,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
       return authenticateBearer(authHeader.replace(/^bearer\s+/i, '').trim());
     }
 
-    const cookieSession = await verifySessionCookie(req);
+    const cookieSession = await guard.check(req);
     if (cookieSession) {
       return { ...cookieSession, isOwnerBrowser: true };
     }
@@ -726,7 +718,17 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     return null;
   }
 
+  /** Whether a large upload is worth accepting: the sender has a key or a session. It decides nothing else. */
+  async function knows(req) {
+    if (String(req.headers.authorization || '').trim()) return Boolean(await authenticateRequest(req));
+    return Boolean(localDevSession(req)) || guard.seemsSignedIn(req);
+  }
+
   return {
+    passkeyMode,
+    guard,
+    knows,
+    endOtherSessions,
     isAppIdConfigured,
     isBootstrapConfigured,
     ownerSignin,
@@ -746,7 +748,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     createOidcLogin,
     handleOidcCallback,
     verifyIdToken,
-    logout,
+    logout: guard.endAll,
     createAgentToken,
     listAgentTokens,
     revokeAgentToken,

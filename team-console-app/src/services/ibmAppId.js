@@ -117,6 +117,8 @@ export function createAppIdUiService(config, { iamClient, fetchImpl = globalThis
         message: 'Saved locally in demo mode (syncs to App ID Management API in IBM Cloud).'
       };
     }
+    // With passkeys the sign-in page is Workplane's own and reads these settings itself (src/signInPage.js).
+    if (config?.passkeyMode) return { synced: true, mode: 'own', message: 'Saved.' };
     if (!managementBase || !iamClient?.isConfigured?.()) {
       return {
         synced: false,

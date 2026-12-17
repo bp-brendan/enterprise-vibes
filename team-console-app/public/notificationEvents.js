@@ -22,7 +22,8 @@ export const NOTIFICATION_EVENTS = [
   { id: 'project.incident', group: 'project', label: 'IBM Cloud incident affects a project', severity: 'HIGH' },
   { id: 'team.redAlert', group: 'team', label: 'Red Alert broadcast posted', severity: 'HIGH' },
   { id: 'team.memberInvited', group: 'team', label: 'Member invited or added', severity: 'LOW' },
-  { id: 'team.memberRemoved', group: 'team', label: 'Member removed', severity: 'LOW' }
+  { id: 'team.memberRemoved', group: 'team', label: 'Member removed', severity: 'LOW' },
+  { id: 'team.adminDemoted', group: 'team', label: 'Admin role taken away outside Workplane', severity: 'MEDIUM' }
 ];
 export const NOTIFICATION_EVENT_IDS = NOTIFICATION_EVENTS.map((e) => e.id);
 export const NOTIFICATION_EVENT_BY_ID = Object.fromEntries(NOTIFICATION_EVENTS.map((e) => [e.id, e]));
@@ -41,7 +42,7 @@ export const EN_PREFIX = 'workplane-';
 
 /** The default routing: approvals, failures and Red Alerts go to every chat channel; nothing goes until one is set up. */
 export function defaultRoutes() {
-  const loud = new Set(['approval.pending', 'selfDestruct.warning', 'selfDestruct.failed', 'project.deployFailed', 'project.incident', 'team.redAlert']);
+  const loud = new Set(['approval.pending', 'selfDestruct.warning', 'selfDestruct.failed', 'project.deployFailed', 'project.incident', 'team.redAlert', 'team.adminDemoted']);
   return Object.fromEntries(NOTIFICATION_EVENT_IDS.map((id) => [id, loud.has(id) ? ['slack', 'teams', 'webhook', 'en'] : []]));
 }
 

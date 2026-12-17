@@ -1,6 +1,8 @@
 import { httpError, logError } from '../errors.js';
 import { plainText, keepUpstream, upstreamError } from '../upstream.js';
 
+const PAGE_SIZE = 100; // members read of an access group
+
 const DEMO_MEMBERS = [
   { iamId: 'IBMid-6620001BF', email: 'alex@workplane.example', name: 'Alex B.', role: 'admin', status: 'ACTIVE' },
   { iamId: 'IBMid-6620002MK', email: 'maya@workplane.example', name: 'Maya K.', role: 'admin', status: 'ACTIVE' },
@@ -99,13 +101,17 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     }
   }
 
-  async function listGroupMembers(groupId) {
-    if (!groupId) return [];
-    const res = await iamFetch(`${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(groupId)}/members?type=user&limit=100`);
+  async function readGroup(groupId) {
+    const res = await iamFetch(`${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(groupId)}/members?type=user&limit=${PAGE_SIZE}`);
     if (!res.ok) {
       throw upstreamError('IAM Access Groups', res, { bodyText: await res.text().catch(() => ''), message: `IAM listGroupMembers failed (${res.status})` });
     }
-    const data = await res.json();
+    return res.json();
+  }
+
+  async function listGroupMembers(groupId) {
+    if (!groupId) return [];
+    const data = await readGroup(groupId);
     return Array.isArray(data?.members) ? data.members : [];
   }
 
@@ -202,6 +208,27 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     const match = team.members.find((m) => String(m.email || '').toLowerCase() === target);
     if (!match) return { role: 'none', iamId: '' };
     return { role: match.role === 'admin' ? 'admin' : 'user', iamId: match.iamId || '' };
+  }
+
+  /**
+   * True only when IBM Cloud is certain that this person is in neither access group. listTeam() makes do without names and
+   * addresses when User Management doesn't answer, which is fine for showing a list but can hide someone. Here that, a
+   * member nobody can put an address to, or a group that isn't there whole (no `members`, a next page, or another number
+   * of them than IBM Cloud counts) means "not certain". Throws when IAM can't be asked.
+   */
+  const isNotInTeam = (email) => isInNone(email, [config.usersAccessGroupId, config.adminsAccessGroupId]);
+  /** The same for the Admins group alone. */
+  const isNotAdmin = (email) => isInNone(email, [config.adminsAccessGroupId]);
+
+  async function isInNone(email, groupIds) {
+    const target = String(email || '').trim().toLowerCase();
+    if (!target || config.demoMode || !teamReady() || config.adminEmails.includes(target)) return false;
+    const groups = await Promise.all(groupIds.filter(Boolean).map(readGroup));
+    if (!groups.every((g) => Array.isArray(g?.members) && !g.next && g.total_count === g.members.length)) return false;
+    const users = await listAccountUsers();
+    const emailOf = new Map(users.map((u) => [u.iamId, u.email]));
+    const emails = groups.flatMap((g) => g.members).map((m) => emailOf.get(m.iam_id) || String(m.email || '').toLowerCase());
+    return emails.every((e) => e && e !== target);
   }
 
   async function resolveRole(email) {
@@ -377,6 +404,8 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     listAccountUsers,
     resolveMembership,
     resolveMember,
+    isNotInTeam,
+    isNotAdmin,
     iamIdFor,
     resolveRole,
     addMember,

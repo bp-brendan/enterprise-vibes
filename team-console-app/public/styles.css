@@ -2749,6 +2749,8 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 /* ScrollFade (components.js scrollFade): a narrow, faint fade on an edge only while more content hides that way.
    Drawn with mask-image, so nothing sits over the content or catches clicks; static, so nothing moves for
    prefers-reduced-motion. Content that fits gets no fade at all. */
+/* Positioned, so it also holds the .tc-sr-only text (absolute) of items out of view: else the whole page scrolls sideways. */
+:where(.tc-scroll-fade-x) { position: relative; }
 .tc-scroll-fade-x, .tc-scroll-fade-y {
   --tc-fade-w: 20px;
   --tc-fade-a: 0px;
@@ -4967,3 +4969,17 @@ html, body { overflow-x: clip; }
 .tc-pulse-work:empty { display: none; }
 .tc-work-group { display: block; }
 .tc-work-group > .tc-disclosure-btn { display: flex; gap: 0.65rem; align-items: flex-start; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+
+/* Passkeys: your own (profile), and invite links and resets (Manage team). */
+.tc-invited { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.tc-invited .tc-check > span { min-width: 0; }
+.tc-invited legend { padding: 0; }
+.tc-passkey-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.tc-passkey-name { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; overflow-wrap: anywhere; min-width: 0; }
+.tc-passkey-name .tc-tag { flex-shrink: 0; }
+.tc-passkey-msg { margin: 0; font-size: 0.8rem; overflow-wrap: anywhere; }
+.tc-passkey-msg.is-error { color: var(--tc-status-red-ink); }
+.tc-passkey-msg:empty { display: none; }
+.tc-signin-box { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.tc-passkey-events { list-style: none; margin: 0.25rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; overflow-wrap: anywhere; }
+.tc-signin-others { margin: 0.75rem 0 0; font-size: 0.9rem; font-weight: 600; }

@@ -29,7 +29,7 @@ variable "team_name" {
 
 variable "region" {
   type        = string
-  description = "IBM Cloud region for regional resources (Code Engine, App ID, COS bucket, watsonx.ai Lite)."
+  description = "IBM Cloud region for regional resources (Code Engine, COS bucket, watsonx.ai Lite and, when used, App ID)."
   default     = "us-south"
 
   validation {
@@ -100,7 +100,7 @@ variable "existing_cos_instance_crn" {
 
 variable "existing_appid_instance_crn" {
   type        = string
-  description = "Optional CRN of an existing App ID instance."
+  description = "Optional CRN of an existing App ID instance. Sign-in then uses App ID, whatever signin_method says."
   default     = null
 }
 
@@ -116,9 +116,21 @@ variable "existing_watsonx_ai_runtime_crn" {
   default     = null
 }
 
+variable "signin_method" {
+  type        = string
+  description = "How people sign in. 'passkey' (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), checked by Workplane itself, with no extra IBM Cloud service. 'app-id': IBM Cloud App ID, for company SSO (SAML), Google or email and password. IBM bills App ID separately and it may not be free: check IBM's current App ID price. App ID is also used, whatever this says, when any sso_idp_* input is set or existing_appid_instance_crn is given. UPDATING a deployment that signs in with App ID: the default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup; set 'app-id' before you deploy the update to keep it. Any change of method issues a new one-time workplane_launch_url, and teammates then need an invite link from an Admin. Who gets in is still decided by the IAM access groups."
+  default     = "passkey"
+  nullable    = false
+
+  validation {
+    condition     = contains(["passkey", "app-id"], var.signin_method)
+    error_message = "signin_method must be one of: passkey, app-id."
+  }
+}
+
 variable "owner_signin" {
   type        = string
-  description = "App ID sign-in methods enabled: 'both' (Google + email/password), 'google', or 'password'."
+  description = "Only used with signin_method = 'app-id'. App ID sign-in methods enabled: 'both' (Google + email/password), 'google', or 'password'."
   default     = "both"
 
   validation {
@@ -136,7 +148,7 @@ variable "sso_display_name" {
 
 variable "sso_idp_metadata_xml" {
   type        = string
-  description = "Your identity provider's SAML 2.0 metadata XML document. Leave empty to disable Company SSO."
+  description = "Your identity provider's SAML 2.0 metadata XML document. Setting it turns on Company SSO, which uses App ID whatever signin_method says. Leave empty to disable Company SSO."
   default     = ""
   nullable    = false
 }
@@ -214,8 +226,8 @@ variable "repo_sync_mode" {
 
 variable "cbr_enforcement_mode" {
   type        = string
-  description = "Context-Based Restrictions (CBR) rule enforcement mode on the Workplane COS bucket: 'disabled', 'report', or 'enabled'."
-  default     = "disabled"
+  description = "Context-Based Restrictions (CBR) rule enforcement mode on the Workplane COS bucket: 'enabled' (default: blocks access from outside Code Engine, Schematics and allowed_admin_ips), 'report' (logs only) or 'disabled' (no zone or rule, for a deployer without the account-level Context-Based Restrictions Administrator role)."
+  default     = "enabled"
 
   validation {
     condition     = contains(["disabled", "report", "enabled"], var.cbr_enforcement_mode)

@@ -10,19 +10,19 @@ A live deployment gives you its own personalized guide: Studio → **Work with A
 
 ## 1. How a deployment is laid out
 
-- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.5.3`):
+- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.0`):
   - **studio** (`APP_ROLE=studio`): `/studio`, `/api/*`, `/api/mcp`, sign-in, `/revibe/<token>`.
   - **site** (`APP_ROLE=site`): serves hosted pages on its **own origin**, with read-only bucket access, no studio cookie and no `/api`. With Internal Tools on (`share_mode = users`, `colleague_access = invite` or `enable_vibes_data`), it also has its own sign-in (`/_auth/*`, a site-only cookie) and, with Vibes Data, the `/_data` API with write access to this deployment's Cloudant database.
 - **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 versions plus up to 10 pinned), `_meta/*` (state).
 - **Scale to zero:** both apps stop when idle. The first request after a quiet spell can take 10–30 seconds, or return `500` ("activator request timeout"), `502` or `503` while Code Engine wakes the app: retry with backoff for up to ~60 seconds before treating it as broken. The optional `site_keep_warm` input keeps one site instance running (leaves the free tier).
-- **Sign-in:** App ID (`graduated-tier`, first 1,000 authentication events and 1,000 users free each month), locked to one owner email, plus a one-time launch link that expires after 7 days (`rotate_bootstrap_token` issues a new one).
+- **Sign-in:** passkeys checked by the studio itself (`signin_method = passkey`, the default), set up with a one-time launch link that expires after 7 days (`rotate_bootstrap_token` issues a new one). `signin_method = app-id`, any `sso_idp_*` input or an existing App ID instance uses App ID instead, for company SSO, Google or passwords. IBM bills App ID separately and it may not be free: check IBM's current App ID price.
 - **No stored cloud keys:** each app swaps a Code Engine compute-resource token for its own IAM Trusted Profile.
 - **AI:** watsonx.ai Lite (300,000 tokens a month), owner only.
 - **Internal Tools (v2.1, optional; on in the `internal-tools` flavor):** invited colleagues sign in to the **site** (never the studio) when `share_mode = users` and `colleague_access = invite`; hosted pages save data through **Vibes Data** at `/_data/` on the site origin, stored in one Cloudant database (IAM only) when `enable_vibes_data = true`. Owner guide: [docs/internal-tools.md](docs/internal-tools.md).
 
 ## 2. Change configuration through IBM Cloud Projects
 
-- Every catalog input is **prefilled**, and all are **hidden** except the five optional `sso_*` inputs in the Carbon and Internal Tools flavors. To change one (`share_mode`, `site_keep_warm`, `site_csp_mode`, `owner_signin`, `sso_idp_metadata_xml`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `enable_cbr`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
+- Every catalog input is **prefilled**, and all are **hidden** except the five optional `sso_*` inputs in the Carbon and Internal Tools flavors. To change one (`share_mode`, `site_keep_warm`, `site_csp_mode`, `signin_method`, `owner_signin`, `sso_idp_metadata_xml`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `enable_cbr`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
 - Do not hand-edit Code Engine env vars, IAM policies, the bucket or App ID settings in the console. Projects reports them as drift and the next deploy reverts them.
 - `public_hosted_site`, `enable_build_from_source`, `source_repo_url`, `source_repo_branch` and `icr_namespace` are deprecated and have no effect unless noted in [`CHANGELOG.md`](CHANGELOG.md).
 

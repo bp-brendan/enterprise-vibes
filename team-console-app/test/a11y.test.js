@@ -318,8 +318,8 @@ test('Profile sections: accurate headings, each a collapsibleSection with matchi
   };
   for (const [title, re] of Object.entries(expect)) assert.match(profileFn, re, title);
   assert.match(profileFn, /\['Sign in with SSO and target', `ibmcloud login --sso/);
-  assert.match(profileFn, /\[accountSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection\]\.filter\(Boolean\)/, 'ordered by usefulness');
-  assert.equal((profileFn.match(/section\('/g) || []).length, 7, 'every body section goes through the helper');
+  assert.match(profileFn, /\[accountSection, passkeysSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection\]\.filter\(Boolean\)/, 'ordered by usefulness');
+  assert.equal((profileFn.match(/section\('/g) || []).length, 8, 'every body section goes through the helper');
   assert.doesNotMatch(profileFn, /tc-list-box' \}, \[\s*el\('strong'/, 'no old boxed sections');
   for (const old of ['Display', 'IBM Cloud Profile & IAM', 'IBM Cloud CLI Quick Commands', 'Workspace & API Reference', 'IBM Cloud Shortcuts']) assert.doesNotMatch(profileFn, new RegExp(`'${old}'`));
   assert.match(css, /:is\(\.tc-connect-ways, \.tc-profile-sections\) > \.tc-settings-accordion\.is-open > \.tc-settings-accordion-body \{ animation: tc-fade-in/);

@@ -4,9 +4,10 @@ output "workplane_url" {
 }
 
 output "workplane_launch_url" {
-  description = "One-time launch link: signs the deployer in as Admin on the first visit. Works once, for 7 days after it was issued (rotate_bootstrap_token issues a new one)."
-  value       = "${ibm_code_engine_app.console.endpoint}/launch?token=${random_password.bootstrap_token.result}"
-  sensitive   = true
+  description = "One-time launch link for the first Admin: opens passkey setup (with App ID, signs the deployer in once). Works once, for 7 days after it was issued (rotate_bootstrap_token, or a change of sign-in method, issues a new one)."
+  # With passkeys the token is in the fragment, which browsers never send, so it stays out of request logs.
+  value     = local.use_appid ? "${ibm_code_engine_app.console.endpoint}/launch?token=${random_password.bootstrap_token.result}" : "${ibm_code_engine_app.console.endpoint}/auth/passkey#launch=${random_password.bootstrap_token.result}"
+  sensitive = true
 }
 
 output "launch_link_issued_at" {
@@ -75,9 +76,29 @@ output "cos_bucket_name" {
   value       = ibm_cos_bucket.config.bucket_name
 }
 
+output "signin_method" {
+  description = "How people sign in to Workplane: passkey or app-id. It is app-id when signin_method says so, when a Company SSO input is set, or when an existing App ID instance is reused."
+  value       = local.signin_method
+}
+
 output "appid_tenant_id" {
-  description = "App ID tenant GUID used for Workplane authentication."
+  description = "App ID tenant GUID used for Workplane authentication (empty with passkeys)."
   value       = local.appid_guid
+}
+
+output "appid_footprint" {
+  description = "What App ID adds to this deployment: resource counts, the trusted profile's App ID policy and the app's App ID settings. Everything is empty with passkeys (see ci/tftest/team-console/signin-method.tftest.hcl)."
+  value = {
+    instances = length(ibm_resource_instance.appid)
+    policies  = length(ibm_iam_trusted_profile_policy.console_appid)
+    saml      = length(module.saml_sso)
+    settings = sum([for r in [
+      ibm_appid_application.console, ibm_appid_idp_cloud_directory.team, ibm_appid_idp_google.team, ibm_appid_idp_facebook.disabled,
+      ibm_appid_redirect_urls.console, ibm_appid_theme_color.console, ibm_appid_theme_text.console,
+    ] : length(r)])
+    app_env = sort([for e in ibm_code_engine_app.console.run_env_variables : e.name if startswith(e.name, "APPID_") || e.name == "OWNER_SIGNIN"])
+    method  = one([for e in ibm_code_engine_app.console.run_env_variables : e.value if e.name == "SIGNIN_METHOD"])
+  }
 }
 
 output "sso_sp_entity_id" {

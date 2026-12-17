@@ -2,6 +2,26 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## v2.10.0
+
+**Before you update: how does your team sign in?** Passkeys are the new default, and a deploy with the default deletes the App ID instance this deployment created, with its users and passwords. Projects, notes, settings and the access groups stay.
+
+- **To keep App ID** (Google, or email and password), set the hidden input `signin_method` to `app-id` in the same edit, before you deploy. Nothing about your sign-in then changes.
+- **Company SSO set in the inputs, the Company SSO edition, or your own App ID instance:** App ID stays, with nothing to do.
+- **To move to passkeys,** deploy, open the new `workplane_launch_url` and create your passkey. Then create an invite link for each teammate in **Manage team** and send it: they can't sign in until they've used theirs.
+- **The network rule needs a role.** Whoever deploys needs Administrator on Context-Based Restrictions for the account. Without it, set `cbr_enforcement_mode` to `disabled`.
+
+**What's new**
+
+- **Sign in with a passkey: Face ID, Touch ID, a security key or your device PIN** ([docs](../docs/team-console.md#sign-in-methods)). Workplane checks it itself, so App ID isn't needed any more. There's no password, and a passkey only works on your Workplane's own address. Who gets in and who is an Admin still comes from your IBM Cloud access groups.
+  - **Invite links:** an Admin creates one in **Manage team** and sends it. It works once, for 7 days, only for someone who is in the team and has no passkey yet.
+  - **A lost device:** remove it in your profile under **Your passkeys**, or ask an Admin for **Reset sign-in**. That signs the person out everywhere and, unless the Admin unticks it, revokes their agents' keys. They see who did it when they're back.
+- **When someone stops being an Admin, so does what they set up.** Whoever opens an invite link becomes the person it's for, so an Admin could have kept a way in as somebody else. Remove an Admin or make them a user, and Workplane resets the sign-in of everyone who got in through their links, and through those people's links. Untick the people you know opened theirs themselves. If the role was taken away in IBM Cloud itself, Home tells the other Admins and they choose; nobody is reset without that.
+- **A notification for that:** **Admin role taken away outside Workplane** goes to your chat channels by default, without names. Change it in **Customize → Notifications**.
+- **The network rule is on by default.** Only Workplane, IBM Cloud Schematics and the IPs in `allowed_admin_ips` reach its storage, even with a valid key. To log without blocking, set `cbr_enforcement_mode` to `report`. The Demo edition leaves the rule off.
+- **Signing out ends a session everywhere before it can change anything.** Every change is checked against the sign-outs and roles on record at that moment, also one that was already on its way. With passkeys, resetting or inviting someone asks an Admin to confirm it's them if they signed in more than 10 minutes ago.
+- **Home no longer scrolls sideways on phones** when there's little on it.
+
 ## v2.9.2
 
 - **Security: only Workplane's own pages can make changes.** One check now refuses every changing request that comes from another website, before anything else looks at it. Earlier versions relied on browser cookie rules that don't separate one Code Engine app from another, so a hostile page could have acted as a signed-in person who opened it. We know of no case where that happened. **Update to this version.** Agents, keys, the GitHub webhook and launch links work as before.

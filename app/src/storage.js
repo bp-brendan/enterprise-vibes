@@ -442,6 +442,7 @@ const MANIFEST_KEY = '_meta/manifest.json';
 /** The version that is known to be live, all of it. Not the current one? Then a save is still running, or it stopped halfway. */
 const LIVE_KEY = '_meta/live.json';
 const HISTORY_KEY = '_meta/versions.json';
+const MAX_CONFLICT_RETRIES = 6;
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 /**
@@ -510,6 +511,29 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
   async function writeJson(key, obj, conditions) {
     const buf = Buffer.from(JSON.stringify(obj, null, 2), 'utf8');
     await backend.putObject(key, buf, 'application/json; charset=utf-8', conditions);
+  }
+
+  /**
+   * Read, change and save a JSON file only if nobody saved it in between, else start again with what they saved. Never
+   * saves without that condition: if the bucket can't check it, the change is refused.
+   */
+  async function updateIfUnchanged(key, parse, mutator, wrap) {
+    return lock.run(async () => {
+      for (let attempt = 0; attempt < MAX_CONFLICT_RETRIES; attempt += 1) {
+        const res = await readJsonStrict(key);
+        const current = parse(res);
+        const next = await mutator(structuredClone(current));
+        if (!next) return current;
+        try {
+          await writeJson(key, wrap(next), { ...(res.exists ? { ifMatch: res.etag } : { ifNoneMatch: '*' }), must: true });
+          return next;
+        } catch (err) {
+          // Not saved, or not known to be: nobody may be let in on it.
+          if (err.statusCode !== 409) throw storageUnavailable(err);
+        }
+      }
+      throw storageUnavailable(new Error(`${key} kept changing`));
+    });
   }
 
   function getInitialHtml() {
@@ -1173,16 +1197,37 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     });
   }
 
-  async function getSessionEpoch() {
-    const data = await readJson('_meta/session-epoch.json', null);
-    const n = Number(data?.epoch);
-    return Number.isInteger(n) && n >= 0 ? n : 0;
+  const isEpoch = (n) => Number.isInteger(n) && n >= 0;
+
+  /** With passkeys a damaged file throws: read as 0 it would bring back sessions that were signed out. */
+  function epochIn(res) {
+    if (!res.exists) return 0;
+    if (!isEpoch(res.value?.epoch)) throw storageUnavailable(new Error('session-epoch.json has no epoch'));
+    return res.value.epoch;
   }
 
-  async function bumpSessionEpoch() {
+  async function getSessionEpoch() {
+    if (config.signinMethod === 'passkey') return epochIn(await readJsonStrict('_meta/session-epoch.json'));
+    const data = await readJson('_meta/session-epoch.json', null);
+    const n = Number(data?.epoch);
+    return isEpoch(n) ? n : 0;
+  }
+
+  /** Starts a new epoch, which ends every session. With `from`, only if that is still the current one: else null. */
+  async function bumpSessionEpoch({ from } = {}) {
     assertWritable();
+    if (config.signinMethod === 'passkey') {
+      let moved = false;
+      const next = await updateIfUnchanged('_meta/session-epoch.json', epochIn, (current) => {
+        moved = from !== undefined && current !== from;
+        return moved ? null : current + 1;
+      }, (epoch) => ({ epoch, updatedAt: new Date().toISOString() }));
+      return moved ? null : next;
+    }
     return lock.run(async () => {
-      const next = (await getSessionEpoch()) + 1;
+      const current = await getSessionEpoch();
+      if (from !== undefined && current !== from) return null;
+      const next = current + 1;
       await writeJson('_meta/session-epoch.json', { epoch: next, updatedAt: new Date().toISOString() });
       return next;
     });
@@ -1217,16 +1262,24 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
 
   // ---------- Internal Tools: invited colleagues (_meta/users.json) ----------
   // Strict reads: an unreadable list throws, so sign-in fails closed instead of treating it as empty.
-  async function getUsers() {
-    const res = await readJsonStrict('_meta/users.json');
+  function usersIn(res) {
     if (!res.exists) return [];
     const list = Array.isArray(res.value?.users) ? res.value.users : null;
     if (!list) throw storageUnavailable(new Error('users.json has no users list'));
     return list.filter((u) => u && typeof u.email === 'string');
   }
 
+  async function getUsers() {
+    return usersIn(await readJsonStrict('_meta/users.json'));
+  }
+
   async function updateUsers(mutator) {
     assertWritable();
+    // With passkeys this list alone says whose sign-in still counts, so a slow write from the other instance must not
+    // bring back someone who was just removed.
+    if (config.signinMethod === 'passkey') {
+      return updateIfUnchanged('_meta/users.json', usersIn, mutator, (users) => ({ version: 1, updatedAt: new Date().toISOString(), users }));
+    }
     return lock.run(async () => {
       const current = await getUsers();
       const next = await mutator(current.map((u) => ({ ...u })));
@@ -1236,6 +1289,31 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       }
       return current;
     });
+  }
+
+  // ---------- Passkeys, invite links and used launch links (_meta/passkeys.json, studio only) ----------
+  function passkeysIn(res) {
+    if (!res.exists) return { version: 1, accounts: [], invites: [], launchUsed: [], answered: [] };
+    const doc = res.value;
+    if (!doc || typeof doc !== 'object' || !['accounts', 'invites', 'launchUsed', 'answered'].every((k) => Array.isArray(doc[k]))) {
+      throw storageUnavailable(new Error('passkeys.json is not readable'));
+    }
+    return doc;
+  }
+
+  /** Strict: an unreadable file throws, so nobody signs in on a guess. The site app has no business with it. */
+  async function getPasskeys() {
+    assertWritable();
+    return passkeysIn(await readJsonStrict('_meta/passkeys.json'));
+  }
+
+  /**
+   * Changes the passkey file in one conditional write: what `mutator(doc)` checked still holds when it is saved, on every
+   * instance. Saving a passkey and using up its link are one change here. The mutator throws to refuse, and may run again.
+   */
+  async function updatePasskeys(mutator) {
+    assertWritable();
+    return updateIfUnchanged('_meta/passkeys.json', passkeysIn, mutator, (doc) => ({ ...doc, version: 1, updatedAt: new Date().toISOString() }));
   }
 
   // ---------- Vibes Data: collection rules (_meta/data-rules.json) ----------
@@ -1281,7 +1359,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     });
   }
 
-  /** The watched public GitHub repo, or null. Holds the raw webhook secret (HMAC needs it). */
+  /** The watched public GitHub repo, or null. Its webhook secret is encrypted (deploy.js). */
   async function getRepoWatch() {
     const data = await readJson('_meta/repo-watch.json', null);
     return data && typeof data === 'object' && !Array.isArray(data) && data.repo ? data : null;
@@ -1307,14 +1385,14 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const data = await readJson('_meta/deploy-log.json', null);
     const entries = Array.isArray(data?.entries) ? data.entries.filter((e) => e && typeof e.at === 'number') : [];
     const lastBy = data?.lastBy && typeof data.lastBy === 'object' && !Array.isArray(data.lastBy) ? data.lastBy : {};
-    return { entries, lastBy };
+    return { entries, lastBy, ...(data?.secretsSealed === true ? { secretsSealed: true } : {}) }; // deploy.js: sealStoredSecret
   }
 
   async function updateDeployLog(mutator) {
     assertWritable();
     return lock.run(async () => {
       const current = await getDeployLog();
-      const next = await mutator({ entries: [...current.entries], lastBy: { ...current.lastBy } });
+      const next = await mutator({ ...current, entries: [...current.entries], lastBy: { ...current.lastBy } });
       if (next && Array.isArray(next.entries)) {
         await writeJson('_meta/deploy-log.json', next);
         return next;
@@ -1330,6 +1408,8 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     claimOwner,
     getUsers,
     updateUsers,
+    getPasskeys,
+    updatePasskeys,
     getDataRules,
     updateDataRules,
     readOnly,

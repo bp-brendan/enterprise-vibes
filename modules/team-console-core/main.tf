@@ -453,8 +453,9 @@ removed {
 }
 
 # =============================================================================
-# IBM Cloud App ID (Graduated Tier - 1,000 events & 1,000 users/month free)
+# IBM Cloud App ID (signin_method = app-id only: company SSO, Google or email and password)
 # =============================================================================
+# Passkeys (the default) create nothing in this section. IBM bills App ID separately, and it may not be free.
 resource "ibm_resource_instance" "appid" {
   count             = local.create_appid_instance ? 1 : 0
   name              = "${local.name_prefix}-appid"
@@ -466,9 +467,15 @@ resource "ibm_resource_instance" "appid" {
 }
 
 resource "ibm_appid_application" "console" {
+  count     = local.use_appid ? 1 : 0
   tenant_id = local.appid_guid
   name      = "${local.name_prefix}-console-app"
   type      = "regularwebapp"
+}
+
+moved {
+  from = ibm_appid_application.console
+  to   = ibm_appid_application.console[0]
 }
 
 resource "ibm_appid_idp_cloud_directory" "team" {
@@ -749,7 +756,13 @@ data "http" "project_creators_after" {
   depends_on = [terraform_data.project_creation]
 }
 
+moved {
+  from = ibm_iam_trusted_profile_policy.console_appid
+  to   = ibm_iam_trusted_profile_policy.console_appid[0]
+}
+
 resource "ibm_iam_trusted_profile_policy" "console_appid" {
+  count       = local.use_appid ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "Manage App ID login view customization and read SAML configuration for Company SSO sign-ins."
   roles       = ["Manager"]
@@ -1000,9 +1013,10 @@ resource "random_password" "bootstrap_token" {
   length  = 40
   special = false
 
-  # null keepers when rotate_bootstrap_token is unset, so an upgrade keeps the current token. Setting it issues a new
-  # workplane_launch_url; the app re-arms the launch link for the new token.
-  keepers = var.rotate_bootstrap_token == null ? null : { rotation = var.rotate_bootstrap_token }
+  # null keepers when rotate_bootstrap_token is unset, so an upgrade keeps the current token. Setting it, or changing the
+  # sign-in method (local.bootstrap_keepers), issues a new workplane_launch_url; the app re-arms the launch link for the
+  # new token.
+  keepers = length(local.bootstrap_keepers) == 0 ? null : local.bootstrap_keepers
 }
 
 # When the launch token was issued, for its 7-day expiry: kept while the token stays the same, replaced with it. The app
@@ -1072,12 +1086,12 @@ resource "ibm_code_engine_secret" "app_secrets" {
 
   data = merge(
     {
-      APPID_CLIENT_SECRET = ibm_appid_application.console.secret
       BOOTSTRAP_TOKEN     = random_password.bootstrap_token.result
       SESSION_SECRET      = random_password.session_secret.result
       MCP_API_TOKEN       = random_password.mcp_api_token.result
       REPO_WEBHOOK_SECRET = local.repo_webhook_secret
     },
+    local.use_appid ? { APPID_CLIENT_SECRET = ibm_appid_application.console[0].secret } : {},
     local.repo_webhook_rotated ? { REPO_WEBHOOK_SECRET_PREVIOUS = local.repo_webhook_secret_prev } : {},
     local.github_token_set ? { GITHUB_TOKEN = var.github_token } : {},
     local.llm_api_key_set && !local.llm_secret_set ? { LLM_API_KEY = var.llm_api_key } : {},
@@ -1278,35 +1292,50 @@ resource "ibm_code_engine_app" "console" {
     name  = "WATSONX_MODEL_ID"
     value = var.watsonx_ai_model_id
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "APPID_OAUTH_SERVER_URL"
-    value = ibm_appid_application.console.oauth_server_url
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [ibm_appid_application.console[0].oauth_server_url] : []
+    content {
+      type  = "literal"
+      name  = "APPID_OAUTH_SERVER_URL"
+      value = run_env_variables.value
+    }
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "APPID_CLIENT_ID"
-    value = ibm_appid_application.console.client_id
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [ibm_appid_application.console[0].client_id] : []
+    content {
+      type  = "literal"
+      name  = "APPID_CLIENT_ID"
+      value = run_env_variables.value
+    }
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "APPID_MANAGEMENT_URL"
-    value = local.appid_management_url
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [local.appid_management_url] : []
+    content {
+      type  = "literal"
+      name  = "APPID_MANAGEMENT_URL"
+      value = run_env_variables.value
+    }
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "APPID_TENANT_ID"
-    value = local.appid_guid
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [local.appid_guid] : []
+    content {
+      type  = "literal"
+      name  = "APPID_TENANT_ID"
+      value = run_env_variables.value
+    }
   }
   run_env_variables {
     type  = "literal"
     name  = "ADMIN_EMAILS"
     value = join(",", local.seed_admin_emails)
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "OWNER_SIGNIN"
-    value = var.owner_signin
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [var.owner_signin] : []
+    content {
+      type  = "literal"
+      name  = "OWNER_SIGNIN"
+      value = run_env_variables.value
+    }
   }
   run_env_variables {
     type  = "literal"
@@ -1323,11 +1352,14 @@ resource "ibm_code_engine_app" "console" {
     name  = "MCP_USER_TOKENS_ENABLED"
     value = var.mcp_user_tokens_enabled ? "true" : "false"
   }
-  run_env_variables {
-    type      = "secret_key_reference"
-    name      = "APPID_CLIENT_SECRET"
-    reference = ibm_code_engine_secret.app_secrets.name
-    key       = "APPID_CLIENT_SECRET"
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? ["APPID_CLIENT_SECRET"] : []
+    content {
+      type      = "secret_key_reference"
+      name      = run_env_variables.value
+      reference = ibm_code_engine_secret.app_secrets.name
+      key       = run_env_variables.value
+    }
   }
   run_env_variables {
     type      = "secret_key_reference"
@@ -1507,6 +1539,12 @@ resource "ibm_code_engine_app" "console" {
       reference = ibm_code_engine_secret.app_secrets.name
       key       = run_env_variables.value
     }
+  }
+  # Sign-in method: passkey (built in) or app-id.
+  run_env_variables {
+    type  = "literal"
+    name  = "SIGNIN_METHOD"
+    value = local.signin_method
   }
 }
 

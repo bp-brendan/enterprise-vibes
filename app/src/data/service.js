@@ -95,6 +95,8 @@ export function parseQuery(input = {}) {
   return { where, sort: SORT_FIELDS[sortName], order, limit, bookmark };
 }
 
+const MAX_BUCKETS = 5000;
+
 function principalKey(p) {
   if (p.kind === 'owner') return 'owner';
   if (p.kind === 'user') return `user:${p.email}`;
@@ -111,10 +113,10 @@ export function createRateLimiter({ now = () => Date.now(), limits = RATE_LIMITS
     let b = buckets.get(key);
     if (!b || t - b.start >= WINDOW_MS) {
       b = { start: t, count: 0 };
+      buckets.delete(key); // to the end: the map is in order of age
       buckets.set(key, b);
-      if (buckets.size > 5000) {
-        for (const [k, v] of buckets) if (t - v.start >= WINDOW_MS) buckets.delete(k);
-      }
+      // Full: the oldest goes, which can only let someone do more, never refuse them.
+      if (buckets.size > MAX_BUCKETS) buckets.delete(buckets.keys().next().value);
     }
     b.count += 1;
     if (b.count > limit) {

@@ -56,7 +56,9 @@ export function resolveManagementBase(managementUrl, tenantId) {
  */
 export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   const claimLock = createMutex();
-  const managementBase = resolveManagementBase(config.appIdManagementUrl, config.appIdTenantId);
+  const passkeyMode = config.signinMethod === 'passkey';
+  // With passkeys nothing here talks to App ID, also when its settings are still around.
+  const managementBase = passkeyMode ? '' : resolveManagementBase(config.appIdManagementUrl, config.appIdTenantId);
   const passwordEmailEnabled = config.ownerSignin !== 'google';
   let passwordEmailSends = []; // timestamps (ms) of attempts in the last day
 
@@ -247,7 +249,10 @@ export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl
 
     return claimLock.run(async () => {
       if (await auth.getOwnerEmail()) {
-        throw httpError(409, 'This studio already has an owner. Sign-in is already set up.');
+        throw httpError(409, passkeyMode ? 'This studio already has an owner email.' : 'This studio already has an owner. Sign-in is already set up.');
+      }
+      if (passkeyMode && (await storage.getUsers()).some((u) => normalizeEmail(u.email) === email)) {
+        throw httpError(409, 'That address belongs to someone you invited. Use your own, or remove them in People first.');
       }
 
       // Create the App ID user first so a failure leaves the studio claimable for a retry,
@@ -270,6 +275,9 @@ export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl
         throw httpError(409, 'This studio already has an owner. Sign-in is already set up.');
       }
       auth.setOwnerCache(email);
+      if (passkeyMode) {
+        return { ok: true, email, appIdUserCreated: false, password: null, message: 'Your email is saved. You still sign in with your passkey; the address only says who you are in the tools you host.' };
+      }
 
       if (appId.created) {
         return {

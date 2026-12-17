@@ -26,7 +26,14 @@ export function cleanActivityTypes(list) {
   return ACTIVITY_TYPE_IDS.filter((id) => want.has(id));
 }
 
+/**
+ * How people sign in: passkeys and invite links. Only Admins see these, in Activity: never members, agents, Ask or the
+ * workspace docs (store.getAuditLog leaves them out unless it's asked for them).
+ */
+export const SIGN_IN_ACTIONS = ['signin-link', 'signin-reset', 'passkey-add', 'passkey-remove'];
+
 const ACTION_TYPES = {
+  ...Object.fromEntries(SIGN_IN_ACTIONS.map((a) => [a, 'people'])),
   'project-create': 'projects',
   'project-deploy': 'projects',
   'project-owner': 'projects',

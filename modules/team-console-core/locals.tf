@@ -104,11 +104,27 @@ locals {
   cos_direct_endpoint = "https://s3.direct.${var.region}.cloud-object-storage.appdomain.cloud"
   cos_endpoint        = var.cbr_enforcement_mode == "enabled" ? local.cos_direct_endpoint : local.cos_public_endpoint
 
-  # App ID resolution
-  create_appid_instance = var.existing_appid_instance_crn == null || trimspace(var.existing_appid_instance_crn) == ""
-  appid_guid            = local.create_appid_instance ? ibm_resource_instance.appid[0].guid : split(":", var.existing_appid_instance_crn)[7]
-  appid_region          = local.create_appid_instance ? var.region : split(":", var.existing_appid_instance_crn)[5]
-  appid_management_url  = "https://${local.appid_region}.appid.cloud.ibm.com/management/v4/${local.appid_guid}"
+  # Sign-in method (signin_method). Company SSO and a reused App ID instance only work with App ID, so either one means
+  # app-id. With passkeys nothing below touches App ID: no instance, no policy, no API call, no setting for the app.
+  # sso_display_name is only a label (it has a default) and doesn't count.
+  sso_inputs_set = anytrue([
+    for v in [var.sso_idp_metadata_xml, var.sso_idp_entity_id, var.sso_idp_sign_in_url, var.sso_idp_signing_certificate] : trimspace(v) != ""
+  ])
+  existing_appid_crn = var.existing_appid_instance_crn != null ? trimspace(var.existing_appid_instance_crn) : ""
+  signin_method      = var.signin_method == "app-id" || local.sso_inputs_set || local.existing_appid_crn != "" ? "app-id" : "passkey"
+  use_appid          = local.signin_method == "app-id"
+  # What the launch link's token is tied to, besides rotate_bootstrap_token: a change of sign-in method issues a new link,
+  # so it never locks the Admins out. Unchanged (null) for app-id, so deployments that stay on App ID keep their link.
+  bootstrap_keepers = merge(
+    local.use_appid ? {} : { signin_method = local.signin_method },
+    var.rotate_bootstrap_token == null ? {} : { rotation = var.rotate_bootstrap_token }
+  )
+
+  # App ID resolution (signin_method = app-id only; empty with passkeys)
+  create_appid_instance = local.use_appid && local.existing_appid_crn == ""
+  appid_guid            = !local.use_appid ? "" : (local.create_appid_instance ? ibm_resource_instance.appid[0].guid : split(":", local.existing_appid_crn)[7])
+  appid_region          = !local.use_appid ? "" : (local.create_appid_instance ? var.region : split(":", local.existing_appid_crn)[5])
+  appid_management_url  = !local.use_appid ? "" : "https://${local.appid_region}.appid.cloud.ibm.com/management/v4/${local.appid_guid}"
   google_signin_enabled = var.owner_signin != "password"
 
   # Company SSO (SAML 2.0)

@@ -7,16 +7,18 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ICON_PACK_IDS, ICON_PACKS } from '../public/iconPacks.js';
 import { DEFAULT_ASK_SUBTITLE, FONT_ROLES, FONTS, fontsForRole, normalizeFonts, THEME_IDS, THEMES, themeShared, themeTokens } from '../public/themes.js';
-import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks } from './defaults.js';
+import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks, SIGN_IN_FOOTNOTES } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { ephemeralPolicy } from './ephemeral.js';
 import { cleanGroupList } from './resourceGroups.js';
 import { createMutex } from './mutex.js';
+import { outageError } from './outage.js';
 import { sniffImage } from './urlPreview.js';
 import { agentContext, agentMeta, sanitizeAgentsPolicy } from './agentActions.js';
 import { hasTeamSettings, normalizeCatalogConfigVars, sanitizeTeamSettings } from './services/ibmCatalog.js';
 import { APP_CATEGORIES, cardErrors, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
+import { SIGN_IN_ACTIONS } from '../public/activityTypes.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const IMPORT_STATES = new Set(['importing', 'ready', 'failed', 'local']);
@@ -258,9 +260,10 @@ class CosBackend {
     return { body: Buffer.from(arr), etag: res.headers?.get?.('etag') || null };
   }
 
-  async putObject(key, buffer, contentType = 'application/octet-stream', { ifMatch, ifNoneMatch } = {}) {
+  /** `must`: the conditions decide who gets in, so never save without them, whatever the bucket supports. */
+  async putObject(key, buffer, contentType = 'application/octet-stream', { ifMatch, ifNoneMatch, must = false } = {}) {
     const extra = { 'Content-Type': contentType };
-    const conditional = this.supportsConditionalWrites && (ifMatch || ifNoneMatch);
+    const conditional = (must || this.supportsConditionalWrites) && (ifMatch || ifNoneMatch);
     if (conditional && ifMatch) extra['If-Match'] = ifMatch;
     if (conditional && ifNoneMatch) extra['If-None-Match'] = ifNoneMatch;
     const res = await this.fetchImpl(this._objectUrl(key), {
@@ -269,7 +272,7 @@ class CosBackend {
       body: buffer
     });
     if (res.status === 412 && conditional) throw conflictError();
-    if (res.status === 501 && conditional) {
+    if (res.status === 501 && conditional && !must) {
       this.supportsConditionalWrites = false;
       return this.putObject(key, buffer, contentType);
     }
@@ -763,6 +766,8 @@ const LAST_SEEN_KEY = '_meta/last-seen.json';
 const BROADCAST_KEY = '_meta/broadcast.json';
 // Admin and member entries are kept separately, so member activity never pushes Admin actions out of the log.
 const MAX_AUDIT_ENTRIES_PER_KIND = 200;
+const PASSKEYS_KEY = '_meta/passkeys.json';
+const MAX_CONFLICT_RETRIES = 6;
 const REVOKED_SESSIONS_KEY = '_meta/revoked-sessions.json';
 const MAX_REVOKED_SESSIONS = 2000;
 const ROLE_CACHE_KEY = '_meta/verified-roles.json';
@@ -907,6 +912,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     // sign-in logo and header color fill in only where the console has none set.
     const oldLogin = saved?.loginUi;
     if (oldLogin && typeof oldLogin === 'object') {
+      if (Object.values(SIGN_IN_FOOTNOTES).includes(oldLogin.footnote)) oldLogin.footnote = fallback.loginUi.footnote;
       if (!saved.brandIconChosen && !saved.customBrandIconUrl && fitsConsoleLogo(oldLogin.logoDataUrl)) {
         saved.brandIcon = 'custom';
         saved.customBrandIconUrl = oldLogin.logoDataUrl;
@@ -1254,34 +1260,99 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     });
   }
 
+  const isEpoch = (n) => Number.isInteger(n) && n >= 0;
+
+  /** With passkeys a damaged file throws (readStrict): read as 0 it would bring back sessions that were signed out. */
   async function getSessionEpoch() {
+    if (config.passkeyMode) return (await readStrict(SESSION_EPOCH_KEY, { epoch: 0 }, (d) => isEpoch(d.epoch))).doc.epoch;
     const rec = await readJson(SESSION_EPOCH_KEY, null);
     return Number.isInteger(rec?.epoch) ? rec.epoch : 0;
   }
 
-  async function bumpSessionEpoch() {
+  /** Starts a new epoch, which ends every session. With `from`, only if that is still the current one: else null. */
+  async function bumpSessionEpoch({ from } = {}) {
+    if (config.passkeyMode) {
+      const { epoch } = await updateStrict(SESSION_EPOCH_KEY, { epoch: 0 }, (d) => isEpoch(d.epoch), (d) => (from !== undefined && d.epoch !== from ? null : { epoch: d.epoch + 1 })) || {};
+      return epoch ?? null;
+    }
     return writeLock.run(async () => {
-      const next = (await getSessionEpoch()) + 1;
+      const current = await getSessionEpoch();
+      if (from !== undefined && current !== from) return null;
+      const next = current + 1;
       await writeJson(SESSION_EPOCH_KEY, { epoch: next, updatedAt: new Date().toISOString() });
       return next;
     });
   }
 
+  /* What passkey sign-in rests on (passkeys, invite links, used launch links, ended sessions; src/passkeys.js). Unlike
+     the other files here, reading is strict and saving is always conditional: an unreadable file, or a write that may not
+     have been saved, lets nobody in. Never part of the team repo, snapshots, AI context or MCP. */
+  function signInUnavailable(key, cause) {
+    logError(`Sign-in records (${key})`, cause);
+    return outageError('cos', cause?.upstream || {}, 'Workplane');
+  }
+
+  async function readStrict(key, empty, valid) {
+    let current;
+    let doc;
+    try {
+      current = await backend.getObjectWithEtag(key);
+      doc = current ? JSON.parse(current.body.toString('utf8')) : structuredClone(empty);
+    } catch (err) {
+      throw signInUnavailable(key, err);
+    }
+    if (!doc || !valid(doc)) throw signInUnavailable(key, new Error('The file is damaged'));
+    return { doc, current };
+  }
+
+  /**
+   * One conditional write: what `mutator(doc)` checked still holds when it's saved, on every instance, so saving a
+   * passkey and using up its link are one change. The mutator throws to refuse (or returns null to leave it), and may
+   * run again.
+   */
+  async function updateStrict(key, empty, valid, mutator) {
+    return writeLock.run(async () => {
+      for (let attempt = 0; attempt < MAX_CONFLICT_RETRIES; attempt += 1) {
+        const { doc, current } = await readStrict(key, empty, valid);
+        if (current && !current.etag) throw signInUnavailable(key, new Error('The file came without an ETag'));
+        const changed = await mutator(doc);
+        if (!changed) return null;
+        const next = { ...changed, updatedAt: new Date().toISOString() };
+        try {
+          await writeJson(key, next, { ...(current ? { ifMatch: current.etag } : { ifNoneMatch: '*' }), must: true });
+          return next;
+        } catch (err) {
+          if (err.statusCode !== 409) throw signInUnavailable(key, err);
+        }
+      }
+      throw signInUnavailable(key, new Error('The file kept changing'));
+    });
+  }
+
+  const NO_PASSKEYS = { version: 1, accounts: [], invites: [], launchUsed: [], answered: [] };
+  const isPasskeyDoc = (doc) => ['accounts', 'invites', 'launchUsed', 'answered'].every((k) => Array.isArray(doc[k]));
+
+  const getPasskeys = async () => (await readStrict(PASSKEYS_KEY, NO_PASSKEYS, isPasskeyDoc)).doc;
+  const updatePasskeys = (mutator) => updateStrict(PASSKEYS_KEY, NO_PASSKEYS, isPasskeyDoc, mutator);
+
+  const currentRevocations = (rec) => (Array.isArray(rec?.entries) ? rec.entries : []).filter((r) => r && typeof r.sid === 'string' && Number(r.exp) > Date.now());
+
   /** Session ids signed out before they expired (pruned as they expire). */
   async function getRevokedSessions() {
-    const rec = await readJson(REVOKED_SESSIONS_KEY, null);
-    const nowMs = Date.now();
-    return (Array.isArray(rec?.entries) ? rec.entries : []).filter((r) => r && typeof r.sid === 'string' && Number(r.exp) > nowMs);
+    if (config.passkeyMode) return currentRevocations((await readStrict(REVOKED_SESSIONS_KEY, { entries: [] }, (d) => Array.isArray(d.entries))).doc);
+    return currentRevocations(await readJson(REVOKED_SESSIONS_KEY, null));
   }
 
   async function revokeSession(sid, exp) {
     const cleanSid = String(sid || '').slice(0, 64);
     if (!cleanSid) return;
-    return writeLock.run(async () => {
-      const list = (await getRevokedSessions()).filter((r) => r.sid !== cleanSid);
-      const expMs = Number(exp) > Date.now() ? Number(exp) : Date.now() + 12 * 60 * 60 * 1000;
-      await writeJson(REVOKED_SESSIONS_KEY, { entries: [{ sid: cleanSid, exp: expMs }, ...list].slice(0, MAX_REVOKED_SESSIONS) });
-    });
+    const expMs = Number(exp) > Date.now() ? Number(exp) : Date.now() + 12 * 60 * 60 * 1000;
+    const add = (rec) => ({ entries: [{ sid: cleanSid, exp: expMs }, ...currentRevocations(rec).filter((r) => r.sid !== cleanSid)].slice(0, MAX_REVOKED_SESSIONS) });
+    if (config.passkeyMode) {
+      await updateStrict(REVOKED_SESSIONS_KEY, { entries: [] }, (d) => Array.isArray(d.entries), add);
+      return;
+    }
+    await writeLock.run(async () => writeJson(REVOKED_SESSIONS_KEY, add(await readJson(REVOKED_SESSIONS_KEY, null))));
   }
 
   /** Last successfully verified role per IAM id ({ iamId, email, role, verifiedAt }), for the IAM outage grace window. */
@@ -1646,9 +1717,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeJson('_meta/ai-provider-state.json', { fingerprint: String(state.fingerprint || ''), keySetAt: String(state.keySetAt || '') });
   }
 
-  async function getAuditLog(limit = 50) {
+  /** Newest first. `signIns` (Activity for Admins only): also who got which passkey and invite link. */
+  async function getAuditLog(limit = 50, { signIns = false } = {}) {
     const rec = await readJson(AUDIT_LOG_KEY, null);
-    const entries = Array.isArray(rec?.entries) ? rec.entries : [];
+    const entries = (Array.isArray(rec?.entries) ? rec.entries : []).filter((e) => signIns || !SIGN_IN_ACTIONS.includes(e?.action));
     return entries.slice(0, limit);
   }
 
@@ -1967,6 +2039,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     addTokenUsage,
     getSessionEpoch,
     bumpSessionEpoch,
+    getPasskeys,
+    updatePasskeys,
     isBootstrapConsumed,
     consumeBootstrap,
     getMcpTokens,

@@ -40,11 +40,29 @@ function sanitizeHttpsUrl(raw) {
 }
 
 export const OWNER_SIGNIN_MODES = ['password', 'google', 'both'];
+// signin_method in Terraform: who signs people in. 'app-id' = IBM Cloud App ID; 'passkey' = Workplane itself, with passkeys.
+export const SIGNIN_METHODS = ['app-id', 'passkey'];
 export const REPO_SYNC_MODES = ['pull-request', 'direct', 'read-only'];
 
 function oneOf(value, allowed, fallback) {
   const v = String(value ?? '').trim().toLowerCase();
   return allowed.includes(v) ? v : fallback;
+}
+
+/**
+ * The address passkeys belong to: PUBLIC_BASE_URL, else what Code Engine says this app's own address is. Never a request
+ * header there. '' when neither is an address: then nobody can sign in, except in local development (passkeys.js).
+ */
+function ownOrigin(publicBaseUrl, env) {
+  const { CE_APP, CE_SUBDOMAIN, CE_DOMAIN } = env;
+  for (const url of [publicBaseUrl, CE_APP && CE_SUBDOMAIN && CE_DOMAIN ? `https://${CE_APP}.${CE_SUBDOMAIN}.${CE_DOMAIN}` : '']) {
+    try {
+      if (url && /^https?:$/.test(new URL(url).protocol)) return new URL(url).origin;
+    } catch {
+      // not an address: the next one
+    }
+  }
+  return '';
 }
 
 export function assertSafeRuntimeMode(config, env = process.env) {
@@ -64,7 +82,9 @@ export function loadConfig(env = process.env) {
   const trustedProfileId = (env.TRUSTED_PROFILE_ID || '').trim();
 
   const hasAppId = Boolean(appIdOauthServerUrl && appIdClientId && appIdClientSecret);
-  const demoMode = parseBool(env.DEMO_MODE, storageMode === 'local' && !hasAppId && !trustedProfileId && !iamApiKey);
+  const signinMethod = oneOf(env.SIGNIN_METHOD, SIGNIN_METHODS, 'app-id');
+  // Asking for passkeys is asking for a real sign-in: then demo mode needs DEMO_MODE=true, it's never assumed.
+  const demoMode = parseBool(env.DEMO_MODE, storageMode === 'local' && !hasAppId && !trustedProfileId && !iamApiKey && signinMethod !== 'passkey');
 
   const adminEmailsRaw = (env.ADMIN_EMAILS || env.ADMIN_EMAIL || '').trim();
   const adminEmails = adminEmailsRaw
@@ -72,9 +92,15 @@ export function loadConfig(env = process.env) {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
+  const publicBaseUrl = (env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  // Demo mode signs nobody in, so passkeys are off there too.
+  const passkeyMode = signinMethod === 'passkey' && !demoMode;
+
   const cfg = {
     port: parseIntOr(env.PORT, 8080),
-    publicBaseUrl: (env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
+    publicBaseUrl,
+    passkeyMode,
+    passkeyOrigin: passkeyMode ? ownOrigin(publicBaseUrl, env) : '',
     demoMode,
     storageMode,
     dataDir: path.resolve(env.DATA_DIR || env.LOCAL_DATA_DIR || path.join(APP_ROOT, 'data')),

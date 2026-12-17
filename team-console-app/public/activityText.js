@@ -26,6 +26,10 @@ export const ACTIVITY_FALLBACKS = {
   'broadcast-edit': 'Changed a broadcast',
   'broadcast-keep': 'Kept a broadcast',
   'sign-out-all': 'Signed everyone out',
+  'signin-link': 'Created an invite link',
+  'signin-reset': 'Reset someone’s sign-in',
+  'passkey-add': 'Added a passkey',
+  'passkey-remove': 'Removed a passkey',
   'url-preview': 'Previewed a link'
 };
 
@@ -94,6 +98,10 @@ export function activityHeadline(entry) {
     case 'mcp-token-revoke':
       // "… (tc_mcp_ab12) to replace tc_mcp_zz99" → the key's name only; regenerations say so.
       return tidy(detail.replace(/\s+to (replace|regenerate)\b.*$/i, (_, w) => (w.toLowerCase() === 'replace' ? ' (regenerated)' : '')));
+    case 'signin-link':
+    case 'signin-reset':
+    case 'passkey-add':
+      return detail; // only Admins see these, and whose sign-in it was is the point
     case 'allowance-request':
       return tidy(detail.split('. ')[0]);
     case 'deploy-config':

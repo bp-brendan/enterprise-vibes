@@ -2,6 +2,24 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.6.0
+
+**Before you update: how do you sign in?** Passkeys are the new default, and a deploy with the default deletes the App ID instance this deployment created. Your site, versions and saved data stay.
+
+- **To keep App ID** (Google, or email and password), set the hidden input `signin_method` to `app-id` in the same edit, before you deploy. Nothing about your sign-in then changes.
+- **Company SSO from the separate "Company SSO (SAML)" add-on:** set `signin_method` to `app-id` first. Your main deployment can't see the add-on, and would remove the App ID instance it needs.
+- **Company SSO set with the `sso_idp_*` inputs, or your own App ID instance:** App ID stays, with nothing to do.
+- **To move to passkeys,** deploy, then open the new `studio_launch_url` and create your passkey. Colleagues you invited need a new link from **⋮ → People**.
+
+**What's new**
+
+- **Sign in with a passkey: Face ID, Touch ID, a security key or your device PIN.** The studio checks it itself, so App ID isn't needed any more. There's no password, and a passkey only works on your studio's own address, so a look-alike page can't use it. [Sign-in options](README.md#sign-in-options).
+  - Add a second device in **⋮ → Your Passkeys**, so losing one doesn't lock you out. If you lose them all, [get a new launch link](README.md#lost-your-passkey-or-the-launch-link).
+  - **Invite colleagues with a link.** Enter their email in **⋮ → People**, copy the link and send it. It works once, for 7 days, and they create their own passkey with it. No email goes out.
+- **The network rule now blocks.** Only the apps, IBM Cloud Projects and the IPs in `allowed_admin_ips` reach your bucket, even with a valid key. Until now the default only logged what it would have blocked. Do you open the bucket in the IBM Cloud console, or run Terraform on your own computer? Add your IP first. To log without blocking, set `cbr_enforcement_mode` to `report`.
+- **Signing out ends a session everywhere before it can change anything.** Every change is checked against the sign-outs on record at that moment, also one that was already on its way. Removing a passkey ends your other sessions and asks you to confirm it's you if you signed in more than 10 minutes ago.
+- **A watched repo's webhook secret is kept encrypted,** so whoever can read the bucket can't publish to your site with it. The update does this for you, and the webhook in GitHub stays as it is. If the studio's own session secret ever changes, it asks you to connect the repo again.
+
 ## v2.5.3
 
 - **Change the menu, header or footer on every page at once.** Ask "Add Pricing to the menu" and the AI builder lists the pages that would change. Choose **Change 5 pages** and they all change in one save, with one **Undo**; or change only the page you see. The AI gets just the menu, not five whole pages, so on our five-page test site it takes about 650 tokens instead of 18,800 (the studio's own estimate). Each page keeps what's its own: the marked current item, links that fit its folder, an extra line. A page without that part, or with a very different one, is left alone and named.

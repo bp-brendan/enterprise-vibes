@@ -4,7 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
-      "version": "2.5.3",
+      "version": "2.6.0",
       "tags": [
         "ai",
         "code-engine",
@@ -20,7 +20,7 @@
         "code engine",
         "watsonx.ai",
         "granite",
-        "app id",
+        "passkey",
         "trusted profile",
         "ibm-bob",
         "project-bob",
@@ -34,7 +34,7 @@
         "free hosting"
       ],
       "short_description": "Your own website studio and host in IBM Cloud, $0 on free plans. Build with AI or any MCP agent, deploy from a repo, share a link.",
-      "long_description": "Your own private studio and website host, running in your own IBM Cloud account on free plans. Make launch pages, event sites, demos, prototypes and team dashboards.\n\n### Build it your way\n\n- Drop in an HTML file or a ZIP, or connect a repo to publish on every push.\n- Describe a change to the built-in AI assistant (watsonx.ai, 300,000 free tokens a month).\n- Or use your own coding agent: Agent Connect gives IBM Bob, Claude Code, Cursor or any MCP agent one prompt with a fresh, expiring key.\n\n### Share and keep track\n\n- Share with an expiring link, open it to everyone, or keep it to yourself. Revibe links let people remix it.\n- Every save is a version: compare, roll back and pin the keepers.\n\n### New in v2.4\n\n- **Strict script policy (optional):** hosted pages run only their own script files, with no inline or third-party scripts.\n- **Keep the site warm (optional):** skips the 10 to 30 second wait on the first visit after idle (leaves the free tier, about US$10 a month).\n- **Wake-up retries:** the studio, the agent guide and MCP retry the first request after idle on their own.\n\n### Flavors\n\n- **Quickstart:** a personal studio.\n- **Carbon:** checks every save for correct Carbon components.\n- **Internal Tools:** colleagues you invite sign in to your tools and save data.\n\n### Safe by default\n\nOnly you can get into the studio, your pages live on their own address, and no cloud keys are stored. Everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy.\n\n### Good to know\n\n- You need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions).\n- If your account already has free Lite instances (Object Storage, watsonx.ai, Cloudant), this reuses them. Undeploying the deployment that created an instance deletes that instance and everything in it, including the sites and data of other deployments that share it. Export first, and undeploy that one last.\n- watsonx.ai setup turns on an account-wide watsonx setting (resources limited to your own account, `force_account_scope`). It stays on after you undeploy.\n- IBM can delete free Lite services after 30 days with no activity, taking your site with them, so use Export in the studio now and then (upload the export to restore).\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
+      "long_description": "Your own private studio and website host, running in your own IBM Cloud account on free plans. Make launch pages, event sites, demos, prototypes and team dashboards.\n\n### Build it your way\n\n- Drop in an HTML file or a ZIP, or connect a repo to publish on every push.\n- Describe a change to the built-in AI assistant (watsonx.ai, 300,000 free tokens a month).\n- Or use your own coding agent: Agent Connect gives IBM Bob, Claude Code, Cursor or any MCP agent one prompt with a fresh, expiring key.\n\n### Share and keep track\n\n- Share with an expiring link, open it to everyone, or keep it to yourself. Revibe links let people remix it.\n- Every save is a version: compare, roll back and pin the keepers.\n\n### New in v2.4\n\n- **Strict script policy (optional):** hosted pages run only their own script files, with no inline or third-party scripts.\n- **Keep the site warm (optional):** skips the 10 to 30 second wait on the first visit after idle (leaves the free tier, about US$10 a month).\n- **Wake-up retries:** the studio, the agent guide and MCP retry the first request after idle on their own.\n\n### Flavors\n\n- **Quickstart:** a personal studio.\n- **Carbon:** checks every save for correct Carbon components.\n- **Internal Tools:** colleagues you invite sign in to your tools and save data.\n\n### Safe by default\n\nOnly you can get into the studio: you sign in with a passkey (Face ID, Touch ID, security key or device PIN), your pages live on their own address, and no cloud keys are stored. Everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy.\n\n### X\n- You need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions).\n- If your account already has free Lite instances (Object Storage, watsonx.ai, Cloudant), this reuses them. Undeploying the deployment that created an instance deletes that instance and everything in it, including the sites and data of other deployments that share it. Export first, and undeploy that one last.\n- watsonx.ai setup turns on an account-wide watsonx setting (resources limited to your own account, `force_account_scope`). It stays on after you undeploy.\n- IBM can delete free Lite services after 30 days with no activity, taking your site with them, so use Export in the studio now and then (upload the export to restore).\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.png",
       "provider_name": "Best Practice",
@@ -71,7 +71,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.3",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.0",
           "short_description": "Your free personal studio: build with AI or any MCP agent from one prompt, deploy from a repo, and share with a link.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -126,7 +126,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
+              "notes": "Only needed when sign-in uses App ID (signin_method = app-id, company SSO or an existing App ID instance), not for passkeys. Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
             },
             {
               "service_name": "codeengine",
@@ -165,7 +165,7 @@
               },
               {
                 "title": "Cost and security",
-                "description": "$0 on free plans. No stored keys, the studio is locked to you, and an optional strict script policy keeps pages to their own scripts."
+                "description": "$0 on free plans. Sign in with a passkey, no stored keys, and an optional strict script policy keeps pages to their own scripts."
               }
             ],
             "diagrams": [
@@ -175,7 +175,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "1 You sign in (only you). 2 Build in your studio, ask the AI helper or use your own AI agent. 3 Every change stores your site and a version. 4 Visitors open your website. $0 on free plans."
+                "description": "1 You sign in with your passkey (only you). 2 Build in your studio, ask the AI helper or use your own AI agent. 3 Every change stores your site and a version. 4 Visitors open your website. $0 on free plans."
               }
             ]
           },
@@ -190,7 +190,7 @@
               "required": false,
               "hidden": true,
               "default_value": "us-south",
-              "description": "Region for all regional resources. Allowed: us-south, eu-de, eu-gb, jp-tok, au-syd (regions offering Code Engine, App ID and watsonx.ai Lite). IBM Cloud has no user or project default region to inherit, so Dallas (us-south) is preselected.",
+              "description": "Region for all regional resources. Allowed: us-south, eu-de, eu-gb, jp-tok, au-syd (regions offering Code Engine, watsonx.ai Lite and App ID). IBM Cloud has no user or project default region to inherit, so Dallas (us-south) is preselected.",
               "custom_config": {
                 "type": "region",
                 "grouping": "deployment",
@@ -236,7 +236,26 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you claim sign-in in the Studio after opening the one-time launch link."
+              "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you set up sign-in in the Studio after opening the one-time launch link."
+            },
+            {
+              "key": "signin_method",
+              "display_name": "Sign-in method",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "passkey",
+              "description": "How people sign in. Passkey (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), with no extra IBM Cloud service. App ID: IBM Cloud App ID, for company SSO (SAML), Google or email and password. IBM bills App ID separately and it may not be free: check IBM's current App ID price. App ID is also used whenever a company SSO input (sso_idp_*) is set or an existing App ID instance is given. Updating a deployment that signs in with App ID: the passkey default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup. Choose App ID before you deploy the update to keep it. Any change of method issues a new one-time studio_launch_url, and invited colleagues need a new invite.",
+              "options": [
+                {
+                  "displayname": "Passkey",
+                  "value": "passkey"
+                },
+                {
+                  "displayname": "IBM Cloud App ID",
+                  "value": "app-id"
+                }
+              ]
             },
             {
               "key": "owner_signin",
@@ -245,7 +264,7 @@
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
+              "description": "Only used with App ID sign-in. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -267,7 +286,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional: client ID of your own Google OAuth client (web application), used instead of IBM's shared development credentials. Add the google_oauth_redirect_uri output to its authorized redirect URIs. Set together with google_client_secret."
+              "description": "Optional, only with App ID sign-in: client ID of your own Google OAuth client (web application), used instead of IBM's shared development credentials. Add the google_oauth_redirect_uri output to its authorized redirect URIs. Set together with google_client_secret."
             },
             {
               "key": "google_client_secret",
@@ -275,7 +294,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional: client secret of your own Google OAuth client. Set together with google_client_id."
+              "description": "Optional, only with App ID sign-in: client secret of your own Google OAuth client. Set together with google_client_id."
             },
             {
               "key": "owner_mfa",
@@ -283,7 +302,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Turn on to have password sign-ins also ask for a 6-digit code sent to your email (App ID multifactor authentication). Google sign-ins are not affected. Only on App ID instances this deployment manages. App ID bills MFA as advanced security events, which are outside the free allowance."
+              "description": "Only used with App ID sign-in. Turn on to have password sign-ins also ask for a 6-digit code sent to your email (App ID multifactor authentication). Google sign-ins are not affected. Only on App ID instances this deployment manages. App ID bills MFA as advanced security events, on top of its instance price."
             },
             {
               "key": "resend_owner_password_email",
@@ -291,7 +310,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
+              "description": "Only used with App ID sign-in. Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
             },
             {
               "key": "sso_display_name",
@@ -319,7 +338,7 @@
                   ]
                 }
               },
-              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
+              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Sign-in then uses App ID instead of passkeys. IBM bills App ID separately and it may not be free: check IBM's current App ID price. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
             },
             {
               "key": "sso_idp_entity_id",
@@ -328,7 +347,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
+              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in, which uses App ID; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
             },
             {
               "key": "sso_idp_sign_in_url",
@@ -503,7 +522,7 @@
               "required": false,
               "hidden": true,
               "default_value": "none",
-              "description": "Who besides you can sign in to use your hosted tools (never the Studio). none: only you. invite: invite colleagues by email from the Studio's People panel; App ID emails them a link to set a password (the first 1,000 App ID sign-in events and 1,000 users a month are free).",
+              "description": "Who besides you can sign in to use your hosted tools (never the Studio). none: only you. invite: invite colleagues by email address from the Studio's People panel. You copy each invite link and send it yourself (one-time, good for 7 days), and they create a passkey. With App ID sign-in, App ID emails them a link to set a password instead.",
               "options": [
                 {
                   "displayname": "Only me",
@@ -726,7 +745,7 @@
                   "valueType": "crn"
                 }
               },
-              "description": "CRN of an existing App ID instance. A new application is added; its tenant-wide settings are left alone unless manage_existing_appid_settings is true, so add the appid_callback_url output to its redirect URLs yourself."
+              "description": "CRN of an existing App ID instance; sign-in then uses App ID instead of passkeys. A new application is added; its tenant-wide settings are left alone unless manage_existing_appid_settings is true, so add the appid_callback_url output to its redirect URLs yourself."
             },
             {
               "key": "manage_existing_appid_settings",
@@ -776,8 +795,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
+              "default_value": "enabled",
+              "description": "CBR rule on the site bucket. enabled (default) blocks access from outside Code Engine, Schematics and allowed_admin_ips; report only logs what would be blocked; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -823,7 +842,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Don't clear it afterwards: that issues a new link too."
+              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when you lost every device with your passkey. Don't clear it afterwards: that issues a new link too."
             },
             {
               "key": "owner_claim_window_open",
@@ -831,7 +850,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Only used when no owner email is known at deploy time. While true, the Studio may create your App ID user when you claim sign-in. Set false after claiming to remove that App ID access policy."
+              "description": "Only used with App ID sign-in, when no owner email is known at deploy time. While true, the Studio may create your App ID user when you claim sign-in. Set false after claiming to remove that App ID access policy."
             },
             {
               "key": "rotate_admin_password",
@@ -839,7 +858,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
+              "description": "Only used with App ID sign-in. Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
             }
           ],
           "outputs": [
@@ -869,11 +888,11 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
-              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here as the owner (normally the deploying IBM Cloud user's email) with Google or your App ID password."
+              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here with your passkey (or through App ID, if you chose it)."
             },
             {
               "key": "site_url",
@@ -889,19 +908,23 @@
             },
             {
               "key": "admin_email",
-              "description": "Single authorized App ID user email provisioned for Enterprise Vibes."
+              "description": "Email of the studio's owner."
             },
             {
               "key": "google_oauth_redirect_uri",
-              "description": "Only for your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
+              "description": "Only with App ID sign-in and your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
+            },
+            {
+              "key": "signin_method",
+              "description": "How people sign in: passkey or app-id."
             },
             {
               "key": "appid_tenant_id",
-              "description": "ID of the App ID instance that signs people in. The Company SSO (SAML) add-on reads it."
+              "description": "ID of the App ID instance that signs people in (empty with passkeys). The Company SSO (SAML) add-on reads it."
             },
             {
               "key": "appid_region",
-              "description": "Region of the App ID instance. The Company SSO (SAML) add-on reads it."
+              "description": "Region of the App ID instance (empty with passkeys). The Company SSO (SAML) add-on reads it."
             },
             {
               "key": "sso_sp_metadata",
@@ -929,7 +952,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (enforced by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_name",
@@ -957,7 +980,7 @@
             },
             {
               "key": "appid_callback_url",
-              "description": "Studio App ID callback URL; add it to an existing App ID instance's redirect URLs when its settings are not managed here."
+              "description": "Only with App ID sign-in (empty with passkeys): Studio callback URL; add it to an existing App ID instance's redirect URLs when its settings are not managed here."
             },
             {
               "key": "data_api_url",
@@ -998,7 +1021,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.3",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.0",
           "short_description": "Polished IBM Carbon pages from the very first prompt, checked on every save. Same free studio, sharing and AI.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1053,7 +1076,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
+              "notes": "Only needed when sign-in uses App ID (signin_method = app-id, company SSO or an existing App ID instance), not for passkeys. Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
             },
             {
               "service_name": "codeengine",
@@ -1092,7 +1115,7 @@
               },
               {
                 "title": "Cost and security",
-                "description": "$0 on free plans. No stored keys, the studio is locked to you, and an optional strict script policy keeps pages to their own scripts."
+                "description": "$0 on free plans. Sign in with a passkey, no stored keys, and an optional strict script policy keeps pages to their own scripts."
               }
             ],
             "diagrams": [
@@ -1102,7 +1125,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-carbon.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Owner sign-in through App ID, a studio app that checks Carbon on every save and offers MCP to your agent, a separate read-only site app, Object Storage versions and watsonx.ai Lite. $0 on free plans."
+                "description": "Owner sign-in with a passkey, a studio app that checks Carbon on every save and offers MCP to your agent, a separate read-only site app, Object Storage versions and watsonx.ai Lite. $0 on free plans."
               }
             ]
           },
@@ -1117,7 +1140,7 @@
               "required": false,
               "hidden": true,
               "default_value": "us-south",
-              "description": "Region for all regional resources. Allowed: us-south, eu-de, eu-gb, jp-tok, au-syd (regions offering Code Engine, App ID and watsonx.ai Lite). IBM Cloud has no user or project default region to inherit, so Dallas (us-south) is preselected.",
+              "description": "Region for all regional resources. Allowed: us-south, eu-de, eu-gb, jp-tok, au-syd (regions offering Code Engine, watsonx.ai Lite and App ID). IBM Cloud has no user or project default region to inherit, so Dallas (us-south) is preselected.",
               "custom_config": {
                 "type": "region",
                 "grouping": "deployment",
@@ -1163,7 +1186,26 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you claim sign-in in the Studio after opening the one-time launch link."
+              "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you set up sign-in in the Studio after opening the one-time launch link."
+            },
+            {
+              "key": "signin_method",
+              "display_name": "Sign-in method",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "passkey",
+              "description": "How people sign in. Passkey (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), with no extra IBM Cloud service. App ID: IBM Cloud App ID, for company SSO (SAML), Google or email and password. IBM bills App ID separately and it may not be free: check IBM's current App ID price. App ID is also used whenever a company SSO input (sso_idp_*) is set or an existing App ID instance is given. Updating a deployment that signs in with App ID: the passkey default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup. Choose App ID before you deploy the update to keep it. Any change of method issues a new one-time studio_launch_url, and invited colleagues need a new invite.",
+              "options": [
+                {
+                  "displayname": "Passkey",
+                  "value": "passkey"
+                },
+                {
+                  "displayname": "IBM Cloud App ID",
+                  "value": "app-id"
+                }
+              ]
             },
             {
               "key": "owner_signin",
@@ -1172,7 +1214,7 @@
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
+              "description": "Only used with App ID sign-in. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -1194,7 +1236,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional: client ID of your own Google OAuth client (web application), used instead of IBM's shared development credentials. Add the google_oauth_redirect_uri output to its authorized redirect URIs. Set together with google_client_secret."
+              "description": "Optional, only with App ID sign-in: client ID of your own Google OAuth client (web application), used instead of IBM's shared development credentials. Add the google_oauth_redirect_uri output to its authorized redirect URIs. Set together with google_client_secret."
             },
             {
               "key": "google_client_secret",
@@ -1202,7 +1244,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional: client secret of your own Google OAuth client. Set together with google_client_id."
+              "description": "Optional, only with App ID sign-in: client secret of your own Google OAuth client. Set together with google_client_id."
             },
             {
               "key": "owner_mfa",
@@ -1210,7 +1252,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Turn on to have password sign-ins also ask for a 6-digit code sent to your email (App ID multifactor authentication). Google sign-ins are not affected. Only on App ID instances this deployment manages. App ID bills MFA as advanced security events, which are outside the free allowance."
+              "description": "Only used with App ID sign-in. Turn on to have password sign-ins also ask for a 6-digit code sent to your email (App ID multifactor authentication). Google sign-ins are not affected. Only on App ID instances this deployment manages. App ID bills MFA as advanced security events, on top of its instance price."
             },
             {
               "key": "resend_owner_password_email",
@@ -1218,7 +1260,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
+              "description": "Only used with App ID sign-in. Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
             },
             {
               "key": "sso_display_name",
@@ -1246,7 +1288,7 @@
                   ]
                 }
               },
-              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
+              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Sign-in then uses App ID instead of passkeys. IBM bills App ID separately and it may not be free: check IBM's current App ID price. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
             },
             {
               "key": "sso_idp_entity_id",
@@ -1255,7 +1297,7 @@
               "required": false,
               "hidden": false,
               "default_value": "",
-              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
+              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in, which uses App ID; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
             },
             {
               "key": "sso_idp_sign_in_url",
@@ -1430,7 +1472,7 @@
               "required": false,
               "hidden": true,
               "default_value": "none",
-              "description": "Who besides you can sign in to use your hosted tools (never the Studio). none: only you. invite: invite colleagues by email from the Studio's People panel; App ID emails them a link to set a password (the first 1,000 App ID sign-in events and 1,000 users a month are free).",
+              "description": "Who besides you can sign in to use your hosted tools (never the Studio). none: only you. invite: invite colleagues by email address from the Studio's People panel. You copy each invite link and send it yourself (one-time, good for 7 days), and they create a passkey. With App ID sign-in, App ID emails them a link to set a password instead.",
               "options": [
                 {
                   "displayname": "Only me",
@@ -1653,7 +1695,7 @@
                   "valueType": "crn"
                 }
               },
-              "description": "CRN of an existing App ID instance. A new application is added; its tenant-wide settings are left alone unless manage_existing_appid_settings is true, so add the appid_callback_url output to its redirect URLs yourself."
+              "description": "CRN of an existing App ID instance; sign-in then uses App ID instead of passkeys. A new application is added; its tenant-wide settings are left alone unless manage_existing_appid_settings is true, so add the appid_callback_url output to its redirect URLs yourself."
             },
             {
               "key": "manage_existing_appid_settings",
@@ -1703,8 +1745,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
+              "default_value": "enabled",
+              "description": "CBR rule on the site bucket. enabled (default) blocks access from outside Code Engine, Schematics and allowed_admin_ips; report only logs what would be blocked; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -1750,7 +1792,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Don't clear it afterwards: that issues a new link too."
+              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when you lost every device with your passkey. Don't clear it afterwards: that issues a new link too."
             },
             {
               "key": "owner_claim_window_open",
@@ -1758,7 +1800,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Only used when no owner email is known at deploy time. While true, the Studio may create your App ID user when you claim sign-in. Set false after claiming to remove that App ID access policy."
+              "description": "Only used with App ID sign-in, when no owner email is known at deploy time. While true, the Studio may create your App ID user when you claim sign-in. Set false after claiming to remove that App ID access policy."
             },
             {
               "key": "rotate_admin_password",
@@ -1766,7 +1808,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
+              "description": "Only used with App ID sign-in. Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
             }
           ],
           "outputs": [
@@ -1796,11 +1838,11 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
-              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here as the owner (normally the deploying IBM Cloud user's email) with Google or your App ID password."
+              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here with your passkey (or through App ID, if you chose it)."
             },
             {
               "key": "site_url",
@@ -1816,19 +1858,23 @@
             },
             {
               "key": "admin_email",
-              "description": "Single authorized App ID user email provisioned for Enterprise Vibes."
+              "description": "Email of the studio's owner."
             },
             {
               "key": "google_oauth_redirect_uri",
-              "description": "Only for your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
+              "description": "Only with App ID sign-in and your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
+            },
+            {
+              "key": "signin_method",
+              "description": "How people sign in: passkey or app-id."
             },
             {
               "key": "appid_tenant_id",
-              "description": "ID of the App ID instance that signs people in. The Company SSO (SAML) add-on reads it."
+              "description": "ID of the App ID instance that signs people in (empty with passkeys). The Company SSO (SAML) add-on reads it."
             },
             {
               "key": "appid_region",
-              "description": "Region of the App ID instance. The Company SSO (SAML) add-on reads it."
+              "description": "Region of the App ID instance (empty with passkeys). The Company SSO (SAML) add-on reads it."
             },
             {
               "key": "sso_sp_metadata",
@@ -1856,7 +1902,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (enforced by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_name",
@@ -1884,7 +1930,7 @@
             },
             {
               "key": "appid_callback_url",
-              "description": "Studio App ID callback URL; add it to an existing App ID instance's redirect URLs when its settings are not managed here."
+              "description": "Only with App ID sign-in (empty with passkeys): Studio callback URL; add it to an existing App ID instance's redirect URLs when its settings are not managed here."
             },
             {
               "key": "data_api_url",
@@ -1920,13 +1966,13 @@
           "name": "internal-tools",
           "label": "Internal Tools Studio",
           "index": 3,
-          "description": "Build the little tools your team keeps asking for: request forms, trackers, sign-up sheets, simple dashboards. Make them with AI or your own agent, invite colleagues by email, and they sign in to use them (they never see your studio). Tools keep their own data, and you choose who can see or change it, collection by collection. Every tool uses IBM Carbon and works on phones, because pages that don't simply won't save. $0 on free Lite plans. Export now and then: IBM can delete idle Lite services after 30 days, and the export includes your data.",
+          "description": "Build the little tools your team keeps asking for: request forms, trackers, sign-up sheets, simple dashboards. Make them with AI or your own agent, send colleagues an invite link, and they sign in with a passkey to use them (they never see your studio). Tools keep their own data, and you choose who can see or change it, collection by collection. Every tool uses IBM Carbon and works on phones, because pages that don't simply won't save. $0 on free Lite plans. Export now and then: IBM can delete idle Lite services after 30 days, and the export includes your data.",
           "install_type": "fullstack",
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.3",
-          "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Invite colleagues by email; $0 on Lite plans.",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.0",
+          "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Passkey sign-in; $0 on Lite plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -1980,7 +2026,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
+              "notes": "Only needed when sign-in uses App ID (signin_method = app-id, company SSO or an existing App ID instance), not for passkeys. Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
             },
             {
               "service_name": "codeengine",
@@ -2011,7 +2057,7 @@
               },
               {
                 "title": "Who can use it",
-                "description": "Only you can build. Colleagues you invite sign in to use your tools. Share links you create also open them, without sign-in."
+                "description": "Only you can build. Colleagues open the invite link you send, create a passkey and use your tools. Share links you create also open them, without sign-in."
               },
               {
                 "title": "Saved data",
@@ -2019,7 +2065,7 @@
               },
               {
                 "title": "Cost and security",
-                "description": "$0 on free plans, no stored keys. Optional strict script policy. Export now and then: idle free services can be deleted."
+                "description": "$0 on free plans, passkey sign-in, no stored keys. Export now and then: idle free services can be deleted."
               }
             ],
             "diagrams": [
@@ -2029,7 +2075,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-internal-tools.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "The studio as in Carbon, plus colleagues you invite signing in to the site, and pages saving data through Vibes Data into Cloudant Lite under a rule per collection. $0 on free plans."
+                "description": "The studio as in Carbon, plus colleagues you invite signing in to the site with a passkey, and pages saving data through Vibes Data into Cloudant Lite under a rule per collection. $0 on free plans."
               }
             ]
           },
@@ -2044,7 +2090,7 @@
               "required": false,
               "hidden": true,
               "default_value": "us-south",
-              "description": "Region for all regional resources. Allowed: us-south, eu-de, eu-gb, jp-tok, au-syd (regions offering Code Engine, App ID and watsonx.ai Lite). IBM Cloud has no user or project default region to inherit, so Dallas (us-south) is preselected.",
+              "description": "Region for all regional resources. Allowed: us-south, eu-de, eu-gb, jp-tok, au-syd (regions offering Code Engine, watsonx.ai Lite and App ID). IBM Cloud has no user or project default region to inherit, so Dallas (us-south) is preselected.",
               "custom_config": {
                 "type": "region",
                 "grouping": "deployment",
@@ -2090,7 +2136,26 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you claim sign-in in the Studio after opening the one-time launch link."
+              "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you set up sign-in in the Studio after opening the one-time launch link."
+            },
+            {
+              "key": "signin_method",
+              "display_name": "Sign-in method",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "passkey",
+              "description": "How people sign in. Passkey (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), with no extra IBM Cloud service. App ID: IBM Cloud App ID, for company SSO (SAML), Google or email and password. IBM bills App ID separately and it may not be free: check IBM's current App ID price. App ID is also used whenever a company SSO input (sso_idp_*) is set or an existing App ID instance is given. Updating a deployment that signs in with App ID: the passkey default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup. Choose App ID before you deploy the update to keep it. Any change of method issues a new one-time studio_launch_url, and invited colleagues need a new invite.",
+              "options": [
+                {
+                  "displayname": "Passkey",
+                  "value": "passkey"
+                },
+                {
+                  "displayname": "IBM Cloud App ID",
+                  "value": "app-id"
+                }
+              ]
             },
             {
               "key": "owner_signin",
@@ -2099,7 +2164,7 @@
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
+              "description": "Only used with App ID sign-in. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -2121,7 +2186,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional: client ID of your own Google OAuth client (web application), used instead of IBM's shared development credentials. Add the google_oauth_redirect_uri output to its authorized redirect URIs. Set together with google_client_secret."
+              "description": "Optional, only with App ID sign-in: client ID of your own Google OAuth client (web application), used instead of IBM's shared development credentials. Add the google_oauth_redirect_uri output to its authorized redirect URIs. Set together with google_client_secret."
             },
             {
               "key": "google_client_secret",
@@ -2129,7 +2194,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional: client secret of your own Google OAuth client. Set together with google_client_id."
+              "description": "Optional, only with App ID sign-in: client secret of your own Google OAuth client. Set together with google_client_id."
             },
             {
               "key": "owner_mfa",
@@ -2137,7 +2202,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Turn on to have password sign-ins also ask for a 6-digit code sent to your email (App ID multifactor authentication). Google sign-ins are not affected. Only on App ID instances this deployment manages. App ID bills MFA as advanced security events, which are outside the free allowance."
+              "description": "Only used with App ID sign-in. Turn on to have password sign-ins also ask for a 6-digit code sent to your email (App ID multifactor authentication). Google sign-ins are not affected. Only on App ID instances this deployment manages. App ID bills MFA as advanced security events, on top of its instance price."
             },
             {
               "key": "resend_owner_password_email",
@@ -2145,7 +2210,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
+              "description": "Only used with App ID sign-in. Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
             },
             {
               "key": "sso_display_name",
@@ -2173,7 +2238,7 @@
                   ]
                 }
               },
-              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
+              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Sign-in then uses App ID instead of passkeys. IBM bills App ID separately and it may not be free: check IBM's current App ID price. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
             },
             {
               "key": "sso_idp_entity_id",
@@ -2182,7 +2247,7 @@
               "required": false,
               "hidden": false,
               "default_value": "",
-              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
+              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in, which uses App ID; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
             },
             {
               "key": "sso_idp_sign_in_url",
@@ -2357,7 +2422,7 @@
               "required": false,
               "hidden": true,
               "default_value": "invite",
-              "description": "Who besides you can sign in to use your hosted tools (never the Studio). none: only you. invite: invite colleagues by email from the Studio's People panel; App ID emails them a link to set a password (the first 1,000 App ID sign-in events and 1,000 users a month are free).",
+              "description": "Who besides you can sign in to use your hosted tools (never the Studio). none: only you. invite: invite colleagues by email address from the Studio's People panel. You copy each invite link and send it yourself (one-time, good for 7 days), and they create a passkey. With App ID sign-in, App ID emails them a link to set a password instead.",
               "options": [
                 {
                   "displayname": "Only me",
@@ -2580,7 +2645,7 @@
                   "valueType": "crn"
                 }
               },
-              "description": "CRN of an existing App ID instance. A new application is added; its tenant-wide settings are left alone unless manage_existing_appid_settings is true, so add the appid_callback_url output to its redirect URLs yourself."
+              "description": "CRN of an existing App ID instance; sign-in then uses App ID instead of passkeys. A new application is added; its tenant-wide settings are left alone unless manage_existing_appid_settings is true, so add the appid_callback_url output to its redirect URLs yourself."
             },
             {
               "key": "manage_existing_appid_settings",
@@ -2630,8 +2695,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
+              "default_value": "enabled",
+              "description": "CBR rule on the site bucket. enabled (default) blocks access from outside Code Engine, Schematics and allowed_admin_ips; report only logs what would be blocked; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -2677,7 +2742,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Don't clear it afterwards: that issues a new link too."
+              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when you lost every device with your passkey. Don't clear it afterwards: that issues a new link too."
             },
             {
               "key": "owner_claim_window_open",
@@ -2685,7 +2750,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Only used when no owner email is known at deploy time. While true, the Studio may create your App ID user when you claim sign-in. Set false after claiming to remove that App ID access policy."
+              "description": "Only used with App ID sign-in, when no owner email is known at deploy time. While true, the Studio may create your App ID user when you claim sign-in. Set false after claiming to remove that App ID access policy."
             },
             {
               "key": "rotate_admin_password",
@@ -2693,7 +2758,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
+              "description": "Only used with App ID sign-in. Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
             }
           ],
           "outputs": [
@@ -2723,11 +2788,11 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
-              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here as the owner (normally the deploying IBM Cloud user's email) with Google or your App ID password."
+              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here with your passkey (or through App ID, if you chose it)."
             },
             {
               "key": "site_url",
@@ -2743,19 +2808,23 @@
             },
             {
               "key": "admin_email",
-              "description": "Single authorized App ID user email provisioned for Enterprise Vibes."
+              "description": "Email of the studio's owner."
             },
             {
               "key": "google_oauth_redirect_uri",
-              "description": "Only for your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
+              "description": "Only with App ID sign-in and your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
+            },
+            {
+              "key": "signin_method",
+              "description": "How people sign in: passkey or app-id."
             },
             {
               "key": "appid_tenant_id",
-              "description": "ID of the App ID instance that signs people in. The Company SSO (SAML) add-on reads it."
+              "description": "ID of the App ID instance that signs people in (empty with passkeys). The Company SSO (SAML) add-on reads it."
             },
             {
               "key": "appid_region",
-              "description": "Region of the App ID instance. The Company SSO (SAML) add-on reads it."
+              "description": "Region of the App ID instance (empty with passkeys). The Company SSO (SAML) add-on reads it."
             },
             {
               "key": "sso_sp_metadata",
@@ -2783,7 +2852,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (enforced by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_name",
@@ -2811,7 +2880,7 @@
             },
             {
               "key": "appid_callback_url",
-              "description": "Studio App ID callback URL; add it to an existing App ID instance's redirect URLs when its settings are not managed here."
+              "description": "Only with App ID sign-in (empty with passkeys): Studio callback URL; add it to an existing App ID instance's redirect URLs when its settings are not managed here."
             },
             {
               "key": "data_api_url",
@@ -2849,7 +2918,7 @@
       "name": "enterprise-vibes-saml-sso",
       "label": "Enterprise Vibes Clubhouse: Company SSO (SAML)",
       "product_kind": "solution",
-      "version": "2.5.3",
+      "version": "2.6.0",
       "tags": [
         "security",
         "app-id",
@@ -2867,7 +2936,7 @@
         "enterprise vibes clubhouse"
       ],
       "short_description": "Add company sign-in (SAML 2.0) to an Enterprise Vibes Clubhouse deployment: Okta, Microsoft Entra ID, Google Workspace, ADFS and more.",
-      "long_description": "Sign in to Enterprise Vibes Clubhouse with your company account: you, and with Internal Tools, the colleagues you invite.\n\n### How it works\n\n- This add-on configures the SAML 2.0 identity provider of the App ID instance your Clubhouse deployment created.\n- Paste your identity provider's metadata XML (or its entity ID, sign-in URL and signing certificate) and deploy.\n- Give your IT team the `sp_metadata` output.\n\n### Company sign-in never widens access\n\nThe studio still admits only its owner, and Internal Tools only the emails you invited. The studio checks every minute whether company sign-in is on, and refuses SAML sign-ins whenever it can't tell.\n\n### Good to know\n\n- Deploy it as a second configuration in the same IBM Cloud project as your Clubhouse (v2.1.0 or later), and undeploy it before the main deployment.\n- The main deployment's hidden `sso_*` inputs do the same thing; use one or the other.\n- App ID's first 1,000 authentication events a month are free, and SAML sign-ins count as ordinary authentication events.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
+      "long_description": "Sign in to Enterprise Vibes Clubhouse with your company account: you, and with Internal Tools, the colleagues you invite.\n\n### How it works\n\n- This add-on configures the SAML 2.0 identity provider of the App ID instance your Clubhouse deployment created.\n- Paste your identity provider's metadata XML (or its entity ID, sign-in URL and signing certificate) and deploy.\n- Give your IT team the `sp_metadata` output.\n\n### Company sign-in never widens access\n\nThe studio still admits only its owner, and Internal Tools only the emails you invited. The studio checks every minute whether company sign-in is on, and refuses SAML sign-ins whenever it can't tell.\n\n### Good to know\n\n- Deploy it as a second configuration in the same IBM Cloud project as your Clubhouse (v2.1.0 or later), and undeploy it before the main deployment.\n- The main deployment's hidden `sso_*` inputs do the same thing; use one or the other.\n- Your Clubhouse must sign people in with App ID: set its hidden `signin_method` input to `app-id` and deploy it before this add-on. With passkeys, its default, there is no App ID instance to configure.\n- Keep that setting when you update the Clubhouse. Going back to passkeys removes the App ID instance, and company sign-in with it.\n- IBM bills App ID separately and it may not be free: check IBM's current App ID price.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/sso.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.png",
       "provider_name": "Best Practice",
@@ -2950,7 +3019,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket, App ID and trusted profiles; agents connect over MCP, repos deploy on push; Cloudant and the SAML add-on are optional."
+                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket and trusted profiles, plus App ID for company sign-in; agents connect over MCP, repos deploy on push; Cloudant and the SAML add-on are optional."
               }
             ]
           },
@@ -2963,7 +3032,7 @@
               "display_name": "App ID instance ID",
               "type": "string",
               "required": true,
-              "description": "Filled in from your Clubhouse deployment's appid_tenant_id output."
+              "description": "Filled in from your Clubhouse deployment's appid_tenant_id output. It is empty when the Clubhouse uses passkeys: set its signin_method input to app-id first."
             },
             {
               "key": "region",
@@ -3103,7 +3172,7 @@
       "name": "enterprise-vibes-devsecops",
       "label": "Enterprise Vibes Clubhouse: DevSecOps pipelines",
       "product_kind": "solution",
-      "version": "2.5.3",
+      "version": "2.6.0",
       "tags": [
         "dev_ops",
         "security",
@@ -3306,7 +3375,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket, App ID and trusted profiles; agents connect over MCP, repos deploy on push; Cloudant and the SAML add-on are optional."
+                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket and trusted profiles; agents connect over MCP, repos deploy on push; Cloudant, App ID and the SAML add-on are optional."
               }
             ]
           },
@@ -3529,7 +3598,7 @@
       "name": "team-console",
       "label": "Workplane",
       "product_kind": "solution",
-      "version": "2.9.2",
+      "version": "2.10.0",
       "tags": [
         "ai",
         "code-engine",
@@ -3548,12 +3617,13 @@
         "watsonx.ai",
         "mcp",
         "team skills",
+        "passkey",
         "saml sso",
         "cbr",
         "free-tier"
       ],
       "short_description": "A team home page for IBM Cloud, plus one prompt that gives every coding agent your projects, skills and notes. $0 on free plans.",
-      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own Pay-As-You-Go (or Subscription) account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles, shortcuts, every project with its outputs and architecture diagram, Team Notes and a Status Pulse.\n- Broadcast banners from Admins, shown first on Home and to AI.\n\n### AI that knows your team\n\n- Ask runs Team skills and Starter skills such as **Catch me up** and **Format a team note**, from a button or with `/skill-name`.\n- Work with AI gives any coding agent one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Governed self-service\n\n- Admins pick approved templates for the Team Catalog. **One click deploy** templates need no inputs. Workplane validates, approves and deploys them through IBM Cloud Projects and shows each stage on the project. IBM Cloud Projects deploys with a trusted profile Workplane creates for it (free; `one_click_deploy_profile`, on by default). It trusts only the projects Workplane creates and creates resources only in Workplane's resource group (teams add policies to its Deploys access group for templates that need more). The IAM Identity Administrator role IBM requires is account-wide, so a deploy with it can manage the account's service IDs, API keys and trusted profiles. Only Workplane and Admins can deploy with it (members are view-only in IBM Cloud Projects); turn it off if that's too much.\n- **Governed deploys:** members request a deploy and Workplane runs it under your team's rules, so nobody skips the guardrails. Each step is recorded in Activity, and members hold no deploy rights in IBM Cloud, so a stolen member login can look but not change. Workplane's own identity and Admins still hold that access, and this covers only Workplane's projects.\n- An opt-in self-destruct timer tears down short-lived projects, with a live countdown on each one.\n- Keep the configuration in GitHub with history and rollback; governed changes go through pull requests.\n\n### Run by a Platform Team\n\n- Fleet policy sets and locks Admin settings across teams, shown as \"Locked by Platform Team\".\n- Admins see IBM's transaction and request IDs when a cloud call fails, ready for a support case.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app runs as its own trusted profile. It manages its two team groups, App ID, config bucket, Team Catalog and its own Code Engine project's secrets; creates, validates, approves, deploys, tags and undeploys projects (and their Schematics workspaces) in its resource group; invites people into the account (unless `enable_invites = false`); and uses watsonx.ai. Optional extras: one Secrets Manager secret (an AI provider key) and Event Notifications.\n- Members are view-only in IBM Cloud Projects (Viewer on the resource group's projects): they start and deploy projects through Workplane, which acts as its own identity. Admins keep Administrator. Neither Users nor Admins can read the config bucket directly.\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.\n- The **Demo** flavor is ready for demos and trials: sample content, two One click starter templates, a 24-hour self-destruct timer and its own resource group.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
+      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own Pay-As-You-Go (or Subscription) account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles, shortcuts, every project with its outputs and architecture diagram, Team Notes and a Status Pulse.\n- Broadcast banners from Admins, shown first on Home and to AI.\n\n### AI that knows your team\n\n- Ask runs Team skills and Starter skills such as **Catch me up** and **Format a team note**, from a button or with `/skill-name`.\n- Work with AI gives any coding agent one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Governed self-service\n\n- Admins pick approved templates for the Team Catalog. **One click deploy** templates need no inputs. Workplane validates, approves and deploys them through IBM Cloud Projects and shows each stage on the project. IBM Cloud Projects deploys with a trusted profile Workplane creates for it (free; `one_click_deploy_profile`, on by default). It trusts only the projects Workplane creates and creates resources only in Workplane's resource group (teams add policies to its Deploys access group for templates that need more). The IAM Identity Administrator role IBM requires is account-wide, so a deploy with it can manage the account's service IDs, API keys and trusted profiles. Only Workplane and Admins can deploy with it (members are view-only in IBM Cloud Projects); turn it off if that's too much.\n- **Governed deploys:** members request a deploy and Workplane runs it under your team's rules, so nobody skips the guardrails. Each step is recorded in Activity, and members hold no deploy rights in IBM Cloud, so a stolen member login can look but not change. Workplane's own identity and Admins still hold that access, and this covers only Workplane's projects.\n- An opt-in self-destruct timer tears down short-lived projects, with a live countdown on each one.\n- Keep the configuration in GitHub with history and rollback; governed changes go through pull requests.\n\n### Run by a Platform Team\n\n- Fleet policy sets and locks Admin settings across teams, shown as \"Locked by Platform Team\".\n- Admins see IBM's transaction and request IDs when a cloud call fails, ready for a support case.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, everyone signs in with a passkey (Face ID, Touch ID, security key or device PIN), and no cloud keys are stored.\n- Company SSO, Google or password sign-in use IBM Cloud App ID instead (`signin_method = app-id`). IBM bills App ID separately and it may not be free: check IBM's current App ID price. Updating a deployment that signs in with App ID? The passkey default removes the App ID instance it created; set `signin_method` to `app-id` first to keep it.\n- The app runs as its own trusted profile. It manages its two team groups, App ID (only when used), config bucket, Team Catalog and its own Code Engine project's secrets; creates, validates, approves, deploys, tags and undeploys projects (and their Schematics workspaces) in its resource group; invites people into the account (unless `enable_invites = false`); and uses watsonx.ai. Optional extras: one Secrets Manager secret (an AI provider key) and Event Notifications.\n- Members are view-only in IBM Cloud Projects (Viewer on the resource group's projects): they start and deploy projects through Workplane, which acts as its own identity. Admins keep Administrator. Neither Users nor Admins can read the config bucket directly.\n- The **Company SSO & Network Guardrails** flavor signs people in with your company account (SAML 2.0, through App ID at the price above) and enforces context-based restrictions.\n- The **Demo** flavor is ready for demos and trials: sample content, two One click starter templates, a 24-hour self-destruct timer and its own resource group.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
@@ -3694,7 +3764,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
+              "notes": "Only needed when sign-in uses App ID (signin_method = app-id, company SSO or an existing App ID instance), not for passkeys. Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
             },
             {
               "service_name": "pm-20",
@@ -3730,7 +3800,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Quickstart and Company SSO): create the network zone and the config bucket rule."
             },
             {
               "service_name": "watsonx-orchestrate",
@@ -3760,11 +3830,11 @@
               },
               {
                 "title": "Sign-in",
-                "description": "Teammates sign in with email or Google through App ID, inside its free monthly allowance."
+                "description": "Teammates sign in with a passkey: Face ID, Touch ID, a security key or a device PIN. An Admin sends each person a one-time invite link."
               },
               {
                 "title": "Network guardrails",
-                "description": "Off in Quickstart. Set cbr_enforcement_mode to report or enabled to log or limit access to the config bucket."
+                "description": "On: only Workplane, IBM Cloud Projects and the admin IPs you list can reach its storage. Set cbr_enforcement_mode to relax."
               }
             ],
             "diagrams": [
@@ -3774,7 +3844,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "1 Your team opens Workplane. 2 Everyone sees apps, projects, Team Notes and Skills. 3 Ask the AI assistant. 4 Your coding agent connects through Work with AI. Optional GitHub repo for settings as code. $0 on free plans."
+                "description": "1 Your team opens Workplane and signs in with a passkey. 2 Everyone sees apps, projects, Team Notes and Skills. 3 Ask the AI assistant. 4 Your coding agent connects through Work with AI. Optional GitHub repo for settings as code. $0 on free plans."
               }
             ]
           },
@@ -3789,7 +3859,7 @@
               "required": false,
               "hidden": true,
               "default_value": "us-south",
-              "description": "Region for Code Engine, App ID, COS bucket, and watsonx.ai Lite.",
+              "description": "Region for Code Engine, COS bucket, watsonx.ai Lite and, when used, App ID.",
               "custom_config": {
                 "type": "region",
                 "grouping": "deployment",
@@ -3840,13 +3910,32 @@
               "description": "Optional list of Admin email addresses seeded into Users and Admins Access Groups."
             },
             {
+              "key": "signin_method",
+              "display_name": "Sign-in method",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "passkey",
+              "description": "How people sign in. Passkey (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), with no extra IBM Cloud service. App ID: IBM Cloud App ID, for company SSO (SAML), Google or email and password. IBM bills App ID separately and it may not be free: check IBM's current App ID price. App ID is also used whenever a company SSO input (sso_idp_*) is set or an existing App ID instance is given. Updating a deployment that signs in with App ID: the passkey default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup. Choose App ID before you deploy the update to keep it. Any change of method issues a new one-time workplane_launch_url, and teammates then need an invite link from an Admin. Who gets in is still decided by the IAM access groups.",
+              "options": [
+                {
+                  "displayname": "Passkey",
+                  "value": "passkey"
+                },
+                {
+                  "displayname": "IBM Cloud App ID",
+                  "value": "app-id"
+                }
+              ]
+            },
+            {
               "key": "owner_signin",
               "display_name": "Sign-in Options",
               "type": "string",
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "Allowed App ID sign-in methods.",
+              "description": "Only used with App ID sign-in: the App ID sign-in methods allowed.",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -3888,7 +3977,7 @@
                   ]
                 }
               },
-              "description": "Paste your SAML 2.0 identity provider metadata XML to enable Company SSO."
+              "description": "Paste your SAML 2.0 identity provider metadata XML to enable Company SSO. Setting it makes sign-in use App ID. IBM bills App ID separately and it may not be free: check IBM's current App ID price."
             },
             {
               "key": "sso_idp_entity_id",
@@ -3928,7 +4017,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "disabled",
+              "default_value": "enabled",
               "description": "Context-Based Restrictions (CBR) rule mode for the Workplane storage bucket ($0).",
               "options": [
                 {
@@ -4416,7 +4505,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing App ID instance.",
+              "description": "Optional CRN of an existing App ID instance. Sign-in then uses App ID instead of passkeys.",
               "custom_config": {
                 "type": "platform_resource",
                 "grouping": "deployment",
@@ -4564,11 +4653,11 @@
             },
             {
               "key": "workplane_url",
-              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your IBM Cloud email. Only Workplane Users and Admins access group members get in."
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",
@@ -4631,8 +4720,12 @@
               "description": "Cloud Object Storage bucket holding console config, notes, and skills."
             },
             {
+              "key": "signin_method",
+              "description": "How people sign in: passkey or app-id."
+            },
+            {
               "key": "appid_tenant_id",
-              "description": "App ID tenant GUID for Workplane authentication."
+              "description": "App ID tenant GUID for Workplane authentication (empty with passkeys)."
             },
             {
               "key": "sso_sp_entity_id",
@@ -4671,18 +4764,18 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.9.2"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.0"
         },
         {
           "name": "sso-cbr",
           "label": "Company SSO & Network Guardrails",
           "index": 2,
-          "description": "Same $0 free-tier footprint with Company SSO (SAML 2.0) and Context-Based Restrictions (CBR) enabled by default on your storage bucket.",
+          "description": "Workplane with company sign-in (SAML 2.0) and Context-Based Restrictions (CBR) on your storage bucket. Company sign-in uses IBM Cloud App ID. IBM bills App ID separately and it may not be free: check IBM's current App ID price; everything else stays on free plans.",
           "install_type": "fullstack",
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/team-console",
-          "short_description": "Workplane with company sign-in (SAML 2.0) and enforced network guardrails on storage. $0 on free plans.",
+          "short_description": "Workplane with company sign-in (SAML 2.0) and enforced network guardrails on storage. Uses App ID.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -4765,7 +4858,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
+              "notes": "Needed in this edition, which signs people in with App ID. Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
             },
             {
               "service_name": "pm-20",
@@ -4801,7 +4894,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Quickstart and Company SSO): create the network zone and the config bucket rule."
             },
             {
               "service_name": "watsonx-orchestrate",
@@ -4831,7 +4924,7 @@
               },
               {
                 "title": "Sign-in",
-                "description": "Company sign-in (SAML 2.0) with Okta, Entra ID, Google Workspace or ADFS, inside App ID's free allowance."
+                "description": "Company sign-in (SAML 2.0) with Okta, Entra ID, Google Workspace or ADFS, through IBM Cloud App ID. See the description for IBM's App ID price."
               },
               {
                 "title": "Network guardrails",
@@ -4845,7 +4938,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-sso-cbr.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Company sign-in (SAML 2.0) through App ID, roles in IAM access groups, Work with AI with a read-only MCP server, optional GitHub repo sync, and a config bucket only Code Engine, Schematics and admin IPs can reach. $0."
+                "description": "Company sign-in (SAML 2.0) through App ID, roles in IAM access groups, Work with AI with a read-only MCP server, optional GitHub repo sync, and a config bucket only Code Engine, Schematics and admin IPs can reach. Free plans, except App ID."
               }
             ]
           },
@@ -4860,7 +4953,7 @@
               "required": false,
               "hidden": true,
               "default_value": "us-south",
-              "description": "Region for Code Engine, App ID, COS bucket, and watsonx.ai Lite.",
+              "description": "Region for Code Engine, COS bucket, watsonx.ai Lite and, when used, App ID.",
               "custom_config": {
                 "type": "region",
                 "grouping": "deployment",
@@ -4911,13 +5004,32 @@
               "description": "Optional list of Admin email addresses seeded into Users and Admins Access Groups."
             },
             {
+              "key": "signin_method",
+              "display_name": "Sign-in method",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "app-id",
+              "description": "How people sign in. Preset to App ID in this edition, for company SSO. Passkey: each person uses a passkey (Face ID, Touch ID, security key or device PIN), with no extra IBM Cloud service. App ID: IBM Cloud App ID, for company SSO (SAML), Google or email and password. IBM bills App ID separately and it may not be free: check IBM's current App ID price. App ID is also used whenever a company SSO input (sso_idp_*) is set or an existing App ID instance is given. Updating a deployment that signs in with App ID: switching to passkey removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup. Leave App ID chosen to keep it. Any change of method issues a new one-time workplane_launch_url, and teammates then need an invite link from an Admin. Who gets in is still decided by the IAM access groups.",
+              "options": [
+                {
+                  "displayname": "Passkey",
+                  "value": "passkey"
+                },
+                {
+                  "displayname": "IBM Cloud App ID",
+                  "value": "app-id"
+                }
+              ]
+            },
+            {
               "key": "owner_signin",
               "display_name": "Sign-in Options",
               "type": "string",
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "Allowed App ID sign-in methods.",
+              "description": "Only used with App ID sign-in: the App ID sign-in methods allowed.",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -4959,7 +5071,7 @@
                   ]
                 }
               },
-              "description": "Paste your SAML 2.0 identity provider metadata XML to enable Company SSO."
+              "description": "Paste your SAML 2.0 identity provider metadata XML to enable Company SSO. Setting it makes sign-in use App ID. IBM bills App ID separately and it may not be free: check IBM's current App ID price."
             },
             {
               "key": "sso_idp_entity_id",
@@ -5487,7 +5599,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing App ID instance.",
+              "description": "Optional CRN of an existing App ID instance. Sign-in then uses App ID instead of passkeys.",
               "custom_config": {
                 "type": "platform_resource",
                 "grouping": "deployment",
@@ -5635,11 +5747,11 @@
             },
             {
               "key": "workplane_url",
-              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your IBM Cloud email. Only Workplane Users and Admins access group members get in."
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",
@@ -5702,8 +5814,12 @@
               "description": "Cloud Object Storage bucket holding console config, notes, and skills."
             },
             {
+              "key": "signin_method",
+              "description": "How people sign in: passkey or app-id."
+            },
+            {
               "key": "appid_tenant_id",
-              "description": "App ID tenant GUID for Workplane authentication."
+              "description": "App ID tenant GUID for Workplane authentication (empty with passkeys)."
             },
             {
               "key": "sso_sp_entity_id",
@@ -5742,7 +5858,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.9.2"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.0"
         },
         {
           "name": "demo",
@@ -5836,7 +5952,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
+              "notes": "Only needed when sign-in uses App ID (signin_method = app-id, company SSO or an existing App ID instance), not for passkeys. Create the App ID instance (graduated tier), configure Cloud Directory, Google and optional SAML company SSO, and give the trusted profile Manager on it."
             },
             {
               "service_name": "pm-20",
@@ -5872,7 +5988,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Company SSO): create the network zone and the config bucket rule."
+              "notes": "When cbr_enforcement_mode is report or enabled (enabled in Quickstart and Company SSO): create the network zone and the config bucket rule."
             },
             {
               "service_name": "watsonx-orchestrate",
@@ -5902,7 +6018,7 @@
               },
               {
                 "title": "Sign-in",
-                "description": "Attendees sign in with email or Google through App ID, inside its free monthly allowance."
+                "description": "Attendees sign in with a passkey: Face ID, Touch ID, a security key or a device PIN. An Admin sends each person a one-time invite link."
               },
               {
                 "title": "Network guardrails",
@@ -5931,7 +6047,7 @@
               "required": false,
               "hidden": true,
               "default_value": "us-south",
-              "description": "Region for Code Engine, App ID, COS bucket, and watsonx.ai Lite.",
+              "description": "Region for Code Engine, COS bucket, watsonx.ai Lite and, when used, App ID.",
               "custom_config": {
                 "type": "region",
                 "grouping": "deployment",
@@ -5982,13 +6098,32 @@
               "description": "Optional list of Admin email addresses seeded into Users and Admins Access Groups."
             },
             {
+              "key": "signin_method",
+              "display_name": "Sign-in method",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "passkey",
+              "description": "How people sign in. Passkey (default): each person uses a passkey (Face ID, Touch ID, security key or device PIN), with no extra IBM Cloud service. App ID: IBM Cloud App ID, for company SSO (SAML), Google or email and password. IBM bills App ID separately and it may not be free: check IBM's current App ID price. App ID is also used whenever a company SSO input (sso_idp_*) is set or an existing App ID instance is given. Updating a deployment that signs in with App ID: the passkey default removes the App ID instance this deployment created, with its users, passwords and Google or company SSO setup. Choose App ID before you deploy the update to keep it. Any change of method issues a new one-time workplane_launch_url, and teammates then need an invite link from an Admin. Who gets in is still decided by the IAM access groups.",
+              "options": [
+                {
+                  "displayname": "Passkey",
+                  "value": "passkey"
+                },
+                {
+                  "displayname": "IBM Cloud App ID",
+                  "value": "app-id"
+                }
+              ]
+            },
+            {
               "key": "owner_signin",
               "display_name": "Sign-in Options",
               "type": "string",
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "Allowed App ID sign-in methods.",
+              "description": "Only used with App ID sign-in: the App ID sign-in methods allowed.",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -6030,7 +6165,7 @@
                   ]
                 }
               },
-              "description": "Paste your SAML 2.0 identity provider metadata XML to enable Company SSO."
+              "description": "Paste your SAML 2.0 identity provider metadata XML to enable Company SSO. Setting it makes sign-in use App ID. IBM bills App ID separately and it may not be free: check IBM's current App ID price."
             },
             {
               "key": "sso_idp_entity_id",
@@ -6558,7 +6693,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing App ID instance.",
+              "description": "Optional CRN of an existing App ID instance. Sign-in then uses App ID instead of passkeys.",
               "custom_config": {
                 "type": "platform_resource",
                 "grouping": "deployment",
@@ -6706,11 +6841,11 @@
             },
             {
               "key": "workplane_url",
-              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your IBM Cloud email. Only Workplane Users and Admins access group members get in."
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",
@@ -6773,8 +6908,12 @@
               "description": "Cloud Object Storage bucket holding console config, notes, and skills."
             },
             {
+              "key": "signin_method",
+              "description": "How people sign in: passkey or app-id."
+            },
+            {
               "key": "appid_tenant_id",
-              "description": "App ID tenant GUID for Workplane authentication."
+              "description": "App ID tenant GUID for Workplane authentication (empty with passkeys)."
             },
             {
               "key": "sso_sp_entity_id",
@@ -6813,7 +6952,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.9.2"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.0"
         }
       ]
     }

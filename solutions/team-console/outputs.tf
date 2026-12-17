@@ -1,28 +1,28 @@
 # Open Workplane: IBM Cloud Projects shows next_steps_text and the next_step_* links as the deployment's
 # "Next steps" (the output names terraform-ibm-modules DAs use).
 output "workplane_url" {
-  description = "Open Workplane: your team's home page. Bookmark it and share it with your team. First visit: open the sensitive workplane_launch_url output instead, which signs you in once as Admin. After that, sign in here with your IBM Cloud email (Google, or email and password); only people in the Workplane Users or Admins access group get in."
+  description = "Open Workplane: your team's home page. Bookmark it and share it with your team. First visit: open the sensitive workplane_launch_url output instead, where you create your passkey (Face ID, Touch ID, security key or device PIN) and sign in as Admin. After that, sign in here with your passkey, or through App ID when signin_method is app-id; only people in the Workplane Users or Admins access group get in."
   value       = module.team_console_core.workplane_url
 }
 
 output "workplane_launch_url" {
-  description = "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. In IBM Cloud Projects, open the configuration's Outputs and reveal it. It works once and expires 7 days after it was issued; after that, sign in at workplane_url. Can't sign in? Set rotate_bootstrap_token to a new value and deploy for a fresh link."
+  description = "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with signin_method = app-id it signs you in once, without a password). In IBM Cloud Projects, open the configuration's Outputs and reveal it. It works once and expires 7 days after it was issued; after that, sign in at workplane_url. A change of sign-in method issues a new one. No Admin can sign in? Set rotate_bootstrap_token to a new value and deploy for a fresh link."
   value       = module.team_console_core.workplane_launch_url
   sensitive   = true
 }
 
 output "next_steps_text" {
   description = "Short next step shown in IBM Cloud Projects. The full guide is the getting_started output."
-  value       = "Open Workplane. First visit, within 7 days: use the sensitive workplane_launch_url output to sign in once as Admin (later, rotate_bootstrap_token issues a new one). More in the getting_started output."
+  value       = module.team_console_core.signin_method == "app-id" ? "Open Workplane. First visit, within 7 days: use the sensitive workplane_launch_url output to sign in once as Admin (later, rotate_bootstrap_token issues a new one). More in the getting_started output." : "Open Workplane. First visit, within 7 days: open the sensitive workplane_launch_url output and create your passkey (Face ID, Touch ID, security key or device PIN). Later, rotate_bootstrap_token issues a new link. More in the getting_started output."
 }
 
 output "getting_started" {
   description = "Full first-run guide. The short version is next_steps_text."
   value = join("\n", compact([
     "Your Workplane is ready.",
-    "1. First visit: reveal the sensitive workplane_launch_url output (Outputs list) and open it. It signs you in once as Admin, without a password, and expires after 7 days. Can't get in later? Change the hidden input rotate_bootstrap_token to any new value and deploy for a new link.",
+    "1. First visit: reveal the sensitive workplane_launch_url output (Outputs list) and open it. ${module.team_console_core.signin_method == "app-id" ? "It signs you in once as Admin, without a password, and expires after 7 days." : "Create your passkey there (Face ID, Touch ID, security key or device PIN); you are then signed in as Admin. The link works once, for 7 days."} Can't get in later? Change the hidden input rotate_bootstrap_token to any new value and deploy for a new link.",
     "2. Bookmark Workplane (the Open Workplane button, or the workplane_url output): ${module.team_console_core.workplane_url}",
-    "3. Later visits: sign in there with your IBM Cloud email (Google, or email and password). Only people in the Workplane Users or Admins access group get in; invite teammates from Workplane's Team panel.",
+    module.team_console_core.signin_method == "app-id" ? "3. Later visits: sign in there with App ID (company SSO when set up, Google, or email and password), using your IBM Cloud email. Only people in the Workplane Users or Admins access group get in; invite teammates from Workplane's Team panel. IBM bills App ID separately and it may not be free: check IBM's current App ID price." : "3. Later visits: sign in there with your passkey, and add a second one on another device. For each teammate, create an invite link in Workplane's Team panel and send it yourself (one-time, good for 7 days; no email goes out). Only people in the Workplane Users or Admins access group get in.",
     "4. The first request after a quiet spell can take 10-30 seconds while Workplane wakes up.",
     module.team_console_core.watsonx_project_note,
   ]))
@@ -114,8 +114,13 @@ output "cos_bucket_name" {
   value       = module.team_console_core.cos_bucket_name
 }
 
+output "signin_method" {
+  description = "How people sign in to Workplane: passkey or app-id. It is app-id when signin_method says so, when a Company SSO input is set, or when an existing App ID instance is reused."
+  value       = module.team_console_core.signin_method
+}
+
 output "appid_tenant_id" {
-  description = "App ID tenant GUID for Workplane authentication."
+  description = "App ID tenant GUID for Workplane authentication (empty with passkeys)."
   value       = module.team_console_core.appid_tenant_id
 }
 

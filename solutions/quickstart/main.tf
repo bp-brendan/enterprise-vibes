@@ -173,8 +173,9 @@ removed {
 }
 
 # =============================================================================
-# IBM Cloud App ID (Graduated Tier - 1,000 events & 1,000 users/month free)
+# IBM Cloud App ID (signin_method = app-id only: company SSO, Google or email and password)
 # =============================================================================
+# Passkeys (the default) create nothing in this section. IBM bills App ID separately, and it may not be free.
 resource "ibm_resource_instance" "appid" {
   count             = local.create_appid_instance ? 1 : 0
   name              = "${local.name_prefix}-appid"
@@ -186,9 +187,15 @@ resource "ibm_resource_instance" "appid" {
 }
 
 resource "ibm_appid_application" "studio" {
+  count     = local.use_appid ? 1 : 0
   tenant_id = local.appid_guid
   name      = "${local.name_prefix}-studio-app"
   type      = "regularwebapp"
+}
+
+moved {
+  from = ibm_appid_application.studio
+  to   = ibm_appid_application.studio[0]
 }
 
 # Tenant-wide settings below are only applied to App ID instances this deployment owns, to existing
@@ -248,6 +255,7 @@ resource "ibm_appid_idp_facebook" "disabled" {
 # App ID needs a password to create a user, so the owner's user gets a random one. It is never shown (no output, nothing
 # printed): the owner signs in with Google or sets their own password.
 resource "random_password" "admin_password" {
+  count            = local.use_appid ? 1 : 0
   length           = 20
   special          = true
   override_special = "!@#&*"
@@ -261,6 +269,11 @@ resource "random_password" "admin_password" {
   keepers = var.rotate_admin_password == null ? null : { rotation = var.rotate_admin_password }
 }
 
+moved {
+  from = random_password.admin_password
+  to   = random_password.admin_password[0]
+}
+
 # Created when the owner email is known at deploy time. Otherwise the owner opens studio_launch_url and claims
 # sign-in in the Studio, which creates the user through the App ID management API. A deployment upgraded from
 # v1 without a known email keeps v1's placeholder user (owner@enterprise-vibes.local) instead of destroying it.
@@ -269,7 +282,7 @@ resource "ibm_appid_cloud_directory_user" "owner" {
   tenant_id      = local.appid_guid
   display_name   = local.owner_user_email
   user_name      = local.owner_user_email
-  password       = random_password.admin_password.result
+  password       = random_password.admin_password[0].result
   status         = "CONFIRMED"
   create_profile = true
 
@@ -450,7 +463,7 @@ resource "ibm_iam_trusted_profile_policy" "appid_owner_claim" {
 # company SSO sign-ins, and refuses them when it cannot read them. Writer already includes Reader, so the two
 # policies never exist together. Scoped to this App ID instance only.
 resource "ibm_iam_trusted_profile_policy" "appid_read" {
-  count       = local.studio_appid_writer ? 0 : 1
+  count       = local.use_appid && !local.studio_appid_writer ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.studio.id
   description = "Allow the Enterprise Vibes studio to read its App ID sign-in settings (company SSO)."
   roles       = ["Reader"]
@@ -603,8 +616,9 @@ resource "random_password" "bootstrap_token" {
   special = false
 
   # null keepers when rotate_bootstrap_token is unset, so upgrading from v1 keeps the current token.
-  # Setting it issues a new studio_launch_url; the studio re-arms the launch link for the new token.
-  keepers = var.rotate_bootstrap_token == null ? null : { rotation = var.rotate_bootstrap_token }
+  # Setting it, or changing the sign-in method (local.bootstrap_keepers), issues a new studio_launch_url; the studio
+  # re-arms the launch link for the new token.
+  keepers = length(local.bootstrap_keepers) == 0 ? null : local.bootstrap_keepers
 }
 
 # When the launch token was issued, for its 7-day expiry: kept while the token stays the same, replaced with it. The app
@@ -640,13 +654,15 @@ resource "ibm_code_engine_secret" "app_secrets" {
   name       = "${local.name_prefix}-secrets"
   format     = "generic"
 
-  data = {
-    APPID_CLIENT_SECRET = ibm_appid_application.studio.secret
-    BOOTSTRAP_TOKEN     = random_password.bootstrap_token.result
-    SESSION_SECRET      = random_password.session_secret.result
-    SHARE_SECRET        = random_password.share_secret.result
-    INITIAL_HTML_B64    = var.initial_html != null && trimspace(var.initial_html) != "" ? base64encode(var.initial_html) : ""
-  }
+  data = merge(
+    {
+      BOOTSTRAP_TOKEN  = random_password.bootstrap_token.result
+      SESSION_SECRET   = random_password.session_secret.result
+      SHARE_SECRET     = random_password.share_secret.result
+      INITIAL_HTML_B64 = var.initial_html != null && trimspace(var.initial_html) != "" ? base64encode(var.initial_html) : ""
+    },
+    local.use_appid ? { APPID_CLIENT_SECRET = ibm_appid_application.studio[0].secret } : {}
+  )
 }
 
 # Hosted pages live on their own origin so they can never read or ride the studio's session cookie.
@@ -753,6 +769,12 @@ resource "ibm_code_engine_app" "site" {
       name  = run_env_variables.key
       value = run_env_variables.value
     }
+  }
+  # Sign-in method: passkey (built in) or app-id.
+  run_env_variables {
+    type  = "literal"
+    name  = "SIGNIN_METHOD"
+    value = local.signin_method
   }
 }
 
@@ -896,35 +918,50 @@ resource "ibm_code_engine_app" "studio" {
     name  = "WATSONX_MODEL_ID"
     value = var.watsonx_ai_model_id
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "APPID_OAUTH_SERVER_URL"
-    value = ibm_appid_application.studio.oauth_server_url
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [ibm_appid_application.studio[0].oauth_server_url] : []
+    content {
+      type  = "literal"
+      name  = "APPID_OAUTH_SERVER_URL"
+      value = run_env_variables.value
+    }
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "APPID_CLIENT_ID"
-    value = ibm_appid_application.studio.client_id
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [ibm_appid_application.studio[0].client_id] : []
+    content {
+      type  = "literal"
+      name  = "APPID_CLIENT_ID"
+      value = run_env_variables.value
+    }
   }
   run_env_variables {
     type  = "literal"
     name  = "ADMIN_EMAIL"
     value = local.resolved_admin_email
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "OWNER_SIGNIN"
-    value = var.owner_signin
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [var.owner_signin] : []
+    content {
+      type  = "literal"
+      name  = "OWNER_SIGNIN"
+      value = run_env_variables.value
+    }
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "APPID_MANAGEMENT_URL"
-    value = local.appid_management_url
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [local.appid_management_url] : []
+    content {
+      type  = "literal"
+      name  = "APPID_MANAGEMENT_URL"
+      value = run_env_variables.value
+    }
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "APPID_TENANT_ID"
-    value = local.appid_guid
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? [local.appid_guid] : []
+    content {
+      type  = "literal"
+      name  = "APPID_TENANT_ID"
+      value = run_env_variables.value
+    }
   }
   run_env_variables {
     type  = "literal"
@@ -952,11 +989,14 @@ resource "ibm_code_engine_app" "studio" {
     name  = "DESIGN_ENFORCEMENT"
     value = var.design_enforcement
   }
-  run_env_variables {
-    type      = "secret_key_reference"
-    name      = "APPID_CLIENT_SECRET"
-    reference = ibm_code_engine_secret.app_secrets.name
-    key       = "APPID_CLIENT_SECRET"
+  dynamic "run_env_variables" {
+    for_each = local.use_appid ? ["APPID_CLIENT_SECRET"] : []
+    content {
+      type      = "secret_key_reference"
+      name      = run_env_variables.value
+      reference = ibm_code_engine_secret.app_secrets.name
+      key       = run_env_variables.value
+    }
   }
   run_env_variables {
     type      = "secret_key_reference"
@@ -979,7 +1019,7 @@ resource "ibm_code_engine_app" "studio" {
   run_env_variables {
     type  = "literal"
     name  = "BOOTSTRAP_TOKEN_ROTATED"
-    value = tostring(var.rotate_bootstrap_token != null)
+    value = tostring(length(local.bootstrap_keepers) > 0)
   }
   run_env_variables {
     type  = "literal"
@@ -1000,6 +1040,12 @@ resource "ibm_code_engine_app" "studio" {
       name  = run_env_variables.key
       value = run_env_variables.value
     }
+  }
+  # Sign-in method: passkey (built in) or app-id.
+  run_env_variables {
+    type  = "literal"
+    name  = "SIGNIN_METHOD"
+    value = local.signin_method
   }
 
   depends_on = [ibm_iam_trusted_profile_policy.studio_data, terraform_data.cloudant_indexes]
@@ -1032,7 +1078,7 @@ resource "ibm_iam_trusted_profile_link" "site_ce" {
 # App ID redirect URL and login theme
 # =============================================================================
 data "ibm_appid_redirect_urls" "existing" {
-  count     = !local.create_appid_instance && local.manage_appid_settings ? 1 : 0
+  count     = local.manage_appid_settings && !local.create_appid_instance ? 1 : 0
   tenant_id = local.appid_guid
 }
 

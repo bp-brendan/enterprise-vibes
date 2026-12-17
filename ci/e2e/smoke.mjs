@@ -16,6 +16,8 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { fivePages } from './five-pages.mjs';
 import { focusProblems, newPage as openPage, setWorkplaneTheme, smallTargets, startServer } from './lib.mjs';
+import { passkeyJourney } from './passkeys.mjs';
+import { passkeyJourney as workplanePasskeyJourney } from './workplane-passkeys.mjs';
 
 const SHOTS = path.resolve(process.env.SCREENSHOT_DIR || 'screenshots');
 const VP_ONLY = (process.env.VIEWPORTS || '').split(',').filter(Boolean);
@@ -1207,6 +1209,7 @@ async function clubhouse(browser) {
     await clubhouseFilePick(browser, srv);
     await clubhouseSharedParts(browser, srv);
     await clubhousePreviewPage(browser);
+    await passkeyJourney(browser, { viewports: VIEWPORTS.filter((v) => v.width !== 768), fail, note: (s) => summary.push(s), axe, shot });
     // Internal Tools: the same header and panel width as every edition, with People second in ⋮.
     for (const vp of VIEWPORTS) {
       const { context, page, errors } = await openPage(browser, vp, srv.base, { colorScheme: 'dark' });
@@ -1900,8 +1903,10 @@ const browser = await chromium.launch();
 const started = Date.now();
 try {
   for (const t of targets) {
-    if (t === 'workplane') await workplane(browser);
-    else if (t === 'clubhouse') await clubhouse(browser);
+    if (t === 'workplane') {
+      await workplane(browser);
+      if (!process.env.ONLY) await workplanePasskeyJourney(browser, { viewports: VIEWPORTS.filter((v) => v.width !== 768), fail, note: (s) => summary.push(s), axe, shot });
+    } else if (t === 'clubhouse') await clubhouse(browser);
     else throw new Error(`unknown target ${t}`);
   }
 } finally { await browser.close(); }

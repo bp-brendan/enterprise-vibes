@@ -1,6 +1,6 @@
 {
   "name": "team-console",
-  "version": "2.9.2",
+  "version": "2.10.0",
   "description": "Workplane — self-contained, AI-ready IBM Cloud team launchpad, project orchestrator, shared MCP server, and team skills registry.",
   "type": "module",
   "main": "src/index.js",
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test --test-timeout=180000 test/*.test.js"
   },
   "license": "Apache-2.0"
 }

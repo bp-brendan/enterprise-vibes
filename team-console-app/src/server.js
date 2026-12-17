@@ -1,5 +1,6 @@
 import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { BODY_TIMEOUT_MS, SERVER_OPTIONS, beginRequest, readBody, readHook, requestUrl, settleBody } from './request.js';
 import { fromOwnPage, originAllowed } from './requestOrigin.js';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
@@ -9,6 +10,8 @@ import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
 import { createAuthManager, createSamlStatus, timingSafeEqualStr } from './auth.js';
+import { createPasskeyManager, forgetPasskeys, passkeyError } from './passkeys.js';
+import { signInPage } from './signInPage.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { readFileSync } from 'node:fs';
@@ -193,16 +196,7 @@ async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || '').trim())) {
     throw httpError(415, 'Expected Content-Type: application/json.');
   }
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > maxBytes) {
-      throw httpError(413, 'Request payload too large.');
-    }
-    chunks.push(chunk);
-  }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  const raw = (await readBody(req, maxBytes)).toString('utf8').trim();
   if (!raw) return {};
   try {
     return JSON.parse(raw);
@@ -213,17 +207,6 @@ async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
 
 const MAX_ASK_BODY_BYTES = 2 * 1024 * 1024; // Ask with up to 3 text attachments of 200 KB (JSON-escaped)
 const MAX_WEBHOOK_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
-
-async function readRawBody(req, limit) {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > limit) throw httpError(413, 'Request payload too large.');
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
 
 const CONFIG_FIELD_LABELS = {
   title: 'title',
@@ -401,7 +384,23 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   /** Allowance estimates priced from the current workspace context, cached for 5 minutes. */
   let aiEstimatesCache = null;
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
-  const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus });
+  // SIGNIN_METHOD=passkey (src/passkeys.js): Workplane signs people in itself. Their role still comes from IBM Cloud.
+  const passkeyMode = Boolean(config.passkeyMode);
+  const passkeys = passkeyMode
+    ? createPasskeyManager(config, {
+      store,
+      now: overrides.now,
+      checkLaunchLink: (token) => auth.checkBootstrapToken(token),
+      roleOf: (email) => auth.canSignIn(email),
+      hasLeft: (email) => auth.hasLeft(email),
+      guard: () => auth.guard,
+      // Members may read that channel too: no names, and nothing about who signs in how.
+      onFormerAdmin: (email) => notify('team.adminDemoted', { key: `${email}|${Date.now()}`, summary: 'Someone isn’t an Admin any more, and it wasn’t changed in Workplane. Admins: open Workplane to check what they set up.', path: '/' }),
+      record: (action, who, detail) =>
+        store.appendAudit({ action, ...(action.startsWith('passkey-') ? { kind: 'member' } : {}), actor: displayName(who), actorEmail: who.email, detail })
+    })
+    : null;
+  const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus, passkeys, ...(passkeyMode ? { now: overrides.now } : {}) });
   // Destructive Admin actions need a fresh IAM check, not a role kept from before an IAM outage (src/roleGrace.js).
   const requireFreshAdmin = (session) => (auth.requireFreshAdmin || auth.requireAdmin)(session);
   const repoSync =
@@ -1184,10 +1183,29 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   /**
-   * Before a role change or removal: Admins set by the deployment's admin_emails can't be demoted here (409), and the
-   * last Admin (team Admins plus admin_emails) can't be demoted or removed (409). Returns the member, when found.
+   * Passkeys: whoever opens an invite link becomes the person it's for, so someone who loses the Admin role may have kept a
+   * way in as somebody else. Takes the role away (`act`, which asks IBM Cloud), then ends the sign-in, and the agents' keys,
+   * of everyone who got in through their links, except the people the Admin doing this vouches for (`keepSignIn`). Until
+   * then nobody can use that person's links; if IBM Cloud refuses, nobody is reset. `gone`: they leave the team, so what they
+   * sign in with goes first. Returns { out, reset }: what `act` said and the addresses that were reset.
    */
-  async function guardAdminChange(memberId, change) {
+  async function endAdmin(session, email, body, { gone = false } = {}, act = async () => null) {
+    const hold = await passkeys.holdInvites(session, email, { gone, keep: body?.keepSignIn });
+    const out = await act().catch(async (err) => {
+      await passkeys.letGo(hold).catch((e) => logError('Letting someone invite again after a failed role change (in 10 minutes they can)', e));
+      throw err;
+    });
+    const reset = await passkeys.endInvited(session, hold);
+    for (const whose of reset) await auth.revokeTokensForOwner(whose).catch((err) => logError('Revoking agent keys after a sign-in reset', err));
+    return { out, reset };
+  }
+
+  /**
+   * Before a role change or removal: Admins set by the deployment's admin_emails can't be demoted here (409), and the
+   * last Admin (team Admins plus admin_emails) can't be demoted or removed (409). With passkeys only Admins who have one
+   * count: the others can't get in. Nobody removes themselves. Returns the member, when found.
+   */
+  async function guardAdminChange(req, memberId, change, session = null) {
     const team = await iamService.listTeam();
     const members = team.members || [];
     const target = members.find((m) => m.iamId === memberId) || null;
@@ -1197,8 +1215,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (change === 'demote' && email && fixedAdmins.includes(email)) {
       throw httpError(409, "This Admin is set by the deployment's admin_emails input, so the role can't be changed here. Change admin_emails in the project configuration instead.");
     }
+    if (change === 'remove' && email && email === String(session?.email || '').toLowerCase()) {
+      throw httpError(409, 'You can’t remove yourself from the team. Ask another Admin to do it.');
+    }
     const admins = new Set([...members.filter((m) => m.role === 'admin').map((m) => String(m.email || m.iamId).toLowerCase()), ...fixedAdmins]);
     const targetKey = email || String(memberId).toLowerCase();
+    if (passkeyMode) {
+      // Removing someone takes their passkeys too, also from an admin_emails Admin.
+      if (target?.role !== 'admin' && !fixedAdmins.includes(email)) return target;
+      const canGetIn = await passkeys.canGetIn(req);
+      if (![...admins].some((a) => a !== targetKey && canGetIn.has(a))) {
+        throw httpError(409, `Workplane needs at least one other Admin who has a passkey. Make someone else an Admin, and wait until they have signed in, before you ${change === 'remove' ? 'remove' : 'demote'} this one.`);
+      }
+      return target;
+    }
     // An admin_emails Admin stays an Admin after removal from the access groups, so they still count.
     if (target?.role === 'admin' && !fixedAdmins.includes(email)) admins.delete(targetKey);
     else if (target?.role === 'admin') return target;
@@ -1351,9 +1381,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   function demoContentOn(cfg) {
     return cfg?.sampleData === true && !config.demoMode;
   }
-  async function auditLog(limit, cfg = null) {
+  async function auditLog(limit, cfg = null, options = {}) {
     const consoleConfig = cfg || (await store.getConfig());
-    return withSampleActivity(await store.getAuditLog(limit), { on: demoContentOn(consoleConfig), limit });
+    return withSampleActivity(await store.getAuditLog(limit, options), { on: demoContentOn(consoleConfig), limit });
   }
   /** The changes since `since` for a signed-in person (Catch me up and its count); members read only what Activity shows them. */
   async function eventsFor(session, since, cfg = null) {
@@ -1674,7 +1704,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       .finally(() => { notificationScan = null; });
     return notificationScan;
   }
-  const notificationScanTimer = setInterval(() => scheduleNotificationScan(), 10 * 60_000);
+  const notificationScanTimer = setInterval(() => {
+    scheduleNotificationScan();
+    passkeys?.checkInviters().catch((err) => logError('Asking who is still an Admin', err));
+  }, 10 * 60_000);
   notificationScanTimer.unref?.();
 
   /** Customize → Notifications: what is set up (never a URL or secret), the routing, recent deliveries and limits. */
@@ -1752,7 +1785,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'cardTypes.js', 'cardPhrases.js', 'cards.js', 'cards.css', 'cardsPanel.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'cardTypes.js', 'cardPhrases.js', 'cards.js', 'cards.css', 'cardsPanel.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'passkeys.js', 'passkeyPanel.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1795,9 +1828,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             .replace('<style id="tc-dynamic-tokens">', normalizeIconPack(cfg?.iconPack) === DEFAULT_ICON_PACK ? '<style id="tc-dynamic-tokens">' : `<link rel="modulepreload" href="iconPacks/${normalizeIconPack(cfg.iconPack)}.js?v=${v}" />\n  <style id="tc-dynamic-tokens">`),
           'utf8'
         );
-      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'diagramStage.js' || clean === 'templatePreview.js' || clean === 'cards.js' || clean === 'cardsPanel.js' || clean === 'notificationsPanel.js') {
+      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'diagramStage.js' || clean === 'templatePreview.js' || clean === 'cards.js' || clean === 'cardsPanel.js' || clean === 'notificationsPanel.js' || clean === 'passkeyPanel.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|cardTypes|cardPhrases|cards|cardsPanel|architecture|architectureLayout|diagramStage|templatePreview|costEstimate|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|cardTypes|cardPhrases|cards|cardsPanel|architecture|architectureLayout|diagramStage|templatePreview|costEstimate|projectTile|passkeys|passkeyPanel|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1811,14 +1844,93 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     }
   }
 
+  async function sendSignInPage(res) {
+    const cfg = await store.getConfig().catch(() => ({})); // the team's look is a nicety: people can sign in without it
+    const { html, csp } = signInPage({ loginUi: cfg.loginUi, title: cfg.title || config.teamName });
+    res.setHeader('Content-Security-Policy', csp);
+    return sendText(res, 200, html, 'text/html; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow' });
+  }
+
+  /**
+   * /auth/passkey/*: the public side of passkeys. Nothing here counts requests: links are 256-bit secrets and a sign-in
+   * needs a signature, so a limit would only let one caller keep everyone else out.
+   *   status           what the page says before anyone presses a button
+   *   link             who a launch link or invite link is for; never uses it up
+   *   register/start   options for creating a passkey, for the holder of a link or someone who just signed in
+   *   register/finish  saves the passkey, uses the link up, and signs in when the person is in the team
+   *   signin/start, signin/finish  signing in, or (confirm) showing it's still the person signed in here
+   */
+  async function handlePasskeyAuth(req, res, pathname, method, isHttps) {
+    const action = pathname.slice('/auth/passkey/'.length);
+    if (action === 'status' && method === 'GET') return sendJson(res, 200, await passkeys.status(req));
+    if (method !== 'POST') return sendText(res, 405, 'Method Not Allowed');
+    const body = await readJsonBody(req);
+    const answer = (payload, ...cookies) => sendJson(res, 200, { ok: true, ...payload }, { 'Set-Cookie': cookies });
+    const proof = async () => {
+      if (body.launch !== undefined) return { launch: body.launch, email: body.email };
+      if (body.invite !== undefined) return { invite: body.invite };
+      return { session: await auth.authenticateRequest(req) };
+    };
+    switch (action) {
+      case 'link': {
+        const who = await passkeys.authorize(body.launch !== undefined ? { launch: body.launch } : { invite: body.invite ?? '' }, { choosing: true });
+        return sendJson(res, 200, { for: who.by, email: who.email, choices: who.choices || [], hasPasskey: Boolean(who.account?.passkeys.length) });
+      }
+      case 'register/start': {
+        const { options, cookie } = await passkeys.registerStart(req, await proof());
+        return answer({ options }, cookie);
+      }
+      case 'register/finish': {
+        const start = await auth.guard.begin(); // before the passkey is saved: signed out everywhere meanwhile counts
+        const made = await passkeys.registerFinish(req, await proof(), body);
+        const clear = passkeys.clearCeremony(req);
+        if (made.by === 'session') return answer({ signedIn: true }, clear);
+        // The passkey and the link are done. Whether this person may come in is up to admin_emails and the access groups.
+        let code = 'not_in_team';
+        const session = await auth.signInWithPasskey(start, made).catch((err) => {
+          logError('Sign-in after creating a passkey', err);
+          code = 'not_checked';
+          return null;
+        });
+        return session ? answer({ signedIn: true }, clear, auth.buildSessionCookieHeader(session, isHttps)) : answer({ signedIn: false, code }, clear);
+      }
+      case 'signin/start': {
+        const person = body.confirm === true ? (await auth.authenticateRequest(req))?.acc : '';
+        if (body.confirm === true && !person) throw passkeyError(401, 'signed_out', 'You’ve been signed out. Sign in again first.');
+        const { options, cookie } = passkeys.signInStart(req, { ret: auth.safeReturnTo(body.return), person });
+        return answer({ options }, cookie);
+      }
+      case 'signin/finish': {
+        const start = await auth.guard.begin();
+        const used = await passkeys.signInFinish(req, body);
+        const session = await auth.signInWithPasskey(start, used);
+        if (!session) throw passkeyError(403, 'not_in_team', 'You’re not in this Workplane’s team. Ask an Admin to add you, then sign in again.');
+        return answer({ next: used.ret || '/' }, passkeys.clearCeremony(req), auth.buildSessionCookieHeader(session, isHttps));
+      }
+      default:
+        return sendJson(res, 404, { error: 'Not found.' });
+    }
+  }
+
   async function handleRequest(req, res) {
+    beginRequest(req, res);
     setSecurityHeaders(res);
-    const url = new URL(req.url || '/', 'http://localhost');
+    let url;
+    try {
+      url = requestUrl(req);
+    } catch (err) {
+      return sendText(res, 400, err.message);
+    }
     const pathname = url.pathname;
     const method = (req.method || 'GET').toUpperCase();
-    const isHttps = isHttpsRequest(req);
+    const isHttps = passkeyMode ? passkeys.isHttps(req) : isHttpsRequest(req);
 
     try {
+      // Everything a changing request sends arrives before anyone asks who sent it, or whether they still may (request.js).
+      // The webhook and the app's own request check no session, and read their own body.
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && pathname !== '/hooks/github' && pathname !== AWAKE_PATH) {
+        await settleBody(req, { limit: MAX_ASK_BODY_BYTES, known: () => auth.knows(req) });
+      }
       // The app's own request while a deploy runs (src/stayAwake.js). Nobody else can hold a connection open here.
       if (pathname === AWAKE_PATH && method === 'POST') {
         if (!timingSafeEqualStr(String(req.headers[AWAKE_HEADER] || ''), stayAwake.proof)) return sendText(res, 404, 'Not found');
@@ -2014,7 +2126,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (method !== 'POST') {
           return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST' });
         }
-        const raw = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES);
+        const raw = await readHook(req, MAX_WEBHOOK_BODY_BYTES);
         const check = repoSync.verifySignature(raw, req.headers['x-hub-signature-256']);
         if (!check.ok) {
           await repoSync.noteDelivery?.(req.headers['x-github-event'], 'rejected', check.reason === 'not-configured' ? 'no secret configured' : 'invalid signature', { deliveryId: req.headers['x-github-delivery'] });
@@ -2039,10 +2151,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // Auth routes
       if (pathname === '/auth/login' && method === 'GET') {
         if (config.demoMode) return sendRedirect(res, '/');
+        if (passkeyMode) return sendSignInPage(res);
         const login = await auth.createOidcLogin(req, isHttps, url.searchParams.get('return') || '', { retry: url.searchParams.get('retry') === '1' });
         if (!login) return sendText(res, 503, 'App ID OIDC is not configured yet.');
         return sendRedirect(res, login.url, [login.cookie]);
       }
+
+      if (passkeyMode && pathname === '/auth/passkey' && method === 'GET') return sendSignInPage(res);
+      if (passkeyMode && pathname.startsWith('/auth/passkey/')) return await handlePasskeyAuth(req, res, pathname, method, isHttps);
+      // With passkeys there is no App ID to come back from, and a launch link never signs anyone in by itself.
+      if (passkeyMode && (pathname === '/auth/callback' || (pathname === '/launch' && method === 'POST'))) {
+        return sendText(res, 404, noticePage('Page not used', 'This page isn’t used here', '<p>This Workplane signs people in with passkeys.</p>\n<p><a class="btn" href="/auth/login">Go to sign-in</a></p>'), 'text/html; charset=utf-8');
+      }
+      // After the "#" a link's secret stays in the browser: it's in no access log and no Referer from here on.
+      if (passkeyMode && pathname === '/launch' && method === 'GET') return sendRedirect(res, `/auth/passkey#launch=${encodeURIComponent(url.searchParams.get('token') || '')}`);
 
       // Where a sign-in started from an open page ends (in its own tab): back to that page, where nothing was lost.
       if (pathname === '/auth/signed-in' && method === 'GET') {
@@ -2086,7 +2208,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (method === 'POST' && !fromOwnPage(req, auth.getBaseUrl(req))) {
           return sendText(res, 403, noticePage('Request blocked', 'Request blocked', "<p>This sign-in didn't come from Workplane's own page. Open the launch link again.</p>"), 'text/html; charset=utf-8');
         }
-        const token = (method === 'GET' ? url.searchParams : new URLSearchParams((await readRawBody(req, 4096)).toString('utf8'))).get('token') || '';
+        const token = (method === 'GET' ? url.searchParams : new URLSearchParams((await readBody(req, 4096)).toString('utf8'))).get('token') || '';
         const result = method === 'GET' ? await auth.checkBootstrapToken(token) : await auth.handleBootstrap(token);
         if (!result.ok) {
           // Used or expired, but already signed in: just go in.
@@ -2229,6 +2351,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             mcpTokenEnv: MCP_TOKEN_ENV,
             mcpTokenClientNotes: MCP_TOKEN_CLIENT_NOTES,
             ownerSignin: config.ownerSignin,
+            ...(passkeyMode ? { signinMethod: 'passkey' } : {}),
             loginUrl: '/auth/login',
             logoutUrl: '/auth/logout',
             cbrEnforcementMode: config.cbrEnforcementMode,
@@ -2286,6 +2409,27 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, { ok: true }, { 'Set-Cookie': auth.buildClearCookieHeader(isHttps) });
         }
 
+        // Someone's own passkeys (src/passkeys.js).
+        if (passkeyMode && pathname === '/api/me/passkeys' && method === 'GET') return sendJson(res, 200, await passkeys.list(req, session));
+        const passkeyMatch = pathname.match(/^\/api\/me\/passkeys\/([^/]+)$/);
+        if (passkeyMode && passkeyMatch && method === 'PATCH') {
+          return sendJson(res, 200, await passkeys.rename(session, decodeURIComponent(passkeyMatch[1]), (await readJsonBody(req)).name));
+        }
+        if (passkeyMode && passkeyMatch && method === 'DELETE') {
+          const { renewed, links } = await passkeys.remove(req, session, decodeURIComponent(passkeyMatch[1]));
+          // Their other sessions ended. This one goes on, unless it was made with the passkey that's gone.
+          const cookie = renewed ? auth.buildRenewedCookieHeader(renewed, isHttps) : auth.buildClearCookieHeader(isHttps);
+          return sendJson(res, 200, { ok: true, signedOut: !renewed, links }, { 'Set-Cookie': cookie });
+        }
+        // What an Admin did to this person's sign-in (an invite used, a reset), until they say they've seen it.
+        if (passkeyMode && pathname === '/api/me/sign-in-notices' && method === 'GET') {
+          const [notices, former] = await Promise.all([passkeys.notices(session), isAdmin ? passkeys.formerAdmins(session) : null]);
+          return sendJson(res, 200, { notices, ...(former ? { former } : {}) });
+        }
+        if (passkeyMode && pathname === '/api/me/sign-in-notices/seen' && method === 'POST') {
+          return sendJson(res, 200, await passkeys.noticesSeen(session, (await readJsonBody(req)).ids));
+        }
+
         if (pathname === '/api/activity' && method === 'GET') {
           // Everyone sees Activity (members a member-safe view) unless it's restricted to Admins (activity.adminsOnly).
           const actCfg = await store.getConfig();
@@ -2295,7 +2439,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return sendJson(res, 200, { ...memberActivity({ entries: await auditLog(100), mcpCalls: await store.getMcpAuditLog(100) }, session.email, hidden), member: true, typesHidden: hidden.length > 0, repoConnected: false, rollbackGoverned: false });
           }
           return sendJson(res, 200, {
-            entries: await auditLog(100),
+            entries: await auditLog(100, null, { signIns: true }),
             mcpCalls: await store.getMcpAuditLog(100),
             repoConnected: Boolean(await repoSync.getConnection()),
             rollbackGoverned: await repoSync.isGoverned('rollback')
@@ -3086,8 +3230,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           ]);
           const team = await iamService.listTeam(userAvatars);
           const fixedAdmins = new Set((config.adminEmails || []).map((e) => String(e).toLowerCase()));
+          // Who can sign in, for Admins: passkeys (how many) and waiting invite links, also of people not in the team.
           const members = (team.members || []).map((m) => (fixedAdmins.has(String(m.email || '').toLowerCase()) ? { ...m, role: 'admin', fixedAdmin: true } : m));
-          return sendJson(res, 200, { ...team, members, connectedAgents });
+          const admins = new Set([...fixedAdmins, ...members.filter((m) => m.role === 'admin').map((m) => String(m.email || '').toLowerCase())]);
+          const signIn = passkeyMode && isAdmin ? { signIn: await passkeys.peopleStatus(admins).catch((err) => (logError('Sign-in status', err), null)) } : {};
+          return sendJson(res, 200, { ...team, members, connectedAgents, ...signIn });
         }
 
         if (pathname === '/api/team/account-users' && method === 'GET') {
@@ -3105,26 +3252,63 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 201, { member });
         }
 
+        // Passkey sign-in: an Admin's one-time link for someone, and taking away what they sign in with. Neither changes
+        // whether that person is in the team.
+        if (passkeyMode && pathname === '/api/team/sign-in-link' && method === 'POST') {
+          requireFreshAdmin(session);
+          return sendJson(res, 201, await passkeys.createInvite(req, session, (await readJsonBody(req)).email));
+        }
+        if (passkeyMode && pathname === '/api/team/reset-sign-in' && method === 'POST') {
+          requireFreshAdmin(session);
+          const { email, keepAgentKeys } = await readJsonBody(req);
+          // Their agents' keys and sign-ins go too, unless the Admin chose to keep them. If that fails the reset is still
+          // done: `agentKeys` says how many still work.
+          const revokeKeys = (whose) => auth.revokeTokensForOwner(whose).catch((err) => (logError('Revoking agent keys after a sign-in reset', err), 0));
+          const done = await passkeys.reset(session, email, keepAgentKeys === true ? undefined : revokeKeys);
+          const agentKeys = (await auth.listMcpTokens()).filter((t) => t.active && String(t.ownerEmail || '').toLowerCase() === done.email).length;
+          return sendJson(res, 200, { ...done, agentKeys });
+        }
+
+        // Someone lost the Admin role in IBM Cloud itself: the people who got in through their invite links.
+        if (passkeyMode && pathname === '/api/team/reset-invited' && method === 'POST') {
+          requireFreshAdmin(session);
+          const body = await readJsonBody(req);
+          const email = passkeys.someoneElse(session, body.email, 'You can’t do this for the people you invited yourself. Ask another Admin.');
+          if ((await auth.canSignIn(email)) === 'admin') throw passkeyError(409, 'still_admin', `${email} is still an Admin. Use Make user or Remove first: both also ask about the people they let in.`);
+          if (!(await auth.isNotAdmin(email))) throw passkeyError(503, 'unsure', 'IBM Cloud didn’t say for certain who the Admins are, so nothing was changed. Try again in a few minutes.');
+          const { reset } = await endAdmin(session, email, body);
+          return sendJson(res, 200, { reset });
+        }
+
         const memberMatch = pathname.match(/^\/api\/team\/members\/([^/]+)$/);
         if (memberMatch && method === 'PATCH') {
           requireFreshAdmin(session);
           const body = await readJsonBody(req);
           const memberId = decodeURIComponent(memberMatch[1]);
-          const target = await guardAdminChange(memberId, body.role === 'admin' ? 'promote' : 'demote');
-          const member = await iamService.setMemberRole(memberId, body.role);
+          const target = await guardAdminChange(req, memberId, body.role === 'admin' ? 'promote' : 'demote');
+          const act = () => iamService.setMemberRole(memberId, body.role);
+          const { out: member, reset } = passkeyMode && body.role !== 'admin' && target?.email
+            ? await endAdmin(session, target.email, body, {}, act)
+            : { out: await act(), reset: [] };
           await recordEdit(session, `${body.role === 'admin' ? 'made' : 'changed'} ${target?.email || memberId} ${body.role === 'admin' ? 'an Admin' : 'to a Member'}`, { action: 'team-member' });
-          return sendJson(res, 200, { member });
+          return sendJson(res, 200, { member, ...(reset.length ? { reset } : {}) });
         }
 
         if (memberMatch && method === 'DELETE') {
           requireFreshAdmin(session);
+          const body = req.headers['content-type'] ? await readJsonBody(req) : {};
           const memberId = decodeURIComponent(memberMatch[1]);
-          const removedMember = await guardAdminChange(memberId, 'remove');
-          const out = await iamService.removeMember(memberId);
+          const removedMember = await guardAdminChange(req, memberId, 'remove', session);
+          if (!passkeyMode && removedMember?.email) await forgetPasskeys(store, removedMember.email).catch((err) => logError('Clearing passkeys of a removed person (passkeys are off)', err));
+          const act = () => iamService.removeMember(memberId);
+          // First what they sign in with: if that can't be taken away, they're still in the list to try again.
+          const { out, reset } = passkeyMode && removedMember?.email
+            ? await endAdmin(session, removedMember.email, body, { gone: true }, act)
+            : { out: await act(), reset: [] };
           if (removedMember?.email) await auth.revokeTokensForOwner(removedMember.email).catch(() => 0);
           await recordEdit(session, `removed ${removedMember?.email || memberId} from the team`, { action: 'team-member' });
           await notify('team.memberRemoved', { key: `${memberId}|${Date.now()}`, summary: `${notifyName(session)} removed a ${removedMember?.role === 'admin' ? 'Admin' : 'Member'} from the team.`, path: '/' });
-          return sendJson(res, 200, out);
+          return sendJson(res, 200, reset.length ? { ...out, reset } : out);
         }
 
         // A member suggests a skill (name + what it should do): an approval request for an Admin, via propose_skill.
@@ -3380,7 +3564,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         // The watsonx.ai project behind Ask: how it is, adding the Admin who asks, and deleting it before an undeploy.
         // Only a real sign-in can be offered a place in the project, never a launch link.
-        const aiProjectPerson = () => (['appid-oidc', 'saml-sso'].includes(session?.method) ? { email: session.email, iamId: iamService.iamIdFor?.(session.email) || '' } : null);
+        const aiProjectPerson = () => (['appid-oidc', 'saml-sso', 'passkey'].includes(session?.method) ? { email: session.email, iamId: iamService.iamIdFor?.(session.email) || '' } : null);
         if (pathname === '/api/ai/project' && method === 'GET') {
           auth.requireAdmin(session);
           return sendJson(res, 200, { project: await watsonxProject.status(aiProjectPerson()) });
@@ -3430,7 +3614,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // Static frontend assets
       if (method === 'GET') {
         const session = await auth.authenticateRequest(req);
-        if (!session && pathname === '/' && !config.demoMode && auth.isAppIdConfigured) {
+        if (!session && pathname === '/' && !config.demoMode && (passkeyMode || auth.isAppIdConfigured)) {
           return sendRedirect(res, '/auth/login');
         }
         if (pathname === '/favicon.ico') return serveFavicon(res);
@@ -3448,7 +3632,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       return sendText(res, 405, 'Method Not Allowed');
     } catch (err) {
       const info = publicErrorInfo(err);
-      if (info.status >= 500) logError(`${method} ${pathname} failed`, err);
+      if (info.status >= 500 && err?.code !== 'busy') logError(`${method} ${pathname} failed`, err);
+      if (err?.retryAfterSec && !res.headersSent) res.setHeader('Retry-After', String(err.retryAfterSec));
       const extra = {};
       if (isExposable(err) && typeof err.code === 'string') extra.code = err.code;
       if (isExposable(err) && err.allowance) extra.allowance = err.allowance;
@@ -3472,7 +3657,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     }
   }
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(SERVER_OPTIONS, (req, res) => {
     handleRequest(req, res).catch((err) => {
       logError('Unhandled request error', err);
       if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
@@ -3483,11 +3668,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // proxy reports as a 502/503.
   server.keepAliveTimeout = 620_000;
   server.headersTimeout = 625_000;
-  // Closing waits for open requests: the app's own must not be one of them.
+  // The whole request, body included: a little more than settleBody() waits (request.js).
+  server.requestTimeout = BODY_TIMEOUT_MS + 10_000;
+  // Closing waits for open requests: the app's own must not be one of them. Node ends the connections that are idle when
+  // it's called; one that becomes idle later would stay for keepAliveTimeout, so look again until all are gone.
   const closeServer = server.close.bind(server);
   server.close = (done) => {
     stayAwake.stop();
-    return closeServer(done);
+    const idle = setInterval(() => server.closeIdleConnections(), 250);
+    idle.unref();
+    return closeServer((err) => {
+      clearInterval(idle);
+      done?.(err);
+    });
   };
   // A deploy that was running when the last instance stopped: carry on, without waiting for someone to visit.
   server.on('listening', () => {
@@ -3506,7 +3699,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * header color); once an Admin saves Customize, the logo is theirs.
    */
   async function seedDefaultSignInLogo() {
-    if (config.demoMode || !appIdUiService.getManagementBase?.()) return;
+    if (config.demoMode || passkeyMode || !appIdUiService.getManagementBase?.()) return;
     const cfg = await store.getConfig();
     const ui = cfg.loginUi || {};
     if (ui.logoDataUrl || (ui.headerColor && ui.headerColor.toLowerCase() !== '#0f62fe')) return;

@@ -53,7 +53,7 @@ Before the studio has published anything (right after a fresh deploy the studio 
 
 The bare site address becomes your team's tools address. Opening it asks people to sign in:
 
-1. The site sends the browser to the studio's sign-in (`/auth/login?for=site`), which uses App ID.
+1. The site sends the browser to the studio's sign-in (`/auth/login?for=site`), where they use their passkey (or App ID, with `signin_method = "app-id"`).
 2. Only you (the owner) and people on your invite list (studio → **⋮ → People**) get through. Everyone else sees "You don't have access to these tools yet".
 3. The studio hands the browser back to the site with a one-minute, single-use sign-in ticket. The ticket only works in the browser that started the sign-in, so a copied ticket link is useless.
 4. The site sets its own sign-in cookie, valid for 8 hours. It works only on the site address: it can't be used on the studio, and your studio sign-in can't be used on the site. Colleagues can never open the studio or its APIs.
@@ -87,7 +87,7 @@ Pages are served by a separate **site** app on its own web address (`site_origin
 - **"Link not available"**: the link expired, was revoked, or the studio is in `private` mode.
 - **Page loads without styles or images**: change root-absolute paths (`/…`) to relative ones.
 - **"Sharing is off"** in the Share dialog: `share_mode` is `private`.
-- **A colleague sees "You don't have access to these tools yet"**: they signed in with an email that isn't on your list in **⋮ → People** (check spelling), or `colleague_access` isn't `invite`.
+- **A colleague sees "You don't have access to these tools yet"**: they aren't, or are no longer, on your list in **⋮ → People** (check spelling), or `colleague_access` isn't `invite`.
 - **A colleague gets "Sign-in link expired"**: the sign-in took longer than a minute, or was started in another browser. Opening the tools address again starts over.
 - **First open is slow**: the apps scale to zero when idle; the first request can take 10–20 seconds.
 - **Agent tokens can't create links**: by design. Only the signed-in owner can create or revoke links.

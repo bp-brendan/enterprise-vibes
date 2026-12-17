@@ -166,17 +166,17 @@ class D:
 def vibes_quickstart():
     d = D(1440, 900, "Enterprise Vibes Clubhouse · Quickstart",
           "Build a website, save it, and share it, from your own IBM Cloud account.",
-          "What happens in the Quickstart. 1: You sign in; only your email can. 2: You build in your studio, "
+          "What happens in the Quickstart. 1: You sign in with your passkey; only you can. 2: You build in your studio, "
           "ask the AI helper, or paste one Agent Connect prompt into your own AI agent. 3: Every change stores "
           "your site and a version in your files. 4: Visitors open your website on its own address. "
-          "The studio and website are Code Engine apps, sign-in is App ID, files are in Cloud Object Storage "
+          "The studio and website are Code Engine apps, the studio checks your passkey itself, files are in Cloud Object Storage "
           "(Lite) and the AI helper is watsonx.ai Lite. Everything runs in your IBM Cloud account, $0 on free plans.")
     d.header()
     d.actor(40, 190, 240, 130, "You", ["build and publish", "in your browser"], "person", PURPLE)
     d.actor(40, 390, 240, 130, "Your AI agent", ["Bob, Claude Code, Cursor", "and other MCP agents"], "agent", GRAY)
     d.actor(40, 620, 240, 110, "Visitors", ["anyone with your link"], "team", BLUE)
     d.zone(330, 130, 1070, 640, "Your IBM Cloud account")
-    d.box(560, 180, 360, 130, "Sign-in (only you)", ["Locked to your email"], ["App ID"], RED)
+    d.box(560, 180, 360, 130, "Sign-in (only you)", ["With your face, finger or PIN"], ["Passkey · built into the studio"], RED)
     d.box(560, 360, 360, 170, "Your studio", ["Where you build: AI, preview,", "screenshot, share"], ["Code Engine app"], PURPLE)
     d.box(560, 600, 360, 140, "Your website", ["What visitors see, on its", "own address"], ["Code Engine app"], BLUE)
     d.box(1090, 190, 280, 170, "AI helper", ["Describe a change,", "review it, keep it"], ["watsonx.ai Lite", "300,000 tokens a month"], MAGENTA)
@@ -188,7 +188,7 @@ def vibes_quickstart():
     d.arrow([(920, 480), (1090, 500)]);                   d.label(935, 530, "Every change", 3)
     d.arrow([(280, 675), (560, 670)]);                    d.label(345, 660, "Visitors open your site", 4)
     d.arrow([(1090, 560), (920, 650)], dashed=True);      d.label(1010, 650, "reads", dashed=True)
-    d.legend(790, ["You sign in (only your email can)",
+    d.legend(790, ["You sign in with your passkey (only you can)",
                    "Build in the studio, ask the AI, or use your agent",
                    "Every change stores the site and a version",
                    "Visitors open your site through your link"],
@@ -206,7 +206,7 @@ def vibes_flavor(carbon_only):
                  "into one Cloudant Lite database, under a rule per collection." if not carbon_only else
                  " Visitors open share links on the site's own origin.")
     d = D(1440, 960, title, lead,
-          f"{title}. The owner signs in to the studio app through App ID; coding agents use the studio's MCP endpoint "
+          f"{title}. The owner signs in to the studio app with a passkey; coding agents use the studio's MCP endpoint "
           "with an expiring key from Agent Connect; a connected repo can deploy on every push. The studio checks Carbon "
           "on every save, writes the bucket (live, versions, meta) and calls watsonx.ai Lite; the site app reads the "
           "bucket on its own origin." + desc_tail + " Each app uses its own IAM trusted profile: no stored cloud keys.")
@@ -215,11 +215,11 @@ def vibes_flavor(carbon_only):
     d.actor(40, 330, 250, 130, "Your AI agent", ["MCP · ev_agent_ key", "from Agent Connect"], "agent", GRAY)
     d.actor(40, 490, 250, 130, "Your repo", ["optional · ev_deploy_", "key or GitHub webhook"], "repo", GRAY, optional=True)
     d.actor(40, 680, 250, 110, "Visitors" if carbon_only else "Colleagues",
-            ["share link or public" if carbon_only else "invited by email"], "team", BLUE)
+            ["share link or public" if carbon_only else "invited with a link"], "team", BLUE)
     d.zone(330, 130, 1070, 700, "Your IBM Cloud account")
     d.box(560, 175, 380, 140 if carbon_only else 160, "Sign-in",
-          ["Owner only"] if carbon_only else ["Owner, plus colleagues you", "invite (on the site)"],
-          ["App ID (graduated tier)"], RED)
+          ["Owner only, with a passkey"] if carbon_only else ["Passkeys: you, plus colleagues", "you invite (on the site)"],
+          ["Built into the studio"], RED)
     d.box(560, 360, 380, 210, "Studio app", ["AI builder, preview, history, sharing", "Carbon templates and AI guidance",
                                            "Carbon check on every save", "MCP at /api/mcp"], ["Code Engine · trusted profile"], PURPLE)
     if carbon_only:
@@ -229,7 +229,7 @@ def vibes_flavor(carbon_only):
                                              "Vibes Data API at /_data/"], ["Code Engine · trusted profile"], BLUE)
     d.box(1080, 175, 290, 170, "AI helper", ["Granite, owner only"], ["watsonx.ai Lite", "300,000 tokens a month"], MAGENTA)
     d.box(1080, 400, 290, 180, "Files and versions", ["live/ · versions/ · _meta/", "last 15 + up to 10 pinned"],
-          ["Object Storage (Lite)", "CBR rule: report-only"], TEAL)
+          ["Object Storage (Lite)", "CBR rule: enforced"], TEAL)
     if not carbon_only:
         d.box(1080, 630, 290, 170, "Saved data", ["One database, a rule", "per collection"], ["Cloudant (Lite)", "1 GB free"], GREEN)
     d.arrow([(290, 235), (560, 240)]);                 d.label(345, 226, "Sign in", 1)
@@ -244,7 +244,7 @@ def vibes_flavor(carbon_only):
     else:
         d.arrow([(290, 735), (560, 715)]);             d.label(345, 714, "Sign in and use", 4)
         d.arrow([(940, 745), (1080, 730)], dashed=True); d.label(968, 775, "/_data", dashed=True)
-    steps = ["You sign in to the studio (only your email)",
+    steps = ["You sign in to the studio with your passkey",
              "Build with the AI, your agent or an upload",
              "Save checks Carbon, then stores a version",
              "Visitors open share links on the site" if carbon_only else
@@ -257,9 +257,9 @@ def vibes_architecture():
     d = D(1440, 1080, "Enterprise Vibes Clubhouse · Reference architecture",
           "Two apps from one image, one bucket, owner-only sign-in, deployed and managed with IBM Cloud Projects.",
           "Reference architecture. 1: The owner deploys from IBM Cloud Projects. 2: Schematics provisions the studio and "
-          "site Code Engine apps (one image from GitHub Container Registry), the Object Storage bucket, App ID, two IAM "
-          "trusted profiles and a CBR rule. 3: The owner opens the studio through the one-time launch link, then App ID "
-          "sign-in (optional SAML add-on). 4: Visitors open share links on the site's own origin. 5: Each app swaps its "
+          "site Code Engine apps (one image from GitHub Container Registry), the Object Storage bucket, two IAM "
+          "trusted profiles and a CBR rule. 3: The owner opens the studio through the one-time launch link and "
+          "creates a passkey (App ID is optional, for company SSO). 4: Visitors open share links on the site's own origin. 5: Each app swaps its "
           "Code Engine token for its trusted profile. 6: The studio writes the bucket, the site reads it. 7: The studio "
           "calls watsonx.ai Lite. 8: Coding agents use MCP at /api/mcp with an expiring Agent Connect key. 9: A repo deploys "
           "on push with a deploy key or GitHub webhook. Internal Tools adds invited colleague sign-in on the site and "
@@ -280,8 +280,8 @@ def vibes_architecture():
     d.box(790, 320, 270, 170, "AI", ["Granite, owner only,", "budget guard"], ["watsonx.ai Lite", "300k tokens/month"], MAGENTA)
     d.box(790, 530, 270, 170, "Bucket", ["live/ · versions/ ·", "_meta/"], ["Object Storage (Lite)", "25 GB"], TEAL)
     d.box(790, 740, 270, 180, "Saved data", ["Vibes Data for", "Internal Tools"], ["Cloudant (Lite)", "optional"], GREEN, optional=True)
-    d.box(1110, 320, 260, 190, "Sign-in", ["Owner; launch link", "once; invited", "colleagues"], ["App ID · SAML add-on"], RED)
-    d.box(1110, 550, 260, 170, "Identity, guardrails", ["2 trusted profiles,", "CBR (report-only)"], ["IAM · no stored keys"], RED)
+    d.box(1110, 320, 260, 190, "Sign-in", ["Passkeys: owner and", "invited colleagues;", "launch link once"], ["App ID only for SSO"], RED)
+    d.box(1110, 550, 260, 170, "Identity, guardrails", ["2 trusted profiles,", "CBR (enforced)"], ["IAM · no stored keys"], RED)
     d.arrow([(290, 215), (400, 215)]);                     d.label(345, 210, "", 1)
     d.arrow([(565, 265), (565, 320)], dashed=True);        d.label(585, 300, "", 2)
     d.arrow([(290, 265), (400, 360)]);                     d.label(345, 300, "", 3)
@@ -296,8 +296,8 @@ def vibes_architecture():
     d.label(1240, 318, "", 3)
     d.arrow([(290, 885), (565, 885), (565, 840)], dashed=True); d.label(310, 910, "image pulled by both apps", dashed=True)
     d.legend(990, ["Deploy from IBM Cloud Projects (prefilled inputs)",
-                   "Schematics provisions apps, bucket, App ID",
-                   "You open the studio: launch link, then App ID",
+                   "Schematics provisions apps, bucket, access",
+                   "You open the studio: launch link, then passkey",
                    "Visitors open share links on the site origin",
                    "Each app gets a trusted profile: no stored keys",
                    "The studio writes the bucket; the site reads it",
@@ -311,11 +311,11 @@ def vibes_architecture():
 def workplane_quickstart():
     d = D(1440, 900, "Workplane · Quickstart",
           "One home page for your team's IBM Cloud work, shared with every teammate's AI agent.",
-          "What happens in the Workplane Quickstart. 1: Your team opens Workplane and signs in. 2: Everyone sees the team's "
+          "What happens in the Workplane Quickstart. 1: Your team opens Workplane and signs in with passkeys. 2: Everyone sees the team's "
           "apps and shortcuts, projects and outputs, and Team Notes and Skills. 3: Anyone can ask the AI assistant. 4: Your "
           "coding agent connects through Connect AI: one prompt gives it the Agent Kit, Team Skills and a read-only MCP server. "
           "Optionally, a GitHub repo holds the settings as code: everyday edits sync in the background and governed changes "
-          "become pull requests. Workplane is a Code Engine app with App ID sign-in and roles in IAM access groups; notes and "
+          "become pull requests. Workplane is a Code Engine app with built-in passkey sign-in and roles in IAM access groups; notes and "
           "skills are kept in Cloud Object Storage (Lite), projects in IBM Cloud Projects and the Team Catalog, and the "
           "assistant uses watsonx.ai Lite. $0 on free plans.")
     d.header()
@@ -324,7 +324,7 @@ def workplane_quickstart():
     d.actor(40, 600, 250, 140, "GitHub repo", ["optional: settings", "as code"], "repo", GRAY, optional=True)
     d.zone(330, 130, 1070, 640, "Your IBM Cloud account")
     d.box(560, 170, 380, 575, "Workplane", ["Your team's home page.", "Only your team signs in;", "roles are Users and Admins.", "", "Status Pulse shows what", "needs attention now."],
-          ["Code Engine app · App ID sign-in", "IAM access groups"], BLUE)
+          ["Code Engine app · passkeys", "IAM access groups"], BLUE)
     d.inner(580, 400, 340, 130, "Connect AI", ["One prompt: Agent Kit, Team", "Skills, read-only MCP server"])
     d.inner(580, 560, 340, 100, "Repo sync (optional)", ["Edits sync; big changes are PRs"], dashed=True)
     d.box(1080, 170, 290, 125, "Apps & shortcuts", ["Open IBM Cloud tools"], ["Links to cloud.ibm.com"], CYAN)
@@ -338,11 +338,11 @@ def workplane_quickstart():
     d.arrow([(940, 682), (1080, 682)]);                  d.label(985, 670, "Ask", 3)
     d.arrow([(290, 470), (580, 470)]);                   d.label(345, 460, "Reads (read-only)", 4)
     d.arrow([(290, 670), (580, 620)], dashed=True, both=True); d.label(345, 625, "Sync and PRs", dashed=True)
-    d.legend(790, ["Your team opens Workplane and signs in",
+    d.legend(790, ["Your team signs in to Workplane with passkeys",
                    "See apps, projects, notes and skills",
                    "Ask the AI assistant about your setup",
                    "Your coding agent connects with one prompt"],
-             note="No cloud keys are stored: the app reaches only its own groups, sign-in, bucket, projects and Team Catalog.")
+             note="No cloud keys are stored: the app reaches only its own groups, bucket, projects and Team Catalog.")
     d.write("team-console-quickstart.svg")
 
 
@@ -355,8 +355,8 @@ def workplane_sso_cbr():
           "workplane/ settings folder: an HMAC-checked webhook imports pushes, everyday edits commit in the background and "
           "governed changes open pull requests. The config bucket sits behind enforced context-based restrictions: only "
           "the Code Engine project, Schematics and optional admin IPs can reach it. Projects, the Team Catalog (private "
-          "catalog) and watsonx.ai Lite complete it. $0 on free plans.")
-    d.header()
+          "catalog) and watsonx.ai Lite complete it. Free plans, except App ID.")
+    d.header("Free plans, plus App ID")
     d.actor(40, 180, 250, 120, "Your team", ["company sign-in"], "team", PURPLE)
     d.actor(40, 330, 250, 120, "Company IdP", ["Okta, Entra ID, ADFS"], "cloud", RED)
     d.actor(40, 500, 250, 140, "Your coding agent", ["MCP · tc_mcp_ token", "read-only"], "agent", GRAY)
@@ -388,7 +388,7 @@ def workplane_sso_cbr():
                    "See and start projects from the Team Catalog",
                    "Ask the AI assistant",
                    "Agents connect through Connect AI"],
-             note="Only the Code Engine project, Schematics and optional admin IPs can reach the bucket. $0 on free plans.")
+             note="Only the Code Engine project, Schematics and optional admin IPs can reach the bucket. Free plans, except App ID.")
     d.write("team-console-sso-cbr.svg")
 
 

@@ -2,6 +2,8 @@
 
 Let people sign in to an existing Enterprise Vibes Clubhouse deployment (v2.1.0 or later) with their company account. A thin wrapper around [`modules/saml-sso`](../../modules/saml-sso/README.md). Owner guide: [docs/sso.md](../../docs/sso.md).
 
+**The Clubhouse must sign people in with App ID.** Set its `signin_method` input to `app-id` and deploy it before this add-on; with passkeys (its default) there is no App ID instance, `appid_tenant_id` is empty and the plan stops. If you already use this add-on, set it **before you update the Clubhouse**, or the update removes the App ID instance. IBM bills App ID separately and it may not be free: check IBM's current App ID price.
+
 In IBM Cloud Projects, add it as a **second configuration in the same project** as the Clubhouse deployment: the catalog dependency fills `appid_tenant_id` and `region` from the Clubhouse `appid_tenant_id` and `appid_region` outputs. Paste your identity provider's metadata into `idp_metadata_xml`, deploy, and give your IT team the `sp_metadata` output.
 
 **Use this or the Clubhouse deployment's `sso_*` inputs, never both.** **Undeploy this configuration before the Clubhouse deployment**: its destroy turns the App ID SAML provider off, which needs the App ID instance.

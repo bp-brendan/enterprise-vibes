@@ -4,9 +4,10 @@ This covers both products in this repository: **Enterprise Vibes Clubhouse** (`a
 
 ## What you get
 
-- **Everything runs in your own IBM Cloud account.** Your pages, data, settings and sign-ins stay in services you own (Code Engine, Cloud Object Storage, App ID, and Cloudant when Vibes Data is on). Nothing is sent to us.
+- **Everything runs in your own IBM Cloud account.** Your pages, data, settings and sign-ins stay in services you own (Code Engine, Cloud Object Storage, Cloudant when Vibes Data is on, and App ID when you choose it). Nothing is sent to us.
+- **Passkeys instead of passwords, by default.** People sign in with a passkey (Face ID, Touch ID, security key or device PIN). The app stores the passkey's public key, never a password, a fingerprint or a face. A passkey works only on the app's own address, so a look-alike page can't use it. Launch and invite links work once, for 7 days; their secret sits after the `#` in the address, which browsers don't send to servers, so it stays out of request logs.
 - **No telemetry.** Neither app phones home, collects usage analytics or loads third-party trackers.
-- **No stored IBM Cloud API keys.** Each Code Engine app exchanges its compute-resource token for its own IAM Trusted Profile, scoped to what it needs (for example, the Clubhouse site app can only read its bucket, and writes only to its Vibes Data database when that is on).
+- **No stored IBM Cloud API keys.** Each Code Engine app exchanges its compute-resource token for its own IAM Trusted Profile, scoped to what it needs (for example, the Clubhouse site app can only read its bucket, and writes only to its Vibes Data database when that is on). It can read all of that bucket, so also the owner's and colleagues' email addresses, passkeys' public keys and the hashes of invite links: nothing that signs anyone in ([details](docs/catalog-listing/security-and-compliance.md#passkeys-default)).
 - **Workplane sessions fail closed.** Sign-in needs the team's users access group (only `admin_emails` Admins get in without one), **Log out** ends only your own session and only from Workplane's own pages, and **Sign everyone out** is an audited Admin action.
 - **Data stays in the region you choose.** Every resource is created in the `region` input of your deployment; change it through IBM Cloud Projects.
 
@@ -18,8 +19,9 @@ A few values must exist at runtime. Terraform generates or receives them and kee
 
 | Secret | Product | Purpose |
 | --- | --- | --- |
-| Session secret | Both | Signs session cookies and short-lived state |
-| App ID client secret | Both | Owner (and colleague) sign-in through App ID |
+| Session secret | Both | Signs session cookies and short-lived state. In Clubhouse also the source of the key that encrypts a watched repo's webhook secret. Only the studio app has it, never the site app |
+| One-time launch token | Both | The first sign-in and recovery (`rotate_bootstrap_token` issues a new one) |
+| App ID client secret (only with `signin_method = "app-id"`) | Both | Sign-in through App ID |
 | GitHub token (optional) | Workplane | Fine-grained token for `team_repo` only (Contents and Pull requests). This is the one deliberate exception to "no stored keys": GitHub has no IBM Trusted Profile equivalent. Leave it empty and Workplane only reads a public repo. |
 | AI provider key (optional) | Workplane | Only with `ai_provider = "openai_compatible"`. Default: the `llm_api_key` input, stored as a Code Engine secret (free); a second documented exception, like the GitHub token. Optional, stricter alternative: a Secrets Manager secret (`llm_api_key_secret_crn`; central rotation, paid after trial), which Workplane reads at runtime with its trusted profile (SecretsReader on that one secret) so nothing is stored in Code Engine. If both are set, Secrets Manager wins. Use a key scoped to this use and set a spend cap with the provider. The key is never logged, sent to the browser, MCP or AI context, and only sent to `llm_base_url`. |
 | Webhook HMAC secret (optional) | Both | Verifies GitHub webhook calls (`X-Hub-Signature-256`) |

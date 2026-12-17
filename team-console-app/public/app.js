@@ -28,6 +28,7 @@ import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MA
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 import { renderNotificationsTab } from './notificationsPanel.js';
 import { memberCapabilities } from './memberCapabilities.js';
+import { formerAdminNotice, inviterPanel, passkeySection, signInControls, signInNotice } from './passkeyPanel.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -739,11 +740,41 @@ function ibmNoticeBanner() {
   ]);
 }
 
+/** With passkeys: an Admin reset this person's sign-in, or a passkey was added through an Admin's invite link. */
+async function loadSignInNotices() {
+  if (!byPasskey()) return;
+  const { notices = [], former = [] } = (await api('/api/me/sign-in-notices').catch(() => null)) || {};
+  state.signInNotices = notices;
+  state.formerAdmins = former;
+  renderBroadcast();
+}
+let formerToCheck = ''; // from that banner: Manage team asks about the people they let in as soon as its list is there
+function signInBanner() {
+  const notices = state.signInNotices || [];
+  return signInNotice({
+    notices,
+    review: () => openProfileDrawer({ open: 'passkeys' }),
+    seen: () => {
+      state.signInNotices = [];
+      renderBroadcast();
+      api('/api/me/sign-in-notices/seen', { method: 'POST', body: JSON.stringify({ ids: notices.map((n) => n.id) }) }).catch((err) => {
+        state.signInNotices = notices;
+        renderBroadcast();
+        showError(`Couldn’t save that you’ve seen it: ${err.message}`);
+      });
+    }
+  });
+}
+
 /** The banner at the very top of Home: Info can be dismissed, Warning collapses to a strip, Red Alert stays. */
 function renderBroadcast() {
   const host = $('tc-broadcast');
   if (!host) return;
   host.textContent = '';
+  const mine = signInBanner();
+  if (mine) host.appendChild(mine);
+  const former = isAdmin() ? formerAdminNotice({ former: state.formerAdmins, check: (email) => { formerToCheck = email; openTeamDrawer(); } }) : null;
+  if (former) host.appendChild(former);
   const ibm = ibmNoticeBanner();
   if (ibm) host.appendChild(ibm);
   const info = state.broadcastInfo;
@@ -1454,7 +1485,7 @@ function renderBrandAndHeader() {
   roleChip.title = canSwitch ? 'Switch between Admin view and User view' : 'You are a member of this Workplane';
   roleChip.querySelector('.tc-role-caret')?.toggleAttribute('hidden', !canSwitch);
 
-  $('tc-team-count').textContent = String(state.team?.members?.length || 0);
+  showTeamCount();
   renderAvatarContent($('tc-user-avatar'), {
     name: user?.name,
     email: user?.email,
@@ -4093,7 +4124,7 @@ const COLOR_PALETTE = [
 
 const ACCENT_TOKEN = '--tc-accent-blue';
 
-/** The console logo as a PNG data URL for the App ID sign-in page ('' if the browser can't draw it). */
+/** The console logo as a PNG data URL for the sign-in page ('' if the browser can't draw it). */
 async function logoToPng(key, customUrl, size = 256) {
   let src;
   if (key === 'custom' && customUrl) {
@@ -6560,7 +6591,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       const inTeam = onTeamTab || addingHere || !item.inTeamCatalog
         ? null
         : mineInTeam.length
-          ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: mineInTeam.some((d) => d.importState === 'failed') ? 'Import didn’t finish' : 'In team catalog ✓', 'aria-label': `${item.label}: show it in the team catalog tab`, onClick: () => showInTeam(mineInTeam[mineInTeam.length - 1].id) })
+          ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: mineInTeam.some((d) => d.importState === 'failed') ? 'Import didn’t finish' : 'In team catalog ✓', 'aria-label': `${mineInTeam.some((d) => d.importState === 'failed') ? 'Import didn’t finish' : 'In team catalog'}: show ${item.label} there`, onClick: () => showInTeam(mineInTeam[mineInTeam.length - 1].id) })
           : el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' });
       const hint = !primary && !inTeam ? el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add it to the team catalog.' }) : null;
       // Status line under the tile's actions (fixed place, so nothing jumps as it changes).
@@ -6815,6 +6846,13 @@ function spotlightMember(root, email) {
   return true;
 }
 
+/** The number on the header's Team button, which phones show without its text. */
+function showTeamCount() {
+  const count = String(state.team?.members?.length || 0);
+  $('tc-team-count').textContent = count;
+  $('tc-btn-team').setAttribute('aria-label', `Team (${count})`);
+}
+
 /** Activity → actor name (Admins): open Manage team on that person, or say they've left. */
 function openTeamMember(email, name) {
   const em = String(email || '').trim().toLowerCase();
@@ -6915,6 +6953,99 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     let avatarTargetEmail = '';
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
 
+    // Passkey sign-in, for Admins: who has a passkey or a waiting link, also people who aren't in the team.
+    const signInLinks = new Map(); // email → the link just made, shown until the drawer closes
+    const signInStatus = (email) => (state.team?.signIn || []).find((p) => p.email === email) || null;
+    let signInNews = null; // { email, text }: said once the list is redrawn
+    function signInRow(email, name) {
+      const controls = signInControls({
+        api, email, name, status: signInStatus(email), links: signInLinks,
+        changed: async (text) => {
+          signInNews = { email, text };
+          await loadTeam();
+          drawMembers();
+        }
+      });
+      if (signInNews?.email === email) {
+        const { text } = signInNews;
+        signInNews = null;
+        requestAnimationFrame(() => {
+          controls.say(text);
+          controls.buttons[0].focus();
+        });
+      }
+      return controls;
+    }
+    /** People with a passkey or a link who aren't in the access groups: they can't get in until someone adds them. */
+    function drawOutsiders(members) {
+      const inTeam = new Set(members.map((m) => String(m.email || '').toLowerCase()));
+      const others = (state.team?.signIn || []).filter((p) => (p.passkeys || p.inviteExpiresAt) && !inTeam.has(p.email) && p.email !== selfEmail);
+      if (!others.length) return;
+      listWrap.appendChild(el('h3', { class: 'tc-signin-others', text: 'Not in the team' }));
+      listWrap.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'They have a passkey or an invite link, but neither works until someone adds them to the team.' }));
+      for (const p of others) {
+        const row = signInRow(p.email, p.email);
+        listWrap.appendChild(el('div', { class: 'tc-list-box', 'data-signin-email': p.email }, [el('strong', { class: 'tc-member-name', title: p.email, text: p.email }), row.line, el('div', { class: 'tc-btn-group tc-member-actions' }, row.buttons), row.box]));
+      }
+    }
+
+    /** Who got in through this person's invite links, by name: asked about before they're demoted or removed. */
+    function invitedBy(member) {
+      const nameOf = (email) => (state.team?.members || []).find((x) => String(x.email || '').toLowerCase() === email)?.name || email;
+      const email = String(member.email || '').toLowerCase();
+      return (signInStatus(email)?.invited || []).filter((p) => p.email !== selfEmail).map((p) => ({ email: p.email, name: nameOf(p.email), by: p.by === email ? '' : nameOf(p.by), vouched: p.vouched }));
+    }
+    /** The question takes the place of what's in `box`; `before` comes back with Cancel. */
+    function askInviter(member, action, box, opener, before = []) {
+      const url = `/api/team/members/${encodeURIComponent(member.iamId)}`;
+      const name = member.name || member.email;
+      const { panel, focus } = inviterPanel({
+        name,
+        action,
+        people: invitedBy(member),
+        send: (body) => ({
+          remove: () => api(url, { method: 'DELETE', body: JSON.stringify(body) }),
+          demote: () => api(url, { method: 'PATCH', body: JSON.stringify({ ...body, role: 'user' }) }),
+          check: () => api('/api/team/reset-invited', { method: 'POST', body: JSON.stringify({ ...body, email: member.email }) })
+        })[action](),
+        done: async ({ reset = [] }) => {
+          await Promise.all([loadTeam(), loadSignInNotices()]);
+          drawMembers();
+          const count = reset.length === 1 ? '1 person' : `${reset.length} people`;
+          showToast(action === 'check'
+            ? (reset.length ? `Reset sign-in for ${count}` : 'Nobody’s sign-in was reset')
+            : `${action === 'remove' ? `Removed ${member.name}` : `${member.name} is now a User`}${reset.length ? `. Reset sign-in for ${count}` : ''}`);
+          searchIn.focus();
+        },
+        cancel: () => {
+          box.replaceChildren(...before);
+          opener.focus();
+        }
+      });
+      box.replaceChildren(panel);
+      focus();
+    }
+
+    /** Admins who lost the role in IBM Cloud itself, also when they aren't in the team any more: who they let in, above the list. */
+    function drawFormerAdmins(members) {
+      for (const { email } of (state.team?.signIn || []).filter((p) => p.former)) {
+        const member = members.find((m) => String(m.email || '').toLowerCase() === email) || { email, name: email };
+        const people = invitedBy(member);
+        if (!people.length) continue;
+        const name = member.name || email;
+        const box = el('div', { 'data-former-admin': email });
+        const open = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Check them', 'aria-label': `Check them: who got in through ${name}’s invite links`, onClick: () => askInviter(member, 'check', box, open, [summary]) });
+        const summary = ui.notice({
+          tone: 'warning',
+          title: `${name} isn’t an Admin any more`,
+          text: `${people.length === 1 ? '1 person' : `${people.length} people`} got in through their invite links and can still sign in.`,
+          children: [el('div', { class: 'tc-btn-group' }, [open])]
+        });
+        box.append(summary);
+        listWrap.appendChild(box);
+      }
+    }
+
     /** Change the member list at once, call IAM behind it, then reload the list (or put it back). */
     function optimisticTeamEdit({ key, change, request, saved, control = null }) {
       return optimistic({
@@ -6961,7 +7092,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         return;
       }
       const allMembers = state.team?.members || [];
-      $('tc-team-count').textContent = String(allMembers.length);
+      showTeamCount();
       const q = teamQuery.trim().toLowerCase();
       const members = q
         ? allMembers.filter((m) => `${m.name || ''} ${m.email || ''} ${m.role || ''}`.toLowerCase().includes(q))
@@ -6970,6 +7101,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         listWrap.appendChild(emptyView('teamSearch', { query: teamQuery }));
         return;
       }
+      if (admin && byPasskey() && !q) drawFormerAdmins(allMembers);
       for (const m of members) {
         const memberEmail = String(m.email || '').toLowerCase();
         const isSelf = Boolean(selfEmail && memberEmail === selfEmail);
@@ -7009,7 +7141,10 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
           : null;
 
         const actions = el('div', { class: 'tc-btn-group tc-member-actions' });
+        const signIn = admin && byPasskey() && state.team?.signIn && !m.pending && !isSelf && ui.isEmail(memberEmail) ? signInRow(memberEmail, m.name || memberEmail) : null;
         let roleChange = null;
+        const inviterBox = el('div');
+        const asksFirst = admin && !m.pending && invitedBy(m).length > 0;
         if (admin && !m.pending) {
           const nextRole = m.role === 'admin' ? 'user' : 'admin';
           const busy = isInFlight(`member:${m.iamId}`);
@@ -7024,9 +7159,9 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
               class: 'tc-btn-subtle tc-btn-xs',
               text: m.role === 'admin' ? 'Make user' : 'Make admin',
               disabled: busy || fixed || lastAdmin,
-              ...(fixed ? { title: "Set by the deployment's admin_emails input", 'aria-label': `Make ${m.name} a user: set by the deployment's admin_emails input` } : lastAdmin ? { title: lastAdminReason, 'aria-label': `Make ${m.name} a user: ${lastAdminReason}` } : { 'aria-label': m.role === 'admin' ? `Make ${m.name} a user` : `Make ${m.name} an admin` }),
+              ...(fixed ? { title: "Set by the deployment's admin_emails input", 'aria-label': `Make user: ${m.name}, set by the deployment's admin_emails input` } : lastAdmin ? { title: lastAdminReason, 'aria-label': `Make user: ${m.name}. ${lastAdminReason}` } : { 'aria-label': `${m.role === 'admin' ? 'Make user' : 'Make admin'}: ${m.name}` }),
               onClick: () =>
-                optimisticTeamEdit({
+                m.role === 'admin' && asksFirst ? askInviter(m, 'demote', inviterBox, roleChange) : optimisticTeamEdit({
                   key: `member:${m.iamId}`,
                   change: (members) => members.map((x) => (x.iamId === m.iamId ? { ...x, role: nextRole } : x)),
                   request: () => api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'PATCH', body: JSON.stringify({ role: nextRole }) }),
@@ -7036,8 +7171,12 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
           );
           // Make user / Make admin on the left of Remove, both in the card's bottom action row.
           actions.appendChild(roleChange);
+          if (signIn) actions.append(...signIn.buttons);
+          const asking = asksFirst && !isSelf
+            ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', 'aria-label': `Remove ${m.name}${lastAdmin ? `: ${lastAdminReason}` : ''}`, disabled: busy || lastAdmin, onClick: () => askInviter(m, 'remove', inviterBox, asking) })
+            : null;
           actions.appendChild(
-            ui.confirmButton({
+            asking || ui.confirmButton({
               text: 'Remove',
               confirmText: 'Click again to remove',
               ariaLabel: lastAdmin ? `Remove ${m.name}: ${lastAdminReason}` : `Remove ${m.name}`,
@@ -7069,7 +7208,8 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
                   el('div', { class: 'tc-member-email-row' }, [
                     el('span', { class: 'tc-muted-sm tc-member-email-text', title: m.email, text: m.email }),
                     copyEmailBtn
-                  ])
+                  ]),
+                  signIn?.line
                 ])
               ])
             ]),
@@ -7080,9 +7220,15 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
                 isNew ? el('span', { class: 'tc-tag tc-tag-blue', text: 'New' }) : null,
                 m.status === 'PENDING' ? el('span', { class: 'tc-state-pill tone-yellow', text: 'Pending invite' }) : null
               ])
-            ]) : null
+            ]) : null,
+            signIn?.box,
+            inviterBox
           ])
         );
+      }
+      if (admin && byPasskey() && !q) {
+        if (state.team?.signIn) drawOutsiders(allMembers);
+        else listWrap.appendChild(ui.notice({ tone: 'warning', title: 'Invite links aren’t available right now', text: 'Workplane can’t read its sign-in records. Open this panel again in a few minutes.' }));
       }
       if (pendingFocus) {
         const target = pendingFocus;
@@ -7198,7 +7344,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         if (!shown.length) { browseList.replaceChildren(ui.emptyState({ compact: true, text: q ? `No account users match “${q}”.` : 'No account users to show.' })); return; }
         browseList.replaceChildren(...shown.map((u) => {
           const role = memberRole(u.email);
-          const addAs = (r) => el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Add as ${r === 'admin' ? 'Admin' : 'User'}`, 'aria-label': `Add ${u.name || u.email} as ${r === 'admin' ? 'Admin' : 'User'}`, onClick: (e) => submitMember(u.email, r, e.currentTarget) });
+          const addAs = (r) => el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Add as ${r === 'admin' ? 'Admin' : 'User'}`, 'aria-label': `Add as ${r === 'admin' ? 'Admin' : 'User'}: ${u.name || u.email}`, onClick: (e) => submitMember(u.email, r, e.currentTarget) });
           return el('div', { class: 'tc-list-box tc-account-row', role: 'listitem' }, [
             avatarOf(u),
             el('div', { class: 'tc-account-who' }, [el('strong', { style: 'font-size:0.88rem;display:block;', text: u.name || u.email }), el('span', { class: 'tc-muted-sm', text: u.email })]),
@@ -7233,6 +7379,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: emailId, text: 'Email' }), combo.element, emailHelp]),
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-invite-group', text: 'Group' }), roleSel]),
         ui.actionRow({ start: [submitBtn, cancelAddBtn] }),
+        ...(byPasskey() ? [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Then create an invite link for them in People and send it to them: they use it once to create their passkey.' })] : []),
         browseLink
       );
       form.addEventListener('submit', (e) => {
@@ -7294,7 +7441,12 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     drawAgents();
     showTeamTab(admin && tab === 'invite' ? 'invite' : 'people');
     loadTeam().then(() => {
-      if (state.activeDrawer === 'team') { drawAgents(); drawMembers(); }
+      const asked = formerToCheck;
+      formerToCheck = '';
+      if (state.activeDrawer !== 'team') return;
+      drawAgents();
+      drawMembers();
+      if (asked) listWrap.querySelector(`[data-former-admin="${CSS.escape(asked)}"] button`)?.click();
     });
   });
 }
@@ -7888,7 +8040,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         fontSelects.code,
         fontPreview,
         el('div', {}, [resetFontsBtn]),
-        el('span', { class: 'tc-muted-sm', text: 'Fonts preview immediately, already sized for easy reading: Workplane evens out each font’s size and weight. The App ID sign-in page uses its own font; it takes your logo and accent color.' })
+        el('span', { class: 'tc-muted-sm', text: `Fonts preview immediately, already sized for easy reading: Workplane evens out each font’s size and weight. The ${byPasskey() ? '' : 'App ID '}sign-in page uses its own font; it takes your logo and accent color.` })
       ], { open: focusSection === 'fonts' });
       buildSwatches();
 
@@ -7936,10 +8088,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const previewBox = el('div', { class: 'tc-login-preview' }, [
         previewHead,
         el('div', { class: 'tc-login-preview-body', 'aria-hidden': 'true' }, [
-          el('span', { class: 'tc-skel tc-skel-label' }),
-          el('span', { class: 'tc-skel tc-skel-field' }),
-          el('span', { class: 'tc-skel tc-skel-label' }),
-          el('span', { class: 'tc-skel tc-skel-field' }),
+          // App ID asks for an email and a password; with passkeys there is only the button.
+          ...(byPasskey() ? [] : ['tc-skel-label', 'tc-skel-field', 'tc-skel-label', 'tc-skel-field'].map((c) => el('span', { class: `tc-skel ${c}` }))),
           el('span', { class: 'tc-skel tc-skel-button' }),
           previewFootnote
         ])
@@ -7953,12 +8103,12 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         else if (brandPicker.getKey() === 'custom') Object.assign(logo, { className: 'tc-login-preview-logo is-placeholder', textContent: 'Your logo' });
         else logo.innerHTML = BRAND_ICONS[brandPicker.getKey()] || BRAND_ICONS.team;
         previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Workplane' }));
-        previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
+        previewFootnote.textContent = footnoteIn.value.trim() || (byPasskey() ? '' : 'Sign in with your team credentials.');
       }
       tabTitleIn.addEventListener('input', updatePreview);
       footnoteIn.addEventListener('input', updatePreview);
 
-      const loginAcc = settingsAccordion('Sign-in page', 'Title and footnote for your IBM Cloud App ID screen', [
+      const loginAcc = settingsAccordion('Sign-in page', byPasskey() ? 'Title and footnote for the page where people use their passkey' : 'Title and footnote for your IBM Cloud App ID screen', [
         el('span', { class: 'tc-muted-sm', text: 'Uses the logo and accent color above.' }),
         previewBox,
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sign-in page title' }), tabTitleIn]),
@@ -10572,7 +10722,11 @@ function profileOpenState() {
   try { return JSON.parse(sessionStorage.getItem(PROFILE_OPEN_KEY) || '{}') || {}; } catch { return {}; }
 }
 
-function openProfileDrawer() {
+/** Whether this Workplane signs people in with passkeys (SIGNIN_METHOD), not App ID. */
+const byPasskey = () => state.me?.signinMethod === 'passkey';
+
+/** `open`: a section to open and go to, such as 'passkeys'. */
+function openProfileDrawer({ open: openAt = '' } = {}) {
   const me = state.me || {};
   const user = me.user || {};
   const region = me.region || 'us-south';
@@ -10584,7 +10738,9 @@ function openProfileDrawer() {
         ? 'local demo mode'
         : user.method === 'saml'
           ? 'company SSO (SAML 2.0)'
-          : 'IBM Cloud App ID';
+          : user.method === 'passkey'
+            ? 'a passkey'
+            : 'IBM Cloud App ID';
 
     // Header: avatar (photo or initials) with Change under it, then the name (+ Admin tag) and email on its own line.
     // The avatar editor saves as soon as a file is picked, so nothing in this drawer can hold unsaved edits.
@@ -10616,6 +10772,7 @@ function openProfileDrawer() {
 
     // Every body section is a collapsibleSection; empty ones are left out. Open state lives in sessionStorage.
     const openState = profileOpenState();
+    if (openAt) openState[openAt] = true;
     const section = (id, title, children, defaultOpen = false) => {
       const kids = children.filter(Boolean);
       if (!kids.length) return null;
@@ -10685,6 +10842,10 @@ function openProfileDrawer() {
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Signed in with ${methodLabel}.` }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [demoRoleBtn, logoutBtn, signOutAllBtn].filter(Boolean))
     ], true);
+
+    const passkeysSection = byPasskey()
+      ? section('passkeys', 'Your passkeys', passkeySection({ api, signedOut: () => { window.location.href = me.loginUrl || '/auth/login'; } }), true)
+      : null;
 
     // Your AI allowance and agent keys: only what this person actually has.
     const usage = state.aiUsage;
@@ -10762,9 +10923,14 @@ function openProfileDrawer() {
     const aboutBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'About Workplane', onClick: openAboutDrawer });
     body.append(
       profileAvatarEditor,
-      el('div', { class: 'tc-profile-sections' }, [accountSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection].filter(Boolean)),
+      el('div', { class: 'tc-profile-sections' }, [accountSection, passkeysSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection].filter(Boolean)),
       el('div', { class: 'tc-btn-group' }, [aboutBtn])
     );
+    if (openAt) {
+      const at = $(`tc-profile-${openAt}`);
+      at?.scrollIntoView({ block: 'start' });
+      at?.querySelector('button')?.focus({ preventScroll: true });
+    }
   });
 }
 
@@ -11322,6 +11488,7 @@ async function loadWorkspace() {
   loadCardList();
   loadHomeCards();
   loadBroadcast();
+  loadSignInNotices();
   loadSeen();
   // Each project's own diagram link inside Workplane: #architecture=<project id>.
   const archLink = /^#architecture=([A-Za-z0-9._-]{1,100})$/.exec(window.location.hash || '');
@@ -11337,6 +11504,11 @@ function openNotificationLink(hash) {
   const proj = /^#project=([A-Za-z0-9._-]{1,100})$/.exec(hash);
   if (proj && (state.projects || []).some((p) => p.id === proj[1])) openProjectOutputsDrawer(proj[1]);
   else if (hash === '#agent-requests' && isAdmin()) openAgentRequestsDrawer();
+  else if (hash === '#passkeys' && byPasskey()) {
+    // "Add another device" on the sign-in page. Once only: the address loses it, so a reload shows Home.
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    openProfileDrawer({ open: 'passkeys' });
+  }
   else if (hash === '#notifications' && isAdmin()) openSettingsDrawer('notifications');
 }
 

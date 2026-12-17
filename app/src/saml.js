@@ -15,7 +15,7 @@ const SAML_FAILURE_CACHE_MS = 10 * 1000;
  * status is { active: false, error: true } and SAML sign-ins are refused.
  */
 export function createSamlStatus(config, { iamClient, fetchImpl = globalThis.fetch, now = () => Date.now(), cacheMs = SAML_STATUS_CACHE_MS } = {}) {
-  const managementBase = resolveManagementBase(config.appIdManagementUrl, config.appIdTenantId);
+  const managementBase = config.signinMethod === 'passkey' ? '' : resolveManagementBase(config.appIdManagementUrl, config.appIdTenantId);
   let cache = null; // { value, until }
   let inFlight = null;
 

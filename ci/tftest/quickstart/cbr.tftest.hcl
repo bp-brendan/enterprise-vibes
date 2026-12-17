@@ -8,8 +8,8 @@ run "cbr_on_by_default" {
     error_message = "The default deployment must keep its CBR zone and rule."
   }
   assert {
-    condition     = local.cbr_mode == "report"
-    error_message = "The default CBR mode must stay report."
+    condition     = local.cbr_mode == "enabled" && local.cos_endpoint == local.cos_direct_endpoint
+    error_message = "The default must enforce the network rule, with the apps on the direct endpoint."
   }
 }
 
@@ -38,6 +38,8 @@ run "cbr_off_wins_over_enabled" {
     cbr_enforcement_mode = "enabled"
   }
 
-  # The plan warns that nothing is enforced.
-  expect_failures = [check.cbr_mode_without_cbr]
+  assert {
+    condition     = length(ibm_cbr_rule.cos_guard) == 0 && local.cbr_mode == "off"
+    error_message = "enable_cbr = false wins over the enforced default, without a warning."
+  }
 }
