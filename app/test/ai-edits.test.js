@@ -233,6 +233,10 @@ test('AI edits: clear refusals are told apart from lost answers', async () => {
   s.answer = { status: 503 };
   s.on = (body) => { s.files[body.path] = body.content; };
   assert.equal((await s.apply(edit())).status, 'saved', 'a 503 can come after the save');
+  const half = site({ 'about.html': 'one' });
+  half.answer = { status: 503, data: { code: 'saved_not_live' } };
+  const late = await half.apply(edit());
+  assert.deepEqual([late.status, Boolean(late.result.notLive)], ['saved', true], 'saved, but not all of it live yet');
 });
 
 test('AI suggestions: one per file, kept through a sign-in until applied, rejected or replaced', () => {

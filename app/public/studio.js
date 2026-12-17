@@ -1103,6 +1103,7 @@
       onReport?.(result.designReport);
       message += ` · ${designCountsText(result.designReport)}`;
     }
+    if (result?.notLive) message = result.notLive;
     setStatus(message);
     return message;
   }

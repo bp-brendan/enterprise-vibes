@@ -103,6 +103,8 @@
         error = err;
       }
       if (error.status === 422 && error.data?.designReport) return { status: 'refused', error, report: error.data.designReport };
+      // It's the new version already. The studio puts the rest of it live, and the server's message says so.
+      if (error.data?.code === 'saved_not_live') return { status: 'saved', result: { notLive: error.message } };
       const changed = error.status === 409 && error.data?.code === 'file_changed';
       const answered = error.status >= 400 && error.status < 500 && ![408, 409].includes(error.status);
       if (answered) return { status: 'failed', error };
