@@ -188,8 +188,8 @@ function sendRedirect(res, location, cookies = []) {
 }
 
 async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
-  const contentType = String(req.headers['content-type'] || '').toLowerCase();
-  if (!contentType.includes('application/json')) {
+  // Exactly JSON: a browser sends "text/plain; application/json" to another site without asking first.
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || '').trim())) {
     throw httpError(415, 'Expected Content-Type: application/json.');
   }
   const chunks = [];
@@ -288,6 +288,36 @@ export function isSameOriginRequest(req, baseUrl) {
   if (site && site !== 'same-origin' && site !== 'none') return false;
   const origin = req.headers.origin;
   return !origin || origin === baseUrl;
+}
+
+/** The host in `origin` is the one this request was sent to, so a second address of the same Workplane works too. */
+function originMatchesHost(req) {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  try {
+    return Boolean(host) && new URL(String(req.headers.origin)).host.toLowerCase() === host;
+  } catch {
+    return false;
+  }
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * The only routes another site may send a changing request to, and why that is safe. Everything else is refused before
+ * its handler runs. All *.codeengine.appdomain.cloud apps count as one site in a browser, so SameSite cookies don't help.
+ */
+export const CROSS_ORIGIN_ROUTES = new Map([
+  ['/mcp', 'checks Origin itself; agents send a key'],
+  ['/hooks/github', 'no session; GitHub signs the body'],
+  ['/launch', 'checks the origin itself and answers with a page']
+]);
+
+/** Whether this request may go on to its route: it changes nothing, comes from Workplane's own pages, or isn't a browser's. */
+export function originAllowed(req, pathname, baseUrl) {
+  if (SAFE_METHODS.has(String(req.method || 'GET').toUpperCase()) || CROSS_ORIGIN_ROUTES.has(pathname)) return true;
+  if (isSameOriginRequest(req, baseUrl)) return true;
+  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  return (!site || site === 'same-origin' || site === 'none') && originMatchesHost(req);
 }
 
 function isHttpsRequest(req) {
@@ -1843,7 +1873,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         });
       }
 
-      if (await oauthServer.handle(req, res, url)) return;
+      if (await oauthServer.handle(req, res, url)) return; // checks the origin of its consent form itself
+
+      if (!originAllowed(req, pathname, auth.getBaseUrl(req))) {
+        req.resume();
+        return sendJson(res, 403, { error: "This request didn't come from Workplane's own page, so it was refused." });
+      }
 
       if (pathname === '/.well-known/llms.txt' && method === 'GET') {
         const base = auth.getBaseUrl(req);
