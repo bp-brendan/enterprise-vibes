@@ -137,5 +137,9 @@
     return { path: current, by: 'current' };
   }
 
-  return { pickFile, isPage, isLooks };
+  /** "Fix the errors", "please fix it in the menu", "try again": only that, with no other wish in the same message. */
+  const FIX = /^\s*(?:(?:please|now|ok(?:ay)?|yes|and|then|can you|could you)[\s,]+)*(?:(?:fix|correct|resolve|repair|solve)\s+(?:(?:the|these|those|this|that|all|its|your|any|of)\s+)*(?:carbon\s+)?(?:(?:check|design)\s+)?(?:errors?|problems?|issues?|violations?|findings?|it|them|that|this)(?:\s+(?:in|on|from|with)\s+(?:the\s+|all\s+)?[\w-]+(?:\s+[\w-]+){0,2})?|try\s+again|retry)(?:[\s,]+(?:please|now|again|for me))*\s*[.!]*\s*$/i;
+  const isFix = (message) => FIX.test(message) && !/\b(?:and|also|then)\b.*\b(?:add|make|change|put|remove)\b/i.test(message);
+
+  return { pickFile, isPage, isLooks, isFix };
 });

@@ -7,7 +7,7 @@ import test from 'node:test';
 import '../public/shared-parts.js';
 import { getCarbonTemplate, validateCarbon } from '../src/carbon/index.js';
 
-const { find, named, hold, restore, check, apply, moveStyles } = globalThis.SharedParts;
+const { find, named, hold, restore, check, accept, unasked, ownErrors, apply, moveStyles } = globalThis.SharedParts;
 
 const doc = (title, body, head = '') => `<!doctype html>\n<html lang="en">\n<head>\n  <title>${title}</title>${head}\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
 
@@ -202,14 +202,105 @@ test('shared parts: scripts, drawings and embedded images stay out of the reques
   const part = find(site).menu;
   const held = hold(part.html);
   assert.ok(held.html.length < 700 && !/toggle|iVBOR|M0 0/.test(held.html), held.html);
-  assert.equal(restore(held.html, held.kept), part.html);
-  const code = restore(held.html.replace('</ul>', '<li><a href="faq.html">FAQ</a></li></ul>'), held.kept);
+  assert.equal(restore(held.html, held.kept).html, part.html);
+  const code = restore(held.html.replace('</ul>', '<li><a href="faq.html">FAQ</a></li></ul>'), held.kept).html;
   const out = apply({ kind: 'menu', sample: part.sample, base: part.html, code: check(part.html, code).html }, site);
   for (const p of Object.keys(site)) assert.equal(out.files[p].replace(/\s*<li><a href="faq\.html">FAQ<\/a><\/li>/, ''), site[p], p);
   const stand = /<script data-keep[^>]*><\/script>/.exec(held.html)[0];
-  for (const broken of [held.html.replace(stand, ''), held.html.replace(stand, stand + stand), held.html.replace(stand, stand.replace('></', '>alert(1)</'))]) assert.equal(restore(broken, held.kept), null);
-  assert.ok(restore(held.html.replace(/<svg.*?<\/svg>/, ''), held.kept), 'a drawing may go: "remove the logo"');
+  for (const broken of [held.html.replace(stand, ''), held.html.replace(stand, stand + stand), held.html.replace(stand, stand.replace('></', '>alert(1)</'))]) assert.ok(restore(broken, held.kept).problem);
+  const pricing = 'Add Pricing to the menu';
+  const answer = (change, message = pricing) => accept(part.html, held.kept, change(held.html), message);
+  assert.equal(answer((h) => h).html, part.html);
+  const noDrawing = (h) => h.replace(/<svg.*?<\/svg>/, '');
+  assert.match(answer(noDrawing).problem, /image in it is missing/);
+  assert.ok(answer(noDrawing, 'Remove the drawing from the menu').html);
+  assert.match(answer((h) => h.replace(/data:keep-\d+/, 'data:keep-9')).problem, /does not exist/, 'a stand-in with another number');
+  assert.match(answer((h) => h.replace(/data:keep-\d+/, 'data:keep-9'), 'Remove the logo').problem, /does not exist/, 'never left behind, whatever is asked');
+  assert.match(answer((h) => h.replace(/data-keep="\d+"/, 'data-keep="7"')).problem, /does not exist/);
+  assert.match(answer((h) => h.replace(/<img[^>]*>/, '$&$&')).problem, /image in it is there twice/);
   assert.match(hold(part.html, { drawings: false }).html, /M0 0/, 'sent when the request is about it');
+});
+
+test('shared parts: an answer that changes scripts is refused, unless the message is about them', () => {
+  const base = '<nav><script src="menu.js"></script><button onclick="go()">Open</button><a href="index.html">Home</a></nav>';
+  const answer = (change, message = 'Add Pricing to the menu') => accept(base, [], change(base), message);
+  for (const [why, change] of Object.entries({
+    gone: (h) => h.replace('<script src="menu.js"></script>', ''),
+    'another file': (h) => h.replace('menu.js', 'menu2.js'),
+    added: (h) => h.replace('</nav>', '<script src="https://cdn.example/x.js"></script></nav>'),
+    'added inline': (h) => h.replace('</nav>', '<script>x()</script></nav>'),
+    twice: (h) => h.replace('</script>', '</script><script src="menu.js"></script>'),
+    'an onclick': (h) => h.replace('<a ', '<a onclick="x()" '),
+    'a changed onclick': (h) => h.replace('go()', 'stop()'),
+    'a javascript: link': (h) => h.replace('index.html', ' java\tscript:x()')
+  })) {
+    assert.match(answer(change).problem || '', /script/, why);
+    assert.ok(answer(change, 'Change the script in the menu').html, `${why}, asked for`);
+    assert.deepEqual(unasked(base, change(base), 'Change the script in the menu').includes('a script'), true, `${why}: shown first all the same`);
+  }
+  assert.ok(answer((h) => h.replace('</nav>', '<a href="pricing.html">Pricing</a></nav>')).html);
+});
+
+test('shared parts: links and images that go without being asked for are named, so the change is shown first', () => {
+  const base = '<nav><a href="index.html"><img src="logo.png" alt="Juniper"></a><a href="index.html">Home</a><a href="services.html">Services</a><a href="contact.html">Contact us</a><svg><path d="M0 0"/></svg></nav>';
+  const without = (...parts) => parts.reduce((h, p) => { assert.ok(h.includes(p)); return h.replace(p, ''); }, base);
+  const [services, contact] = ['<a href="services.html">Services</a>', '<a href="contact.html">Contact us</a>'];
+  for (const [message, code, want] of [
+    ['Add Pricing to the menu', base.replace('</nav>', '<a href="pricing.html">Pricing</a></nav>'), []],
+    ['Rename Services to Repairs', base.replace('>Services<', '>Repairs<'), []],
+    ['Add Pricing to the menu', without(services), ['the link "Services"']],
+    ['Put Pricing after Contact us', without(contact), ['the link "Contact us"']],
+    ['Remove Services from the menu', without(services), []],
+    ['Remove the contact page from the menu', without(contact), []],
+    ['Remove Services from the menu', without(services, contact), ['the link "Contact us"']],
+    ['Change the Services link to go to repairs.html', base.replace('services.html', 'repairs.html'), []],
+    ['Add Pricing to the menu', base.replace('services.html', 'service.html'), ['the link "Services"']],
+    ['Change the colour of Services to red', without(services), ['the link "Services"']],
+    ['Add Pricing to the menu', without('<a href="index.html">Home</a>'), ['the link "Home"']],
+    ['Add Pricing to the menu', without('<img src="logo.png" alt="Juniper">'), ['the image "Juniper"']],
+    ['Remove the logo', without('<img src="logo.png" alt="Juniper">'), []],
+    ['Add Pricing to the menu', without('<svg><path d="M0 0"/></svg>'), ['an image']]
+  ]) assert.deepEqual(unasked(base, code, message), want, `${message} ${code}`);
+});
+
+test("shared parts: the AI's copy of the current-page mark never ends up on a second link", () => {
+  const marks = (html) => [...html.matchAll(/<a [^>]*aria-current="page"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  const marked = '<li><a href="pricing.html" class="active" aria-current="page">Pricing</a></li>';
+  const all = { ...HAND, 'pricing.html': HAND['about.html'].replace(' class="active" aria-current="page"', '') };
+  for (const [why, change] of Object.entries({
+    'on the new link too': (h) => h.replace('</ul>', `${marked}</ul>`),
+    'moved to the new link': (h) => h.replace(' class="active" aria-current="page"', '').replace('</ul>', `${marked}</ul>`),
+    'only aria-current': (h) => h.replace('</ul>', `${marked.replace(' class="active"', '')}</ul>`),
+    'on a link that was there': (h) => h.replace('</ul>', `${marked.replace(/ class.*?page"/, '')}</ul>`).replace('<a href="about.html"', '<a href="about.html" class="active" aria-current="page"')
+  })) {
+    const { files, left } = edit(all, 'menu', change);
+    assert.deepEqual(left, [], why);
+    for (const p of Object.keys(all)) assert.deepEqual(marks(files[p]), [p === 'pricing.html' ? 'Pricing' : p.replace('.html', '')], `${why}: ${p}`);
+  }
+  // A page that marks another item already (its section) keeps just that one.
+  const section = { ...all, 'pricing.html': HAND['about.html'] };
+  assert.deepEqual(marks(edit(section, 'menu', (h) => h.replace('</ul>', `${marked}</ul>`)).files['pricing.html']), ['about']);
+  // The mark on the <li>, and utility classes that swap.
+  const generated = edit(GENERATED, 'menu', (h) => { const li = /<li[^>]*>(?:(?!<\/li>).)*<\/li>/.exec(h)[0]; return h.replace('</ul>', `${li.replace(/href="[^"]*"/, 'href="pricing.html"').replace('Home', 'Pricing')}</ul>`); });
+  const item = (h) => /<li[^>]*>(?:(?!<\/li>).)*Pricing/.exec(h)[0];
+  const usual = /<li[^>]*>(?:(?!<\/li>).)*Docs/.exec(GENERATED['index.html'])[0];
+  for (const [p, html] of Object.entries(generated.files)) assert.equal(item(html).replace(/href="[^"]*"/, '').replace('Pricing', 'Docs'), usual.replace(/href="[^"]*"/, ''), p);
+});
+
+test('shared parts: errors that changing the part again cannot help with are told apart, by their line in the page now', () => {
+  const contents = HAND;
+  const part = find(contents).menu;
+  const { files } = edit(contents, 'menu', (h) => h.replace('</ul>', '  <li><a href="pricing.html">Pricing</a></li>\n      </ul>'));
+  const pages = Object.entries(files).map(([path, after]) => ({ path, before: contents[path], after }));
+  const line = (html, text) => html.slice(0, html.indexOf(text)).split('\n').length;
+  const error = (path, text, message) => ({ rule: 'r', severity: 'error', path, message, line: line(files[path], text) });
+  const plan = { kind: 'menu', sample: part.sample };
+  const everywhere = Object.keys(files).map((p) => error(p, 'pricing.html', 'Not a Carbon item'));
+  assert.deepEqual(ownErrors(plan, pages, everywhere), [], 'in the part on every page: the AI can fix that');
+  const footer = error('contact.html', '<footer>', 'Old footer');
+  assert.deepEqual(ownErrors(plan, pages, [...everywhere, footer, { ...footer, severity: 'warn' }]), [{ path: 'contact.html', line: line(contents['contact.html'], '<footer>'), message: 'Old footer', inside: false }]);
+  assert.equal(footer.line, line(contents['contact.html'], '<footer>') + 1, 'a line further down with the change');
+  assert.deepEqual(ownErrors(plan, pages, [error('visit.html', '<ul>', 'Only here')]).map((e) => [e.path, e.inside]), [['visit.html', true]]);
 });
 
 test('shared parts: which one a message is about', () => {

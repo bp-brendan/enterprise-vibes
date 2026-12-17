@@ -13,7 +13,7 @@ import { CARBON_VERSION } from '../src/carbon/index.js';
 import { loadConfig, resolveShareMode } from '../src/config.js';
 import { createIamClient } from '../src/iam.js';
 import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, SET_PASSWORD_MAX_ATTEMPTS, createOwnerManager } from '../src/owner.js';
-import { createApp } from '../src/server.js';
+import { createApp, withScript } from '../src/server.js';
 import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
 import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
 import { MAX_REFERENCE_BYTES, extractCodeFromReply, joinContinuation, looksTruncated, normalizeAttachments } from '../src/watsonx.js';
@@ -975,12 +975,14 @@ test('watsonx.ai /api/vibe with a shared part: only that piece is sent and count
         'not closed': (m) => piece(m).replace('</nav>', ''),
         'script gone': (m) => piece(m).replace(/<script.*?<\/script>/, ''),
         'a whole page': (m) => `<!doctype html><html><body>${piece(m)}</body></html>`,
-        'unbalanced': (m) => piece(m).replace('</a>', '')
+        'unbalanced': (m) => piece(m).replace('</a>', ''),
+        'a script added': (m) => piece(m).replace('</nav>', '<script src="https://cdn.example/x.js"></script></nav>'),
+        'a made-up stand-in': (m) => piece(m).replace('</nav>', '<img src="data:keep-9" alt=""></nav>')
       })) {
         reply = (m) => `Done.\n\`\`\`html\n${answer(m)}\n\`\`\``;
         const broken = await vibe({});
         assert.equal(broken.status, 502, why);
-        assert.match((await broken.json()).error, /menu that .* isn't complete HTML .*nothing was changed/, why);
+        assert.match((await broken.json()).error, /menu that .* can't be used: .*Nothing was changed/, why);
       }
       for (const bad of [{ ...part, from: 0 }, { ...part, to: 5 }, { ...part, kind: 'toString' }, {}]) assert.equal((await vibe({ part: bad })).status, 400, JSON.stringify(bad));
     } finally {
@@ -1002,6 +1004,13 @@ test('watsonx.ai /api/vibe with a shared part: only that piece is sent and count
       assert.match(asked[1][3].content, /line 5: .*cds-header-nav-thing/, 'counted from the start of the piece');
       assert.doesNotMatch(asked[1][3].content, /<button>/);
       assert.doesNotMatch(asked[0].map((m) => m.content).join(''), /old trouble/);
+      // "Fix the errors" when they are elsewhere in the page: nothing is sent, and no tokens go.
+      const usage = async () => (await (await fetch(`${carbon.baseUrl}/api/posture`)).json()).watsonx.usage.totalTokens;
+      const before = await usage();
+      const elsewhere = await vibe({ prompt: 'Fix the errors', fileContent: html, part: { ...part, from, to: from + header.length }, problems: [{ severity: 'error', line: 40, message: 'old trouble' }] }, carbon);
+      assert.equal(elsewhere.status, 422);
+      assert.match((await elsewhere.json()).error, /aren't in the menu, so nothing was sent/);
+      assert.deepEqual([asked.length, await usage()], [2, before]);
     } finally {
       await carbon.close();
     }
@@ -1079,6 +1088,89 @@ test('a save with baseSha that is refused never goes live, also when two instanc
   const plain = puts.filter((p) => p.key.startsWith('live/'));
   assert.deepEqual(plain.map((p) => p.key).sort(), ['live/about.html', 'live/index.html', 'live/old.html', 'live/styles.css']);
   assert.ok(plain.every((p) => !p.match && !p.none));
+});
+
+test('a save of several files that storage breaks off at any step is undone or finished, and the next save is safe', async (t) => {
+  t.mock.method(console, 'error', () => {}); // the failures are made up
+  const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+  const etagOf = (buf) => `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
+  const config = { storageMode: 'local', localDataDir: '', initialHtml: '' };
+  const start = { 'about.html': 'about 1', 'team/index.html': 'team 1', 'gone.html': 'gone 1' };
+  const next = { 'about.html': 'about 2 styles.css', 'team/index.html': 'team 2 styles.css', 'styles.css': 'css', 'gone.html': null };
+
+  /** `fail(op, key, n)`: '' to go through, 'before' to fail, 'after' to do it and lose the answer. n counts writes since `arm`. */
+  async function run({ guarded, fail, restart }) {
+    const objects = new Map();
+    let armed = null;
+    let n = 0;
+    const step = async (op, key, act) => {
+      const how = armed && op !== 'read' ? armed(op, key, (n += 1)) : armed ? armed(op, key, n) : '';
+      if (how === 'before') throw new Error(`no ${op} ${key}`);
+      const out = await act();
+      if (how === 'after') throw new Error(`lost ${op} ${key}`);
+      return out;
+    };
+    const backend = {
+      getObject: async (k) => (await backend.getObjectWithEtag(k))?.body ?? null,
+      getObjectWithEtag: (k) => step('read', k, async () => (objects.has(k) ? { body: objects.get(k), etag: etagOf(objects.get(k)) } : null)),
+      putObject: (k, body, _type, { ifMatch, ifNoneMatch } = {}) => step('put', k, async () => {
+        const now = objects.get(k);
+        if ((ifMatch && (!now || etagOf(now) !== ifMatch)) || (ifNoneMatch && now)) throw Object.assign(new Error('conflict'), { statusCode: 409 });
+        objects.set(k, Buffer.from(body));
+        return { etag: etagOf(objects.get(k)) };
+      }),
+      deleteObject: (k) => step('delete', k, async () => { objects.delete(k); }),
+      listKeys: (prefix) => step('read', prefix, async () => [...objects.keys()].filter((k) => k.startsWith(prefix)).sort())
+    };
+    let storage = createStorage(config, { backend });
+    await storage.updateFiles(Object.entries(start).map(([path, content]) => ({ path, content })), 'Start');
+    armed = fail;
+    const list = Object.entries(next).map(([path, content]) => ({ path, content, ...(guarded ? { baseSha: start[path] ? sha(start[path]) : null } : {}) }));
+    const error = await storage.updateFiles(list, 'Change').then(() => null, (err) => err);
+    const writes = n;
+    armed = null;
+    if (restart) {
+      storage = createStorage(config, { backend });
+      const saving = objects.get('_meta/saving.json');
+      if (saving) objects.set('_meta/saving.json', Buffer.from(JSON.stringify({ ...JSON.parse(saving), at: '2026-01-01T00:00:00Z' }))); // a while ago
+    }
+    const live = async () => Object.fromEntries(await Promise.all(['about.html', 'team/index.html', 'gone.html', 'styles.css'].map(async (p) => [p, (await storage.getLiveFile(p))?.toString() ?? null])));
+    const shown = await live();
+    await storage.updateSingleFile('other.html', 'other', '', { baseSha: null });
+    return { error, writes, shown, later: await live(), objects, storage };
+  }
+  const old = { ...start, 'styles.css': null };
+  const is = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+
+  const { writes } = await run({ guarded: true, fail: () => '' });
+  assert.ok(writes > 10, `${writes} writes`);
+  let undone = 0;
+  let finished = 0;
+  for (const guarded of [true, false]) for (const restart of [false, true]) for (let at = 1; at <= writes; at += 1) {
+    for (const [why, fail] of Object.entries({
+      once: (op, _, n) => (op !== 'read' && n === at ? 'before' : ''),
+      'answer lost': (op, _, n) => (op !== 'read' && n === at ? 'after' : ''),
+      'storage gone from then on': (op, _, n) => (n >= at ? 'before' : ''),
+      'answer lost, then storage gone': (op, _, n) => (n > at || (n === at && op === 'read') ? 'before' : n === at ? 'after' : '')
+    })) {
+      const name = `write ${at}, ${why}${guarded ? '' : ', no baseSha'}${restart ? ', restarted' : ''}`;
+      const { error, shown, later, objects, storage } = await run({ guarded, fail, restart });
+      const now = is(later, next);
+      assert.ok(now || is(later, old), `${name}: all or none ${JSON.stringify(later)}`);
+      if (!(shown['gone.html'] && now)) assert.deepEqual(shown, later, `${name}: the next save changes nothing else`);
+      if (!error) assert.ok(now, `${name}: said to be saved`);
+      now ? (finished += 1) : (undone += 1);
+      // What's live is the current version, and every file it names is the one in History.
+      const manifest = await storage.getManifest();
+      for (const f of manifest.files) assert.equal(sha(objects.get(`live/${f.path}`)), f.sha, `${name}: ${f.path}`);
+      assert.equal([...objects.keys()].filter((k) => k.startsWith('live/')).length, manifest.files.length, `${name}: nothing left over`);
+      assert.equal(objects.has('_meta/saving.json'), false, name);
+      const versions = await storage.listVersions();
+      assert.equal(versions[0].versionId, manifest.versionId, name);
+      assert.equal(versions.some((v) => v.summary === 'Change'), now, `${name}: in History only if it's live`);
+    }
+  }
+  assert.ok(undone && finished);
 });
 
 test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup retry', async () => {
@@ -2384,6 +2476,67 @@ test('owner claim without App ID management URL stores the email; ADMIN_EMAIL di
       assert.equal(res.status, 409);
     } finally {
       await fixed.close();
+    }
+  });
+});
+
+test("only the owner's preview frame tells the studio which page it shows; files, share links and the public site stay as they are", async () => {
+  // Where the script goes: first in <head>, and never in front of the doctype.
+  const put = (html) => withScript(Buffer.from(html, 'latin1'), '<x>').toString('latin1');
+  for (const [html, want] of [
+    ['<!doctype html>\n<html lang="en">\n<head>\n<title>é</title>', '<!doctype html>\n<html lang="en">\n<head><x>\n<title>é</title>'],
+    ['\xef\xbb\xbf<!-- <head> --><!DOCTYPE html><HTML data-a="1>2"><HEAD data-b=\'>\'>', '\xef\xbb\xbf<!-- <head> --><!DOCTYPE html><HTML data-a="1>2"><HEAD data-b=\'>\'><x>'],
+    ['<!doctype html><html><body>Hi<header>', '<!doctype html><html><x><body>Hi<header>'],
+    ['<!doctype html><header>Hi</header>', '<!doctype html><x><header>Hi</header>'],
+    ['Hello', '<x>Hello'],
+    ['', '<x>'],
+    ['\xff\xfe<\0h\0', '\xff\xfe<\0h\0']
+  ]) assert.equal(put(html), want, html);
+
+  await withTempDir(async (dir) => {
+    const publicDir = new URL('../public/', import.meta.url).pathname;
+    const common = { localDataDir: dir, shareSecret: 'k', publicDir };
+    const studio = await startTestServer({ ...common });
+    const site = await startTestServer({ ...common, appRole: 'site', shareMode: 'public', siteCspMode: 'strict', studioOrigin: 'https://studio.example' });
+    const page = '<!doctype html><html lang="en"><head><title>About</title></head><body>About</body></html>';
+    try {
+      for (const [p, content] of [['a&b.html', page], ['team/index.html', page], ['notes.txt', '<head>']]) {
+        assert.equal((await fetch(`${studio.baseUrl}/api/site/file`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ path: p, content }) })).status, 200);
+      }
+      const frame = { 'Sec-Fetch-Dest': 'iframe' };
+      for (const [where, srv, csp] of [['one address', studio, /sandbox allow-scripts/], ['its own address', site, /script-src 'self';.*frame-ancestors 'self' https:\/\/studio\.example/]]) {
+        const port = Number(new URL(srv.baseUrl).port);
+        const get = async (p, headers) => { const r = await rawGet(port, p, headers); return { ...r, text: r.body.toString() }; };
+        const owner = srv.share.createPreviewToken();
+        const script = `/s/${owner}/_ev/preview-page.js`;
+        const tag = (p) => `<head><script src="${script}" data-page="${p}"></script><title>`;
+        const about = await get(`/s/${owner}/a&b`, frame);
+        assert.equal(about.text, page.replace('<head><title>', tag('a&amp;b.html')), where);
+        assert.match(about.headers['content-security-policy'], csp, 'the policy is the same as ever');
+        assert.equal((await get(`/s/${owner}/a&b`)).headers['content-security-policy'], about.headers['content-security-policy']);
+        assert.ok((await get(`/s/${owner}/team/`, frame)).text.includes(tag('team/index.html')));
+        const js = await get(script);
+        assert.equal(js.status, 200);
+        assert.match(js.headers['content-type'], /javascript/);
+        // Everything else is served as it is in the file.
+        assert.equal((await get(`/s/${owner}/a&b`)).text, page, 'Launch: its own tab');
+        assert.equal((await get(`/s/${owner}/notes.txt`, frame)).text, '<head>');
+        const agent = srv.share.createPreviewToken({ agent: true });
+        assert.equal((await get(`/s/${agent}/a&b`, frame)).text, page, "an agent's preview");
+        assert.equal((await get(`/s/${agent}/_ev/preview-page.js`)).status, 404);
+      }
+      const { link } = await (await fetch(`${studio.baseUrl}/api/share/links`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ label: 'x', ttlDays: 7 }) })).json();
+      const shared = new URL(link.url);
+      for (const p of ['a&b', '_ev/preview-page.js']) {
+        const r = await rawGet(Number(shared.port), `${shared.pathname}${p}`, frame);
+        assert.deepEqual([r.status, p === 'a&b' ? r.body.toString() : page], [p === 'a&b' ? 200 : 404, page], `a share link: ${p}`);
+      }
+      const open = await rawGet(Number(new URL(site.baseUrl).port), '/a&b', frame);
+      assert.equal(open.body.toString(), page, 'the public site');
+      assert.equal((await rawGet(Number(new URL(site.baseUrl).port), '/_ev/preview-page.js')).status, 404);
+      assert.equal(await (await fetch(`${studio.baseUrl}/api/site/file?path=${encodeURIComponent('a&b.html')}`)).text(), page);
+    } finally {
+      await Promise.all([studio.close(), site.close()]);
     }
   });
 });

@@ -107,6 +107,16 @@ async function sendFileBody(req, res, status, headers, body, fileName, getGzippe
   res.end(body);
 }
 
+const PREVIEW_PAGE_SCRIPT = '/_ev/preview-page.js';
+/** An HTML page with a script put first in its <head>, or where that would start. The bytes around it stay as they are. */
+export function withScript(page, tag) {
+  const start = page.subarray(0, 65536).toString('latin1'); // one character per byte
+  if (/^(?:\xff\xfe|\xfe\xff)/.test(start)) return page; // UTF-16
+  const before = /^(?:\xef\xbb\xbf)?(?:\s+|<!--[\s\S]*?-->|<!doctype[^>]*>|<html(?=[\s>])(?:"[^"]*"|'[^']*'|[^"'>])*>)*/i.exec(start)[0].length;
+  const head = /^<head(?=[\s>])(?:"[^"]*"|'[^']*'|[^"'>])*>/i.exec(start.slice(before))?.[0].length || 0;
+  return Buffer.concat([page.subarray(0, before + head), Buffer.from(tag, 'utf8'), page.subarray(before + head)]);
+}
+
 function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
@@ -578,8 +588,9 @@ export function createApp(overrides = {}, deps = {}) {
    * Serves a hosted-site file. `rawRel` is still percent-encoded.
    * opts.sandbox  -> add CSP sandbox (single-origin fallback)
    * opts.shared   -> share/preview response headers (noindex, no-referrer, private cache)
+   * opts.tellStudio -> in the owner's preview frame: the script that tells the studio which page this is
    */
-  async function serveSiteFile(req, res, rawRel, { sandbox = false, shared = false } = {}) {
+  async function serveSiteFile(req, res, rawRel, { sandbox = false, shared = false, tellStudio = null } = {}) {
     let rel;
     try {
       rel = decodeURIComponent(rawRel);
@@ -636,7 +647,7 @@ export function createApp(overrides = {}, deps = {}) {
         ? `${shared ? 'private' : 'public'}, max-age=31536000, immutable`
         : shared ? 'private, no-cache' : 'no-cache',
       ...robotsHeaders
-    }, data, servedPath);
+    }, tellStudio && /\.html?$/i.test(servedPath) ? withScript(data, `<script src="${tellStudio}" data-page="${escapeHtml(servedPath)}"></script>`) : data, servedPath);
   }
 
   function sendLinkInvalid(res) {
@@ -667,7 +678,14 @@ export function createApp(overrides = {}, deps = {}) {
       sendLinkInvalid(res);
       return;
     }
-    return serveSiteFile(req, res, m[2].slice(1), { sandbox, shared: true });
+    // The owner's preview (not an agent's, and not a share link) can say which page it shows, inside a frame only.
+    const ownersPreview = resolved.payload.k === 'preview' && resolved.payload.a !== true;
+    if (ownersPreview && m[2] === PREVIEW_PAGE_SCRIPT) {
+      applySecurityHeaders(res, config, 'site', { sandbox });
+      return serveStaticPublic(req, res, 'preview-page.js', 'application/javascript; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow' });
+    }
+    const framed = String(req.headers['sec-fetch-dest'] || '').toLowerCase() === 'iframe';
+    return serveSiteFile(req, res, m[2].slice(1), { sandbox, shared: true, tellStudio: ownersPreview && framed ? `/s/${token}${PREVIEW_PAGE_SCRIPT}` : null });
   }
 
   // ---------------- APP_ROLE=site: signed-in people (share_mode "users", Vibes Data) ----------------

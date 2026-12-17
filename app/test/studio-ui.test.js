@@ -189,7 +189,7 @@ test('studio UI: no code view, and no file list: the AI builder works out the fi
   assert.deepEqual([...html.matchAll(/<textarea id="(\w+)"/g)].map((m) => m[1]).sort(), ['agentPromptText', 'wxPrompt']);
   assert.doesNotMatch(js, /beforeunload/, 'nothing unsaved to warn about');
   assert.doesNotMatch(html + js, /File to change|wxFileSelect/);
-  assert.match(js, /severalFiles\(\) \? `Ask for a change to \$\{state\.previewPage\}…` : 'Ask for a change…'/);
+  assert.match(js, /severalFiles\(\) && state\.pageKnown \? `Ask for a change to \$\{state\.previewPage\}…` : 'Ask for a change…'/);
   // The file is fixed when the message is sent: from there on it's a parameter, and the page in the preview can't move it.
   const send = js.slice(js.indexOf('async function sendRequest('), js.indexOf('function offerAnotherFile('));
   assert.match(send, /^async function sendRequest\(request, filePath, said = null\)/);

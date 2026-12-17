@@ -433,6 +433,11 @@ class CosBackend {
 }
 
 const MANIFEST_KEY = '_meta/manifest.json';
+/** What a save is about to put live, there only while it runs: see settleInterrupted. */
+const SAVING_KEY = '_meta/saving.json';
+/** Another instance's save that has been going on for longer than this has broken off. */
+const SAVE_MAY_TAKE_MS = 30_000;
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 /**
  * Studio boot: seed the starter site so the read-only site app has pages to serve on a fresh deploy.
@@ -467,6 +472,9 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
   const lock = createMutex();
   // Design-system write gate (Carbon mode). Checks only the HTML files a write creates or changes.
   const designGate = createDesignGate(config);
+  const instanceId = crypto.randomBytes(8).toString('hex');
+  // Whether a save may have broken off halfway: after a failed one, and when the app starts.
+  let unsure = !readOnly;
 
   function assertWritable() {
     if (readOnly) throw httpError(403, 'This app instance is read-only');
@@ -529,7 +537,11 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
   async function ensureInitialized() {
     const first = await readManifestOrThrow();
     if (first.exists) {
-      if (isValidManifest(first.value)) return first.value;
+      if (isValidManifest(first.value)) {
+        // Before anyone reads a file that an unfinished save left behind. If it can't be done now, the next save does it.
+        if (unsure) await lock.run(settleInterrupted).catch((err) => logError('Clearing up after an unfinished save failed', err));
+        return first.value;
+      }
       throw storageUnavailable(new Error('Manifest is present but unreadable'));
     }
     if (readOnly) {
@@ -636,6 +648,46 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     };
   }
 
+  /**
+   * After a save that broke off (storage failed, or the app stopped): if its version was committed there's nothing to do.
+   * If not, the files it put live go back to the current version, and new ones are removed. Only files that still are
+   * what that save wrote are touched. Call it with the lock held.
+   */
+  async function settleInterrupted() {
+    const saving = await readJson(SAVING_KEY, null);
+    if (saving && Array.isArray(saving.files)) {
+      const { value: current } = await readManifestOrThrow();
+      if (current && saving.after === current.versionId && saving.versionId !== current.versionId) {
+        // Another instance may be in the middle of it: the commit decides between its save and ours.
+        if (saving.by !== instanceId && Date.now() - Date.parse(saving.at) < SAVE_MAY_TAKE_MS) return;
+        for (const f of saving.files) {
+          const key = `live/${sanitizeRelativePath(f.path)}`;
+          const was = current.files.find((x) => x.path === f.path);
+          const live = await backend.getObjectWithEtag(key);
+          if (!live || sha256(live.body) !== f.sha || was?.sha === f.sha) continue;
+          if (!was) {
+            await backend.deleteObject(key);
+            continue;
+          }
+          const body = await backend.getObject(`versions/${current.versionId}/files/${f.path}`);
+          if (body) await backend.putObject(key, body, getMimeType(f.path), live.etag ? { ifMatch: live.etag } : undefined);
+        }
+      }
+    }
+    if (saving) await backend.deleteObject(SAVING_KEY);
+    unsure = false;
+  }
+
+  const historyEntry = (m) => ({
+    versionId: m.versionId,
+    updatedAt: m.updatedAt,
+    source: m.source,
+    summary: m.summary,
+    ...(m.deploy ? { deploy: m.deploy } : {}),
+    actor: m.actor,
+    fileCount: m.files.length
+  });
+
   async function saveUnlocked(fileMap, meta = {}) {
     assertWritable();
     if (!(fileMap instanceof Map) || fileMap.size === 0) {
@@ -680,7 +732,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       fileMetaList.push({
         path: safePath,
         size: buf.length,
-        sha: crypto.createHash('sha256').update(buf).digest('hex'),
+        sha: sha256(buf),
         mime,
         editable: isTextExtension(safePath)
       });
@@ -708,13 +760,20 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const takeBack = async () => {
       for (const undo of written.reverse()) await undo();
     };
-    for (const [safePath, live] of meta.guards || []) {
-      if (!normalized.has(safePath)) continue; // deleted: see 3
+    const guarded = [...(meta.guards || [])].filter(([safePath]) => normalized.has(safePath)); // the others are deleted: see 3
+    /** All of the files, or none. What can't be taken back now is put right before the next read or save. */
+    const giveUp = async (err) => {
+      unsure = true;
+      await takeBack();
+      await settleInterrupted().catch((e) => logError('Clearing up after a failed save failed', e));
+      throw err;
+    };
+    if (guarded.length) {
       try {
-        written.push(await putGuarded(safePath, live, normalized.get(safePath)));
+        await writeJson(SAVING_KEY, { versionId, after: current.value?.versionId ?? null, by: instanceId, at: new Date().toISOString(), files: guarded.map(([p]) => ({ path: p, sha: sha256(normalized.get(p)) })) });
+        for (const [safePath, live] of guarded) written.push(await putGuarded(safePath, live, normalized.get(safePath)));
       } catch (err) {
-        await takeBack(); // all of the files, or none
-        throw err;
+        await giveUp(err);
       }
     }
 
@@ -725,8 +784,24 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     try {
       await writeJson(MANIFEST_KEY, manifest, conditions);
     } catch (err) {
-      if (err.statusCode === 409) await takeBack();
-      throw err;
+      if (!guarded.length) throw err;
+      // A refusal is clear. Anything else may have been saved all the same: look.
+      let committed = false;
+      if (err.statusCode !== 409) {
+        try {
+          committed = (await readManifestOrThrow()).value?.versionId === versionId;
+        } catch {
+          unsure = true; // can't tell: the next read or save finds out
+          throw err;
+        }
+      }
+      if (!committed) await giveUp(err);
+    }
+    if (guarded.length) {
+      await backend.deleteObject(SAVING_KEY).catch((err) => {
+        unsure = true;
+        logError('Removing the note of a finished save failed', err);
+      });
     }
 
     // 3. Best-effort removal of live objects no longer in the workspace.
@@ -749,18 +824,10 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     // 4. Version history + best-effort snapshot pruning (never fails the save).
     try {
       const history = (await readJson('_meta/versions.json', [])) || [];
-      const nextHistory = [
-        {
-          versionId,
-          updatedAt: manifest.updatedAt,
-          source: manifest.source,
-          summary: manifest.summary,
-          ...(manifest.deploy ? { deploy: manifest.deploy } : {}),
-          actor: manifest.actor,
-          fileCount: fileMetaList.length
-        },
-        ...(Array.isArray(history) ? history : [])
-      ];
+      const known = Array.isArray(history) ? history : [];
+      // The version before this one, if writing it down failed then.
+      const missed = isValidManifest(current.value) && current.value.versionId && !known.some((v) => v.versionId === current.value.versionId) ? [historyEntry(current.value)] : [];
+      const nextHistory = [historyEntry(manifest), ...missed, ...known];
       // Keep every pinned version plus the newest MAX_VERSIONS unpinned ones.
       const pruned = [];
       const removed = [];
@@ -802,8 +869,9 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     updateFiles([{ path: relPath, content: contentBuffer, baseSha }], summary, { actor });
 
   /**
-   * Saves one or more files as one version: all of them or none. `content: null` deletes a file. With a `baseSha`, a
-   * file is only replaced if it's still the one that was read (null: only if there's none).
+   * Saves one or more files as one version. Several files, or any with a `baseSha`: all of them or none, also when
+   * storage fails halfway. `content: null` deletes a file. With a `baseSha`, a file is only replaced if it's still the
+   * one that was read (null: only if there's none).
    */
   async function updateFiles(list, summary, { actor } = {}) {
     assertWritable();
@@ -820,15 +888,16 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const designReport = designGate.check([...changes].filter(([, buf]) => buf !== null), { source: 'editor' });
     await ensureInitialized();
     const manifest = await lock.run(async () => {
+      if (unsure) await settleInterrupted(); // never on top of half a save
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
       const files = await loadLiveUnlocked(current.value);
       const guards = new Map();
-      for (const safePath of shas.size ? changes.keys() : []) {
+      for (const safePath of shas.size || changes.size > 1 ? changes.keys() : []) {
         // The object itself, like GET /api/site/file: a deleted file's object can outlive the manifest.
         const live = await backend.getObjectWithEtag(`live/${safePath}`);
         guards.set(safePath, live);
-        if (shas.has(safePath) && (live ? crypto.createHash('sha256').update(live.body).digest('hex') : null) !== shas.get(safePath)) {
+        if (shas.has(safePath) && (live ? sha256(live.body) : null) !== shas.get(safePath)) {
           throw Object.assign(httpError(409, `${safePath} changed since you read it, so nothing was saved. Read it again first.`), { code: 'file_changed' });
         }
       }
@@ -855,6 +924,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     }
     await ensureInitialized();
     return lock.run(async () => {
+      if (unsure) await settleInterrupted();
       const current = await readManifestOrThrow();
       if (!current.exists || !isValidManifest(current.value)) throw storageUnavailable();
       const files = await loadLiveUnlocked(current.value);

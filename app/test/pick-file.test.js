@@ -6,7 +6,7 @@ import vm from 'node:vm';
 // The browser file, run as it is (the app is an ES module package, so require() can't load it).
 const sandbox = { module: { exports: {} }, URL };
 vm.runInNewContext(await fs.readFile(new URL('../public/pick-file.js', import.meta.url), 'utf8'), sandbox);
-const { pickFile } = sandbox.module.exports;
+const { pickFile, isFix } = sandbox.module.exports;
 const plain = ({ by, ...v }) => JSON.parse(JSON.stringify(v));
 
 const page = (title, head = '<style>h1{}</style>') => `<!doctype html><html><head><title>${title}</title>${head}</head><body></body></html>`;
@@ -69,6 +69,11 @@ test('pick a file: names that fit several files, and folders', () => {
   assert.deepEqual(at('Shorten team/about.html'), { path: 'team/about.html' });
   assert.deepEqual(at('Shorten cart.html'), { path: 'shop/cart.html' });
   assert.deepEqual(at('Shorten the team page'), { path: 'team/index.html' });
+});
+
+test('only a message that asks for nothing but a fix goes on with a refused change', () => {
+  for (const m of ['Fix the errors', 'fix it', 'Please fix these Carbon errors.', 'Can you fix all the problems in the menu?'.replace('?', ''), 'Correct the issues please', 'Try again', 'Resolve the violations on every page']) assert.equal(isFix(m), true, m);
+  for (const m of ['Add a testimonials section under the heading', 'Make the menu shorter', 'Fix the errors and add a testimonials section', 'Fix the typo in the heading', 'Fix the errors. Make the heading red', 'Fix the header so it stays at the top']) assert.equal(isFix(m), false, m);
 });
 
 test('pick a file: one file needs no picking, whatever the message says', () => {

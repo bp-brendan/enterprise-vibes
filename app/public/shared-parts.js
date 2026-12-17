@@ -247,6 +247,25 @@
     return out;
   }
 
+  /** Where a mark sits: on the link, or on the element right around it. */
+  const markPlace = (p) => (p.link.includes('>') ? 'around' : 'link');
+  /** Does a link say that it's the current page? `d` is how this site marks that, if known. */
+  const isMarked = (attrs, d) => {
+    const has = (n) => attrs.find((a) => a.name === n)?.value;
+    if (has('aria-current') && has('aria-current') !== 'false') return true;
+    const set = (d?.attrs || []).filter((x) => x.is && !x.was);
+    const cls = (has('class') || '').split(/\s+/);
+    return Boolean(d && (d.add.length || set.length) && d.add.every((c) => cls.includes(c)) && set.every((x) => has(x.name) === x.is.value));
+  };
+  function unmark(attrs, d) {
+    const out = isMarked(attrs, d) && d ? applyDifference(attrs, d, true) : attrs;
+    return out.filter((a) => a.name !== 'aria-current').map((a) => {
+      if (a.name !== 'class' || !d?.add.length) return a;
+      const list = (a.value || '').split(/\s+/).filter((c) => c && !d.add.includes(c));
+      return { ...a, value: list.join(' ') };
+    }).filter((a) => a.name !== 'class' || a.value || !d?.add.length);
+  }
+
   /** What a piece is compared by: the same tag with the same attributes, whatever their order and however links are written. */
   function keyOf(p, attrs, page, ids) {
     if (p.type !== 'start') return `${p.type} ${p.type === 'end' ? p.name : squash(p.raw)}`;
@@ -310,8 +329,7 @@
         const d = p.link && difference(usual.get(p.link), p);
         if (d) {
           part.marks.set(p.link, d);
-          const at = p.link.includes('>') ? 'around' : 'link';
-          if (p.to === part.self) own[at] ||= d;
+          if (p.to === part.self) own[markPlace(p)] ||= d;
         }
       }
       part.keys = keysOf(part.list, page, part);
@@ -421,8 +439,15 @@
     out = out.replace(/data:[a-z]+\/[^"')\s]{200,}/gi, (m) => `data:keep-${keep(m)}`);
     return { html: out, kept };
   }
-  /** Puts the long things back. Null when a script is gone, doubled, or changed into something else. */
-  function restore(html, kept) {
+  // What a message asks for. Wider than it needs to be would let a loss through, so anything unclear counts as not asked.
+  const REMOVES = /\b(?:remove|delete|drop|hide|lose|cut|replace|swap|switch|without|instead|merge|combine|get rid|take\b[^.;!?]*\b(?:out|off|away|down))\b/i;
+  const REPOINTS = /\b(?:change|point|repoint|link|redirect|update|set|send|go|goes|lead|leads)\b[^;!?]*\b(?:to|at)\b/i;
+  const ABOUT_IMAGES = /\b(?:logo|icon|svg|drawing|symbol|image|picture|photo)s?\b/i;
+  const ABOUT_SCRIPTS = /\b(?:java\s?script|scripts?|js|onclick)\b/i;
+  const CHANGES = /\b(?:add|put|change|update|copy|duplicate|repeat|insert|use)\b/i;
+
+  /** Puts the long things back: `{ html }`, or `{ problem }` when one is gone, doubled or made up and nobody asked for that. */
+  function restore(html, kept, message = '') {
     const times = kept.map(() => 0);
     const back = (whole, n) => {
       if (!(n in kept)) return whole;
@@ -430,8 +455,86 @@
       return kept[n];
     };
     const out = html.replace(/<(script|svg)\b[^>]*\bdata-keep=["']?(\d+)["']?[^>]*>\s*<\/\1>/gi, (m, _, n) => back(m, n)).replace(/data:keep-(\d+)/g, back);
-    if (/<[^>]*\bdata-keep=/.test(out) || kept.some((k, n) => /^<script/i.test(k) && times[n] !== 1)) return null;
+    if (/<[^>]*\bdata-keep=/i.test(out) || /data:keep-/i.test(out)) return { problem: 'a script or image in it was replaced by something that does not exist' };
+    for (const [n, what] of kept.entries()) {
+      if (times[n] === 1) continue;
+      const script = /^<script/i.test(what);
+      const asked = script ? ABOUT_SCRIPTS.test(message) : ABOUT_IMAGES.test(message) && (times[n] ? CHANGES : REMOVES).test(message);
+      if (!asked) return { problem: `${script ? 'a script' : 'an image'} in it is ${times[n] ? 'there twice' : 'missing'}` };
+    }
+    return { html: out };
+  }
+
+  /** In `a` but not in `b`, counting how often. */
+  function minus(a, b) {
+    const rest = [...b];
+    return a.filter((x) => {
+      const at = rest.indexOf(x);
+      if (at >= 0) rest.splice(at, 1);
+      return at < 0;
+    });
+  }
+  /** The code in a part: its <script> elements, and what runs from an attribute (onclick, a javascript: link). */
+  function scriptsIn(html) {
+    const { elements } = parse(html);
+    return {
+      blocks: elements.filter((el) => el.name === 'script').map((el) => squash(html.slice(el.from, el.to))),
+      inline: elements.flatMap((el) => el.attrs.filter((a) => /^on/.test(a.name) || /^[\s\x00-\x1f]*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i.test(a.value || '')).map((a) => `${el.name} ${a.name}=${a.value}`))
+    };
+  }
+
+  /**
+   * The AI's answer to a message about `base`, ready for the pages: `{ html }`, or `{ problem }` when it isn't sound, or
+   * when a script or a held-back image isn't as it was and the message doesn't ask for that. `kept` is from `hold`.
+   */
+  function accept(base, kept, answer, message = '') {
+    const back = restore(answer, kept, message);
+    if (back.problem) return back;
+    const out = check(base, back.html);
+    if (out.problem || ABOUT_SCRIPTS.test(message)) return out;
+    const [was, now] = [scriptsIn(base), scriptsIn(out.html)];
+    if (minus(was.blocks, now.blocks).length) return { problem: 'a script in it is missing or changed' };
+    if (minus(now.blocks, was.blocks).length || minus(now.inline, was.inline).length) return { problem: 'it has a script that was not there and you did not ask for' };
     return out;
+  }
+
+  const textOf = (html) => squash(html.replace(/<!--[\s\S]*?-->|<[^>]*>/g, ' '));
+  /** Does a message name this, by its text or by the file it goes to? */
+  function names(message, label, href = '') {
+    const file = href.replace(/[?#].*$/, '').split('/').filter(Boolean).pop()?.replace(/\.html?$/i, '');
+    return [label, file].some((w) => w && w.length > 1 && new RegExp(`(?:^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^\\p{L}\\p{N}])`, 'iu').test(message));
+  }
+  /**
+   * What a change to a part takes away, or does to its scripts, as far as the message doesn't ask for it: such a change
+   * is shown before it's saved. Short texts: `the link "Contact"`, `an image`.
+   */
+  function unasked(base, code, message = '') {
+    const read = (html) => {
+      const { elements } = parse(html);
+      return {
+        links: elements.filter((el) => attr(el, 'href') !== null && el.name !== 'link' && el.name !== 'use').map((el) => ({ key: target(attr(el, 'href'), 'index.html', new Set()), href: attr(el, 'href'), label: textOf(html.slice(el.openTo, el.to)) || attr(el, 'aria-label') || '' })),
+        images: elements.filter((el) => ['img', 'svg', 'picture', 'video', 'cds-icon'].includes(el.name)).map((el) => ({ key: el.name === 'img' ? `img ${attr(el, 'src')}` : squash(html.slice(el.from, el.to)), label: attr(el, 'alt') || '' })),
+        ...scriptsIn(html)
+      };
+    };
+    const [was, now] = [read(base), read(code)];
+    const out = [];
+    for (const key of new Set(minus(was.links.map((l) => l.key), now.links.map((l) => l.key)))) {
+      const left = now.links.filter((l) => l.key === key);
+      for (const l of was.links.filter((x) => x.key === key && !left.some((y) => y.label === x.label))) {
+        const asked = names(message, l.label, l.href) && (REMOVES.test(message) || (REPOINTS.test(message) && now.links.some((x) => x.label === l.label)));
+        if (!asked) out.push(`the link ${l.label ? `"${l.label.slice(0, 60)}"` : `to ${l.href.slice(0, 80)}`}`);
+      }
+    }
+    if (!(ABOUT_IMAGES.test(message) && REMOVES.test(message))) {
+      const gone = minus(was.images.map((i) => i.key), now.images.map((i) => i.key));
+      for (const key of gone) {
+        const { label } = was.images.find((i) => i.key === key);
+        out.push(label ? `the image "${label.slice(0, 60)}"` : 'an image');
+      }
+    }
+    if (minus(was.blocks, now.blocks).length || minus(now.blocks, was.blocks).length || minus(was.inline, now.inline).length || minus(now.inline, was.inline).length) out.push('a script');
+    return [...new Set(out)];
   }
 
   /** The AI's version of a part, if it's still one whole element of the same kind: `{ html }`, or `{ problem }`. */
@@ -476,11 +579,14 @@
     const was = read(base);
     const now = read(code);
     const wasKeys = keysOf(was, sample, { marks, ids });
-    // A link to the sample page itself that's new there may be marked as the current one already.
+    // The mark of the current page is each page's own business: the AI's copy of it is taken off, also where the AI put
+    // it on another link, or on a new one.
+    const before = new Map(was.filter((p) => p.link).map((p) => [p.link, marks.has(p.link) ? applyDifference(p.attrs, marks.get(p.link), true) : p.attrs]));
     const clean = now.map((p) => {
       if (!p.link) return p.attrs;
-      const mark = marks.get(p.link) || (p.to === self && !was.some((b) => b.link === p.link) ? own[p.link.includes('>') ? 'around' : 'link'] : null);
-      return mark ? applyDifference(p.attrs, mark, true) : p.attrs;
+      const mark = marks.get(p.link) || (p.to === self && !before.has(p.link) ? own[markPlace(p)] : null);
+      const attrs = mark ? applyDifference(p.attrs, mark, true) : p.attrs;
+      return before.has(p.link) && isMarked(before.get(p.link), own[markPlace(p)]) ? attrs : unmark(attrs, own[markPlace(p)]);
     });
     const nowKeys = now.map((p, i) => keyOf(p, clean[i], sample, ids));
 
@@ -496,6 +602,8 @@
     }
 
     const wasLinks = new Set(was.filter((p) => p.link).map((p) => p.to));
+    // Only a page that marks nothing yet gets a mark on a new link to itself.
+    const marksOne = new Map([...on].map(([page, part]) => [page, part.list.some((p) => p.link && isMarked(p.attrs, own[markPlace(p)]))]));
     for (const page of Object.keys(contents).filter(isPage)) {
       const part = on.get(page);
       if (!part) {
@@ -507,15 +615,15 @@
         continue;
       }
       const text = contents[page];
-      const at = match(wasKeys, part.keys);
+      const places = match(wasKeys, part.keys);
       const links = new Set(part.list.filter((p) => p.link).map((p) => p.to));
       const drop = new Set();
       const insert = new Map();
       let clash = false;
       let already = 0;
       for (const { from, to, add } of edits) {
-        const before = from > 0 ? at[from - 1] : -1;
-        const after = to < was.length ? at[to] : part.list.length;
+        const before = from > 0 ? places[from - 1] : -1;
+        const after = to < was.length ? places[to] : part.list.length;
         const added = nowKeys.slice(...add);
         if (before >= 0 && after >= 0 && part.keys.slice(before + 1, after).join('\n') === added.join('\n')) {
           already += 1;
@@ -526,7 +634,7 @@
           already += 1; // this page's menu had the new link before
           continue;
         }
-        const gone = at.slice(from, to);
+        const gone = places.slice(from, to);
         if (gone.some((p, i) => p < 0 || (i && p !== gone[i - 1] + 1))) {
           clash = true; // this page has something of its own right where the change is
           break;
@@ -563,11 +671,30 @@
         }
         return { ...a, value: rebaseAttr(a, sample, page) };
       });
-      const mark = p.link && (part.marks.get(p.link) || (p.to === part.self && !here && own[p.link.includes('>') ? 'around' : 'link']));
+      const mark = p.link && (part.marks.get(p.link) || (p.to === part.self && !here && !marksOne.get(page) && own[markPlace(p)]));
       if (mark) list = applyDifference(list, mark);
       const same = list.length === p.attrs.length && list.every((a, i) => a.name === p.attrs[i].name && a.value === p.attrs[i].value);
       return p.space + (same ? p.raw : write(p, list));
     }
+  }
+
+  /**
+   * The errors a check found in pages that were about to get a changed part: `own`, those that changing the part again
+   * can't help with, each with its line in the page as it is now. `pages`: `{ path, before, after }`.
+   */
+  function ownErrors({ kind, sample }, pages, violations) {
+    const lines = (s) => s.split('\n').length - 1;
+    const read = violations.filter((v) => v.severity === 'error').map((v) => {
+      const page = pages.find((p) => p.path === v.path);
+      const [now, was] = page ? [locate(page.after)[kind], locate(page.before)[kind]] : [];
+      if (!now || !was || !(v.line > 0)) return { v, inside: !page };
+      const [first, last] = [lines(page.after.slice(0, now.from)) + 1, lines(page.after.slice(0, now.to)) + 1];
+      const inside = v.line >= first && v.line <= last;
+      return { v, inside, line: v.line > last ? v.line - lines(page.after.slice(now.from, now.to)) + lines(page.before.slice(was.from, was.to)) : v.line };
+    });
+    const shared = new Set(read.filter((r) => r.inside && (!r.v.path || r.v.path === sample)).map((r) => `${r.v.rule} ${r.v.message}`));
+    return read.filter((r) => !(r.inside && (!r.v.path || r.v.path === sample || shared.has(`${r.v.rule} ${r.v.message}`))))
+      .map(({ v, inside, line }) => ({ path: v.path, line: line ?? v.line, message: v.message, inside }));
   }
 
   // ---- One stylesheet ----
@@ -602,5 +729,5 @@
     return files;
   }
 
-  return { find, named, hold, restore, check, apply, moveStyles, locate, LABELS, SHEET };
+  return { find, named, hold, restore, check, accept, unasked, apply, ownErrors, moveStyles, locate, LABELS, SHEET };
 });

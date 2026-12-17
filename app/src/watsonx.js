@@ -122,7 +122,7 @@ const MAX_LISTED_PAGES = 40;
  * `page`: `{ kind, from, to, pages, sitePages }`. Scripts, big drawings and embedded images are held back.
  */
 function readPiece(part, page, prompt) {
-  const { check, hold, restore, LABELS } = globalThis.SharedParts;
+  const { accept, check, hold, LABELS } = globalThis.SharedParts;
   const { kind, from, to } = part;
   const html = Number.isInteger(from) && Number.isInteger(to) && from >= 0 ? page.slice(from, to) : '';
   if (!Object.hasOwn(LABELS, kind) || check(html, html).html !== html) {
@@ -139,10 +139,7 @@ function readPiece(part, page, prompt) {
     pages: Math.max(2, Number(part.pages) || 2),
     inPage: (code) => page.slice(0, from) + code + page.slice(to),
     /** The answer, as it goes into the pages: `{ html }`, or `{ problem }` when it isn't a whole, sound piece any more. */
-    read(code) {
-      const whole = restore(code, kept);
-      return whole === null ? { problem: 'a script in it is missing or changed' } : check(html, whole);
-    },
+    read: (code) => accept(html, kept, code, prompt),
     /** Of a check of the page, only what's in the piece, with line numbers counted from its start. */
     report(full, code) {
       if (!full) return full;
@@ -462,7 +459,11 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     /** The Carbon check of an answer: of the page, or of the piece in its page. */
     const evaluate = (code) => (piece ? piece.report(designGate.evaluate([[targetPath, piece.inPage(code)]]), code) : designGate.evaluate([[targetPath, code]]));
     let refused = carbonMode && !templateUsed ? normalizeProblems(problems) : [];
-    if (piece && refused.length) refused = evaluate(page.slice(part.from, part.to)).violations; // those in the piece, by its own lines
+    if (piece && refused.length) {
+      refused = evaluate(page.slice(part.from, part.to)).violations; // those in the piece, by its own lines
+      // Nothing the AI could do about errors elsewhere: no tokens for that.
+      if (!refused.some((v) => v.severity === 'error')) throw httpError(422, `The Carbon errors aren't in the ${piece.label}, so nothing was sent. Fix them in the pages that have them first.`, { expose: true });
+    }
     const refusedText = refused.length ? `This ${what} is your last suggestion. It was not saved. ${buildRepairPrompt({ violations: refused }, what)}\n\n` : '';
     const given = `${piece ? `The ${piece.label}, from ${targetPath}` : `Current file (${targetPath})`}:\n\`\`\`\n${content}\n\`\`\``;
     const sitePagesText = piece?.sitePages.length ? `Pages on this site: ${piece.sitePages.join(', ')}\n\n` : '';
@@ -529,7 +530,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       if (piece) {
         const answer = piece.read(extracted.code);
         if (answer.problem) {
-          throw httpError(502, `The ${piece.label} that ${modelUsed} sent back isn't complete HTML (${answer.problem}), so nothing was changed. Send your message again, or try another model.`, { expose: true });
+          throw httpError(502, `The ${piece.label} that ${modelUsed} sent back can't be used: ${answer.problem}. Nothing was changed. Send your message again, or try another model.`, { expose: true });
         }
         extracted.code = answer.html;
       }
