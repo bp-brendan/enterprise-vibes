@@ -1,6 +1,6 @@
 import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { UPLOAD_TIMEOUT_MS, readBody, requestUrl, settleBody } from './request.js';
+import { BODY_TIMEOUT_MS, SERVER_OPTIONS, beginRequest, readBody, readHook, requestUrl, settleBody } from './request.js';
 import { fromOwnPage, originAllowed } from './requestOrigin.js';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
@@ -1890,6 +1890,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   async function handleRequest(req, res) {
+    beginRequest(req, res);
     setSecurityHeaders(res);
     let url;
     try {
@@ -2102,7 +2103,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (method !== 'POST') {
           return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST' });
         }
-        const raw = await readBody(req, MAX_WEBHOOK_BODY_BYTES);
+        const raw = await readHook(req, MAX_WEBHOOK_BODY_BYTES);
         const check = repoSync.verifySignature(raw, req.headers['x-hub-signature-256']);
         if (!check.ok) {
           await repoSync.noteDelivery?.(req.headers['x-github-event'], 'rejected', check.reason === 'not-configured' ? 'no secret configured' : 'invalid signature', { deliveryId: req.headers['x-github-delivery'] });
@@ -3589,7 +3590,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       return sendText(res, 405, 'Method Not Allowed');
     } catch (err) {
       const info = publicErrorInfo(err);
-      if (info.status >= 500) logError(`${method} ${pathname} failed`, err);
+      if (info.status >= 500 && err?.code !== 'busy') logError(`${method} ${pathname} failed`, err);
+      if (err?.retryAfterSec && !res.headersSent) res.setHeader('Retry-After', String(err.retryAfterSec));
       const extra = {};
       if (isExposable(err) && typeof err.code === 'string') extra.code = err.code;
       if (isExposable(err) && err.allowance) extra.allowance = err.allowance;
@@ -3613,7 +3615,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     }
   }
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(SERVER_OPTIONS, (req, res) => {
     handleRequest(req, res).catch((err) => {
       logError('Unhandled request error', err);
       if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
@@ -3624,8 +3626,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // proxy reports as a 502/503.
   server.keepAliveTimeout = 620_000;
   server.headersTimeout = 625_000;
-  // The whole request, body included: a little more than the longest settleBody() waits (request.js).
-  server.requestTimeout = UPLOAD_TIMEOUT_MS + 10_000;
+  // The whole request, body included: a little more than settleBody() waits (request.js).
+  server.requestTimeout = BODY_TIMEOUT_MS + 10_000;
   // Closing waits for open requests: the app's own must not be one of them.
   const closeServer = server.close.bind(server);
   server.close = (done) => {

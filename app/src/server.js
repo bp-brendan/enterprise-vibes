@@ -20,7 +20,7 @@ import { createMcpHandler } from './mcp.js';
 import { createOwnerManager } from './owner.js';
 import { createPasskeyManager } from './passkeys.js';
 import { createSamlStatus } from './saml.js';
-import { UPLOAD_TIMEOUT_MS, readBody, requestUrl, settleBody } from './request.js';
+import { BODY_TIMEOUT_MS, SERVER_OPTIONS, beginRequest, readBody, readHook, requestUrl, settleBody } from './request.js';
 import { needsFresh } from './session-policy.js';
 import { createShareManager } from './share.js';
 import { createSiteAuth, isValidNonceHash, sanitizeReturnPath } from './site-auth.js';
@@ -1730,7 +1730,7 @@ export function createApp(overrides = {}, deps = {}) {
     if (method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Use POST', errors: [{ message: 'Use POST' }] }, { Allow: 'POST' });
     let rawBody;
     try {
-      rawBody = await readBody(req, MAX_HOOK_BODY_BYTES);
+      rawBody = await readHook(req, MAX_HOOK_BODY_BYTES);
     } catch (err) {
       const { status, body } = deployErrorBody(err);
       return sendJson(res, status, body);
@@ -2334,6 +2334,7 @@ export function createApp(overrides = {}, deps = {}) {
   }
 
   async function handleRequest(req, res) {
+    beginRequest(req, res);
     let pathname = '/';
     try {
       let url;
@@ -2347,8 +2348,8 @@ export function createApp(overrides = {}, deps = {}) {
       pathname = url.pathname;
       const method = String(req.method || 'GET').toUpperCase();
       // Everything a changing request sends arrives before anyone asks who sent it, or whether they still may (request.js).
-      const limit = ['GET', 'HEAD', 'OPTIONS'].includes(method) ? null : bodyLimit(pathname, config);
-      if (limit !== null) await settleBody(req, { limit, known: () => knownSender(req) });
+      const limit = bodyLimit(pathname, config);
+      if (limit !== null && !['GET', 'HEAD', 'OPTIONS'].includes(method)) await settleBody(req, { limit, known: () => knownSender(req) });
       if (config.appRole === 'site') {
         await handleSiteRole(req, res, url, method);
       } else {
@@ -2356,13 +2357,14 @@ export function createApp(overrides = {}, deps = {}) {
       }
     } catch (err) {
       const info = publicErrorInfo(err);
-      if (info.status >= 500) {
+      if (info.status >= 500 && err?.code !== 'busy') {
         logError(`Request failed: ${req.method} ${pathname}`, err);
       }
       if (res.headersSent) {
         res.destroy();
         return;
       }
+      if (err?.retryAfterSec) res.setHeader('Retry-After', String(err.retryAfterSec));
       if (pathname.startsWith('/api/')) {
         // IBM Cloud is down (IAM or Object Storage): the plain message and the status link, with the upstream status.
         const outage = err?.code === 'saved_not_live' ? null : asOutage(err, 'the studio'); // that one says what became of the save
@@ -2392,7 +2394,7 @@ export function createApp(overrides = {}, deps = {}) {
     }
   }
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(SERVER_OPTIONS, (req, res) => {
     handleRequest(req, res).catch((err) => {
       logError('Unhandled request failure', err);
       try {
@@ -2404,8 +2406,8 @@ export function createApp(overrides = {}, deps = {}) {
     });
   });
 
-  // The whole request, body included: a little more than the longest settleBody() waits (request.js).
-  server.requestTimeout = UPLOAD_TIMEOUT_MS + 10_000;
+  // The whole request, body included: a little more than settleBody() waits (request.js).
+  server.requestTimeout = BODY_TIMEOUT_MS + 10_000;
 
   return { server, config, storage, auth, iamClient, watsonx, share, owner, deploy, passkeys };
 }
