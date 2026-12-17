@@ -2,7 +2,7 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.5.3
 
 - **Change the menu, header or footer on every page at once.** Ask "Add Pricing to the menu" and the AI builder lists the pages that would change. Choose **Change 5 pages** and they all change in one save, with one **Undo**; or change only the page you see. The AI gets just the menu, not five whole pages, so on our five-page test site it takes about 650 tokens instead of 18,800 (the studio's own estimate). Each page keeps what's its own: the marked current item, links that fit its folder, an extra line. A page without that part, or with a very different one, is left alone and named.
 - **If someone saves while the AI works, their change stays.** The new menu is put into the pages as they are then. If the AI's answer isn't sound HTML, loses an embedded image or touches a script you didn't ask about, or if a page fails the Carbon check in `enforce` mode, nothing is changed. If a link or image would go that you didn't ask to remove, or if the AI adds an iframe, an object, an embed or an event handler such as `onclick`, you see the change before it's saved.

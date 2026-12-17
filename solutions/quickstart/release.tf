@@ -7,7 +7,7 @@
 # stale catalog default and replaced by this release's image. To run an older official image on purpose,
 # pin it by digest (…/enterprise-vibes@sha256:…); any other registry, tag or digest is used as given.
 locals {
-  release_version = "2.5.2"
+  release_version = "2.5.3"
   official_image  = "ghcr.io/bp-brendan/enterprise-vibes"
 
   image_override  = trimspace(var.app_image_reference)
