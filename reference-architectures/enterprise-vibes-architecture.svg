@@ -121,7 +121,7 @@
 <path d="M0 12 a12 12 0 0 1 12 -12 h236 a12 12 0 0 1 12 12 v-5 h-260 z" fill="#da1e28"/>
 <text x="20" y="38" class="t">Identity, guardrails</text>
 <text x="20" y="66" class="b">2 trusted profiles,</text>
-<text x="20" y="89" class="b">CBR (report-only)</text>
+<text x="20" y="89" class="b">CBR (enforced)</text>
 <line x1="20" y1="129" x2="240" y2="129" stroke="#e0e0e0"/>
 <text x="20" y="154" class="s">IAM · no stored keys</text>
 </g>

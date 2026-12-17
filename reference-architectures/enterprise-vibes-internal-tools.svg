@@ -88,7 +88,7 @@
 <text x="20" y="89" class="b">last 15 + up to 10 pinned</text>
 <line x1="20" y1="118" x2="270" y2="118" stroke="#e0e0e0"/>
 <text x="20" y="143" class="s">Object Storage (Lite)</text>
-<text x="20" y="164" class="s">CBR rule: report-only</text>
+<text x="20" y="164" class="s">CBR rule: enforced</text>
 </g>
 <g transform="translate(1080,630)">
 <rect width="290" height="170" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
