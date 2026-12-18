@@ -58,8 +58,11 @@ export function behind(ink, bg, min = 4.5) {
 /** `color` if it shows against `bg` at `min`, else `fallback`. */
 const shows = (color, bg, min, fallback) => (hexContrast(color, bg) >= min ? color : fallback);
 
-/** The sign-in page's colors for one mode of the team's tokens. `bar`: the header color asked for (the accent). */
-export function modeColors(set = {}, fallbackSet = {}, bar = '') {
+/**
+ * The sign-in page's colors for one mode of the team's tokens. `bar`: the header color asked for, `barInk` the text on
+ * it (else white or near-black), `edge` a line under the header in the accent (else none).
+ */
+export function modeColors(set = {}, fallbackSet = {}, bar = '', { barInk = '', edge = '' } = {}) {
   const pick = (key) => hex(set[key], hex(fallbackSet[key], '#000000'));
   const canvas = pick('--tc-canvas');
   const surface = pick('--tc-surface');
@@ -67,7 +70,7 @@ export function modeColors(set = {}, fallbackSet = {}, bar = '') {
   const ink2 = shows(pick('--tc-ink-secondary'), surface, 4.5, ink);
   const accent = pick('--tc-accent-blue');
   const button = readablePair(pick('--tc-cta-bg'), pick('--tc-cta-ink'));
-  const header = readablePair(hex(bar, accent), readableInk(hex(bar, accent)).toLowerCase());
+  const header = readablePair(hex(bar, accent), hex(barInk, readableInk(hex(bar, accent)).toLowerCase()));
   const error = readablePair(pick('--tc-status-red-bg'), pick('--tc-status-red-ink'));
   return {
     '--si-canvas': canvas,
@@ -85,6 +88,7 @@ export function modeColors(set = {}, fallbackSet = {}, bar = '') {
     '--si-btn-2-ink': surface,
     '--si-bar': header.bg,
     '--si-on-bar': header.ink,
+    '--si-bar-edge': hex(edge, header.bg),
     '--si-error-bg': error.bg,
     '--si-error-ink': error.ink,
     '--si-error-border': pick('--tc-status-red-border')
@@ -105,7 +109,9 @@ export function signInLook(cfg = {}, teamName = '') {
   // The header is the accent, as on the App ID page: Customize's one accent (saving the sign-in color sets it too).
   // loginUi.headerColor only when the tokens have none: it can be left behind by an older save.
   const light = modeColors(lightSet, theme.light, hex(tokens.light?.['--tc-accent-blue'], hex(loginUi.headerColor, lightSet['--tc-accent-blue'])));
-  const dark = modeColors(darkSet, theme.dark, darkSet['--tc-accent-blue']);
+  // In dark mode, as Workplane itself shows it: the theme's dark header, with the dark accent as a line under it. A
+  // bar in the pale dark accent would be the brightest thing on a dark page.
+  const dark = modeColors(darkSet, theme.dark, darkSet['--tc-header-bg'], { barInk: darkSet['--tc-header-ink'], edge: darkSet['--tc-accent-blue'] });
   const scheme = (set) => (readableInk(set['--si-canvas']) === '#FFFFFF' ? 'dark' : 'light');
   const focusWidth = /^[1-6]px$/.test(String(tokens.shared?.['--tc-focus-width'] || '')) ? tokens.shared['--tc-focus-width'] : themeShared(cfg.theme)['--tc-focus-width'];
   const lines = (set) => Object.entries(set).map(([k, v]) => `${k}:${v}`).join(';');

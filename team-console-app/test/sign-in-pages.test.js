@@ -56,6 +56,8 @@ test('the look: theme, three fonts from /fonts/, logo, name and footnote; anythi
   assert.equal(colorsIn(look.css).light['--si-canvas'], tokens.light['--tc-canvas'].toLowerCase());
   assert.equal(colorsIn(look.css).dark['--si-canvas'], tokens.dark['--tc-canvas'].toLowerCase());
   assert.equal(colorsIn(look.css).light['--si-bar'], tokens.light['--tc-accent-blue'].toLowerCase(), 'the header is the accent, as on App ID');
+  const dark = colorsIn(look.css).dark;
+  assert.deepEqual([dark['--si-bar'], dark['--si-on-bar'], dark['--si-bar-edge']], [tokens.dark['--tc-header-bg'], tokens.dark['--tc-header-ink'], tokens.dark['--tc-accent-blue']].map((c) => c.toLowerCase()), 'dark: the theme\'s dark header with its dark accent as a line');
   // Gray 100 is dark in both: the page says so, so form controls match.
   assert.match(signInLook({ theme: 'carbon-g100', tokens: themeTokens('carbon-g100') }).css, /:root\{color-scheme:dark;/);
   const odd = signInLook({ theme: 'nope', tokens: { light: { '--tc-canvas': 'red;}body{x' } }, fonts: { text: '../x' }, loginUi: { logoDataUrl: 'javascript:alert(1)', tabTitle: '' } });
@@ -127,4 +129,20 @@ test('limits: one caller is slowed after 30 a minute, with Retry-After; others s
     assert.equal((await flooder.fetch('/auth/passkey/signin/start', { method: 'POST', body: {}, headers })).status, 200);
     assert.equal(HOME.startsWith('https://'), true);
   }, { t, overrides: { signInLimiter: undefined } });
+});
+
+test('saving only the sign-in text keeps the color and logo; clearing the logo still clears it', async (t) => {
+  await workplane(async ({ srv }) => {
+    const admin = await firstAdmin(srv);
+    const logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const first = await admin.json('/api/login-ui', { method: 'PUT', body: { headerColor: '#8a3ffc', logoDataUrl: logo, footnote: 'old' } });
+    assert.deepEqual([first.status, first.loginUi.headerColor], [200, '#8a3ffc']);
+    const text = await admin.json('/api/login-ui', { method: 'PUT', body: { tabTitle: 'Atlas', footnote: 'Ask Kim' } });
+    assert.deepEqual([text.loginUi.headerColor, text.loginUi.logoDataUrl, text.loginUi.tabTitle, text.loginUi.footnote], ['#8a3ffc', logo, 'Atlas', 'Ask Kim']);
+    const html = await (await browser(srv).fetch('/auth/login')).text();
+    assert.match(html, /--si-bar:#8a3ffc/);
+    assert.ok(html.includes(logo));
+    const cleared = await admin.json('/api/login-ui', { method: 'PUT', body: { clearLogo: true } });
+    assert.deepEqual([cleared.loginUi.logoDataUrl, cleared.loginUi.headerColor, cleared.loginUi.tabTitle], ['', '#8a3ffc', 'Atlas']);
+  }, { t });
 });
