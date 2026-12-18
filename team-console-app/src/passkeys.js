@@ -760,7 +760,7 @@ export function createPasskeyManager(config, {
   }
 
   /**
-   * [{ email, passkeys, inviteExpiresAt, invited, former }] for Manage team, with whom they go back to (inviterOf). `admins`: a
+   * [{ email, passkeys, lastUsedAt, inviteExpiresAt, invited, former }] for Manage team, with whom they go back to (inviterOf). `admins`: a
    * Set of addresses. `invited`: who goes back to them. `former`: some do, and this isn't an Admin any more.
    */
   async function peopleStatus(admins = new Set()) {
@@ -768,9 +768,11 @@ export function createPasskeyManager(config, {
     const row = (email, account = {}) => {
       const { passkeys = [] } = account;
       const invited = invitedThrough(doc, email);
+      const used = passkeys.map((p) => p.lastUsedAt).filter(Boolean).sort().at(-1) || null;
       return [email, {
         email,
         passkeys: passkeys.length,
+        lastUsedAt: used,
         inviteExpiresAt: null,
         ...inviterOf(doc, account, admins),
         invited,
@@ -781,7 +783,7 @@ export function createPasskeyManager(config, {
     const inviters = doc.accounts.flatMap((a) => chainOf(doc, a)).filter((email) => !byEmail(doc, email));
     const out = new Map([...inviters.map((email) => row(email)), ...doc.accounts.map((a) => row(a.email, a))]);
     for (const i of doc.invites) {
-      if (Date.parse(i.expiresAt) > now()) out.set(i.email, { email: i.email, passkeys: 0, ...out.get(i.email), inviteExpiresAt: i.expiresAt });
+      if (Date.parse(i.expiresAt) > now()) out.set(i.email, { email: i.email, passkeys: 0, lastUsedAt: null, ...out.get(i.email), inviteExpiresAt: i.expiresAt });
     }
     return [...out.values()];
   }

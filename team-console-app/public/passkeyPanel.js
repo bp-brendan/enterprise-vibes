@@ -6,6 +6,7 @@ import { PASSKEY, explainPasskey, passkeysSupported, registerPasskey, withRecent
 const { el } = ui;
 const day = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const persons = (n) => (n === 1 ? '1 person' : `${n} people`);
 
 /** One line for progress and one for problems, both read out. */
 function messages() {
@@ -336,4 +337,146 @@ export function inviterPanel({ name, action, people, send, done, cancel }) {
   });
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); } });
   return { panel, focus: () => go.focus() };
+}
+
+/**
+ * Manage team → Sign-in, for Admins: everyone who may get in (the access groups and admin_emails), and how far they are:
+ * 'enrolled' (has a passkey), 'invited' (an invite link waits) or 'none'. Not enrolled first, then waiting, then the
+ * rest, each by name. `team`: GET /api/team. Returns [{ email, name, role, state, passkeys, lastUsedAt, inviteExpiresAt, self }].
+ */
+export function accessPeople(team, selfEmail = '') {
+  const status = new Map((team?.signIn || []).map((p) => [p.email, p]));
+  const people = new Map();
+  for (const m of team?.members || []) {
+    const email = String(m.email || '').toLowerCase();
+    if (!email || m.pending || !ui.isEmail(email)) continue;
+    people.set(email, { email, name: m.name || email, role: m.role === 'admin' ? 'admin' : 'user' });
+  }
+  for (const raw of team?.signInAdmins || []) {
+    const email = String(raw || '').toLowerCase();
+    if (email && !people.has(email)) people.set(email, { email, name: email, role: 'admin' });
+  }
+  const order = { none: 0, invited: 1, enrolled: 2 };
+  return [...people.values()].map((p) => {
+    const s = status.get(p.email) || {};
+    const passkeys = s.passkeys || 0;
+    const state = passkeys ? 'enrolled' : s.inviteExpiresAt ? 'invited' : 'none';
+    return { ...p, state, passkeys, lastUsedAt: s.lastUsedAt || null, inviteExpiresAt: s.inviteExpiresAt || null, self: p.email === String(selfEmail).toLowerCase() };
+  }).sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name));
+}
+
+/** One line about someone's sign-in, for the Sign-in list. */
+export function accessLine(p) {
+  if (p.state === 'enrolled') return `${plural(p.passkeys, 'passkey')}${p.lastUsedAt ? ` · last used ${day(p.lastUsedAt)}` : ''}`;
+  if (p.state === 'invited') return `Invite link waiting, works until ${day(p.inviteExpiresAt)}`;
+  return 'Not enrolled: no passkey and no invite link';
+}
+
+const STATE_TAG = { enrolled: ['tc-tag-green', 'Has a passkey'], invited: ['tc-tag-blue', 'Invite waiting'], none: ['tc-tag-gray', 'Not enrolled'] };
+
+/** The text "Copy all invite links" copies: one person a line, name, address and link. */
+export function inviteLinksText(links, people = []) {
+  const nameOf = (email) => people.find((p) => p.email === email)?.name;
+  return links.map((l) => `${nameOf(l.email) && nameOf(l.email) !== l.email ? `${nameOf(l.email)} <${l.email}>` : l.email}: ${l.url}`).join('\n');
+}
+
+/**
+ * Manage team → Sign-in. `rowFor(email, name)`: the same controls as in People (signInControls: invite link, Reset
+ * sign-in). `refresh()`: loads the team again and redraws. `links`: the drawer's Map of links made since it opened.
+ */
+export function signInAccessPanel({ api, team, selfEmail, links, rowFor, refresh, filter = '' }) {
+  const people = accessPeople(team, selfEmail);
+  const counts = { enrolled: 0, invited: 0, none: 0 };
+  for (const p of people) counts[p.state] += 1;
+  const waiting = people.filter((p) => !p.self && p.state !== 'enrolled');
+  const msg = messages();
+  const bulkBox = el('div', { class: 'tc-signin-box' });
+
+  const summary = el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `${persons(people.length)} can sign in: ${counts.enrolled} with a passkey, ${counts.invited} with an invite link waiting, ${counts.none} not enrolled.` });
+
+  /** After the links are made: all of them in one box with one copy button, until the drawer closes. */
+  function showAll(made, failed) {
+    const text = inviteLinksText(made, people);
+    bulkBox.replaceChildren(ui.notice({
+      title: made.length === 1 ? '1 invite link ready' : `${made.length} invite links ready`,
+      children: [
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Send each person their own link yourself: Workplane sends no email and shows these only until you close this panel. Whoever opens a link first becomes that person here. Each works once, for 7 days.' }),
+        ...(made.length ? [ui.copyField(text, { wrap: true, ariaLabel: 'Copy all invite links' }), el('div', { class: 'tc-btn-group' }, [ui.copyButton({ text, label: 'Copy all invite links', ariaLabel: 'Copy all invite links', className: 'tc-btn-subtle tc-btn-sm' })])] : []),
+        ...failed.map((f) => el('p', { class: 'tc-passkey-msg is-error', text: `${f.email}: ${f.error}` }))
+      ]
+    }));
+  }
+
+  let bulk = null;
+  if (waiting.length) {
+    bulk = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: `Create invite links for everyone without a passkey (${waiting.length})`, 'aria-expanded': 'false' });
+    bulk.addEventListener('click', () => {
+      if (bulk.getAttribute('aria-expanded') === 'true') return;
+      const replacing = waiting.filter((p) => p.state === 'invited').length;
+      const go = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: `Create ${plural(waiting.length, 'link')}` });
+      const cancel = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel' });
+      const close = () => {
+        bulkBox.replaceChildren();
+        bulk.setAttribute('aria-expanded', 'false');
+        bulk.focus();
+      };
+      cancel.addEventListener('click', close);
+      bulkBox.onkeydown = (e) => { if (e.key === 'Escape' && bulk.getAttribute('aria-expanded') === 'true') { e.preventDefault(); e.stopPropagation(); close(); } };
+      go.addEventListener('click', async () => {
+        const going = 'Creating the links…';
+        go.disabled = true;
+        msg.say(going);
+        try {
+          const done = await confirmed(() => api('/api/team/sign-in-links', { method: 'POST', body: JSON.stringify({ emails: waiting.map((p) => p.email) }) }), msg, going);
+          for (const link of done.links) links.set(link.email, link);
+          msg.say(`${plural(done.links.length, 'invite link')} ready.${done.failed.length ? ` ${done.failed.length} couldn’t be made.` : ''}`);
+          bulk.setAttribute('aria-expanded', 'false');
+          await refresh({ made: done.links, failed: done.failed });
+        } catch (err) {
+          msg.fail(err.confirming ? `Nothing was changed. ${explainPasskey(err)}` : err.message);
+          go.disabled = false;
+          go.focus();
+        }
+      });
+      bulkBox.replaceChildren(ui.notice({
+        title: `Create invite links for ${persons(waiting.length)}?`,
+        text: `Each gets a new one-time link that works for 7 days.${replacing ? ` ${replacing === 1 ? 'The link already waiting for 1 person stops' : `Links already waiting for ${replacing} people stop`} working: Workplane never keeps a link to show it again.` : ''}`,
+        children: [el('div', { class: 'tc-btn-group' }, [go, cancel])]
+      }));
+      bulk.setAttribute('aria-expanded', 'true');
+      go.focus();
+    });
+  }
+
+  const q = String(filter || '').trim().toLowerCase();
+  const shown = q ? people.filter((p) => `${p.name} ${p.email} ${p.role} ${STATE_TAG[p.state][1]}`.toLowerCase().includes(q)) : people;
+  const list = el('ul', { class: 'tc-access-list', 'aria-label': 'Who can sign in' }, shown.map((p) => {
+    const controls = p.self ? null : rowFor(p.email, p.name);
+    const [tone, label] = STATE_TAG[p.state];
+    return el('li', { class: 'tc-list-box tc-access-row', 'data-access-email': p.email }, [
+      el('div', { class: 'tc-member-head' }, [
+        el('div', { class: 'tc-access-who' }, [
+          el('strong', { class: 'tc-member-name', title: p.email, text: p.self ? `${p.name} (you)` : p.name }),
+          el('span', { class: 'tc-muted-sm tc-member-email-text', title: p.email, text: p.email })
+        ]),
+        el('div', { class: 'tc-tag-group' }, [
+          el('span', { class: `tc-tag ${tone}`, text: label }),
+          el('span', { class: 'tc-tag tc-tag-quiet', text: p.role === 'admin' ? 'Admin' : 'User' })
+        ])
+      ]),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: accessLine(p) }),
+      controls ? el('div', { class: 'tc-btn-group tc-member-actions' }, controls.buttons) : el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Your own passkeys are in your profile.' }),
+      controls?.box || null
+    ]);
+  }));
+  return {
+    element: el('div', { class: 'tc-access' }, [
+      summary,
+      bulk ? el('div', { class: 'tc-btn-group' }, [bulk]) : null,
+      bulkBox,
+      ...msg.nodes,
+      shown.length ? list : ui.emptyState({ compact: true, title: 'Nobody matches', text: 'Try another name, address or status.' })
+    ]),
+    showAll
+  };
 }

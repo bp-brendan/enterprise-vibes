@@ -28,7 +28,7 @@ import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MA
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 import { renderNotificationsTab } from './notificationsPanel.js';
 import { memberCapabilities } from './memberCapabilities.js';
-import { formerAdminNotice, inviterPanel, passkeySection, signInControls, signInNotice } from './passkeyPanel.js';
+import { formerAdminNotice, inviterPanel, passkeySection, signInControls, signInNotice, signInAccessPanel } from './passkeyPanel.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -6921,20 +6921,26 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     // Two tabs: People (the list) and Invite (Admins only). Members see People alone, so no tab row.
     const peoplePanel = el('div', { class: 'tc-team-panel' });
     const invitePanel = el('div', { class: 'tc-team-panel', hidden: true });
+    // Sign-in (Admins, with passkeys): who can get in and how far each person is, with invite links for all at once.
+    const withAccess = admin && byPasskey();
+    const accessPanel = el('div', { class: 'tc-team-panel', hidden: true });
     const peopleLabel = () => `People (${(state.team?.members || []).length})`;
+    const startTab = admin && ['invite', 'signin'].includes(tab) && (tab !== 'signin' || withAccess) ? tab : 'people';
     const teamTabs = ui.tabs({
       label: 'Manage team',
-      value: admin && tab === 'invite' ? 'invite' : 'people',
-      items: admin ? [{ key: 'people', label: peopleLabel() }, { key: 'invite', label: 'Invite' }] : [{ key: 'people', label: peopleLabel() }],
+      value: startTab,
+      items: admin ? [{ key: 'people', label: peopleLabel() }, ...(withAccess ? [{ key: 'signin', label: 'Sign-in' }] : []), { key: 'invite', label: 'Invite' }] : [{ key: 'people', label: peopleLabel() }],
       onChange: (key) => showTeamTab(key)
     });
     function showTeamTab(key, { focus = false } = {}) {
       peoplePanel.hidden = key !== 'people';
       invitePanel.hidden = key !== 'invite';
+      accessPanel.hidden = key !== 'signin';
       teamTabs.select?.(key, { silent: true, focus });
       if (key === 'invite') invitePanel.querySelector('input')?.focus();
+      if (key === 'signin') drawAccess();
     }
-    body.append(teamTabs.element, peoplePanel, invitePanel);
+    body.append(teamTabs.element, peoplePanel, ...(withAccess ? [accessPanel] : []), invitePanel);
     peoplePanel.append(searchRow, capabilitiesSummary({ open: Boolean(capability) }));
     if (capability) {
       requestAnimationFrame(() => {
@@ -6957,25 +6963,67 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     const signInLinks = new Map(); // email → the link just made, shown until the drawer closes
     const signInStatus = (email) => (state.team?.signIn || []).find((p) => p.email === email) || null;
     let signInNews = null; // { email, text }: said once the list is redrawn
-    function signInRow(email, name) {
+    // `where`: 'people' or 'signin', the tab the row is in, so what happened is said where it was done.
+    function signInRow(email, name, { where = 'people' } = {}) {
       const controls = signInControls({
         api, email, name, status: signInStatus(email), links: signInLinks,
         changed: async (text) => {
-          signInNews = { email, text };
+          signInNews = { email, text, where };
           await loadTeam();
           drawMembers();
+          drawAccess();
         }
       });
-      if (signInNews?.email === email) {
+      if (signInNews?.email === email && signInNews.where === where) {
         const { text } = signInNews;
         signInNews = null;
         requestAnimationFrame(() => {
           controls.say(text);
-          controls.buttons[0].focus();
+          controls.buttons[0]?.focus();
         });
       }
       return controls;
     }
+    // Manage team → Sign-in. Its own filter; the links made at once stay in view until the drawer closes.
+    let accessQuery = '';
+    let accessMade = null; // { made, failed }
+    const accessFilter = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter by name, email, role or status', 'aria-label': 'Filter who can sign in by name, email, role or status' });
+    const accessBody = el('div', { class: 'tc-access-body' });
+    accessFilter.addEventListener('input', () => { accessQuery = accessFilter.value; drawAccess(); });
+    accessPanel.append(el('div', { class: 'tc-team-search-row' }, [accessFilter]), accessBody);
+    function drawAccess() {
+      if (!withAccess) return;
+      if (state.teamError) {
+        accessBody.replaceChildren(ui.errorState({ compact: true, title: 'Can’t reach IBM Cloud access groups right now', text: 'Who can sign in shows here once Workplane can reach your Users and Admins access groups in IBM Cloud IAM.', retryText: 'Retry', onRetry: async () => { await loadTeam(); drawMembers(); drawAccess(); } }));
+        return;
+      }
+      if (!state.team) {
+        accessBody.replaceChildren(ui.skeletonList({ rows: 4 }));
+        return;
+      }
+      if (!state.team.signIn) {
+        accessBody.replaceChildren(ui.notice({ tone: 'warning', title: 'Sign-in status isn’t available right now', text: 'Workplane can’t read its sign-in records. Open this panel again in a few minutes.' }));
+        return;
+      }
+      const panel = signInAccessPanel({
+        api,
+        team: state.team,
+        selfEmail,
+        links: signInLinks,
+        filter: accessQuery,
+        rowFor: (email, name) => signInRow(email, name, { where: 'signin' }),
+        refresh: async (made) => {
+          accessMade = made;
+          await loadTeam();
+          drawMembers();
+          drawAccess();
+          accessBody.querySelector('.tc-copy-btn')?.focus();
+        }
+      });
+      accessBody.replaceChildren(panel.element);
+      if (accessMade) panel.showAll(accessMade.made, accessMade.failed);
+    }
+
     /** People with a passkey or a link who aren't in the access groups: they can't get in until someone adds them. */
     function drawOutsiders(members) {
       const inTeam = new Set(members.map((m) => String(m.email || '').toLowerCase()));
@@ -7439,13 +7487,14 @@ function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {
     });
     drawMembers();
     drawAgents();
-    showTeamTab(admin && tab === 'invite' ? 'invite' : 'people');
+    showTeamTab(startTab);
     loadTeam().then(() => {
       const asked = formerToCheck;
       formerToCheck = '';
       if (state.activeDrawer !== 'team') return;
       drawAgents();
       drawMembers();
+      drawAccess();
       if (asked) listWrap.querySelector(`[data-former-admin="${CSS.escape(asked)}"] button`)?.click();
     });
   });

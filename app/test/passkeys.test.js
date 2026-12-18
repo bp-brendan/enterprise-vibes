@@ -198,8 +198,8 @@ test('sign-in: every refusal is the same answer, and says why only in the log', 
   }, { t });
 });
 
-test('sign-in and links: other sites and forms are refused, and a flood keeps nobody else out', async (t) => {
-  await studio(async ({ srv }) => {
+test('sign-in and links: other sites and forms are refused, and one caller\'s flood is slowed without keeping others out', async (t) => {
+  await studio(async ({ srv, clock, lines }) => {
     const evil = browser(srv, 'https://evil.example');
     assert.equal((await evil.post('signin/start')).status, 403);
     const b = browser(srv);
@@ -208,22 +208,32 @@ test('sign-in and links: other sites and forms are refused, and a flood keeps no
     assert.equal((await b.fetch('/api/auth/passkey/signin/start')).status, 405);
     assert.equal((await b.fetch('/api/auth/passkey/signin/finish', { method: 'POST', body: { credential: 'x'.repeat(40_000) } })).status, 413);
 
-    // Wrong answers, made-up links and made-up addresses, in any number: a valid link and a valid passkey still work.
-    const flood = async () => {
-      for (let i = 0; i < 700; i += 50) {
-        await Promise.all(Array.from({ length: 50 }, async (_, n) => {
-          const headers = { 'X-Forwarded-For': n % 2 ? '203.0.113.9' : `198.51.100.${n}` };
-          await evil.fetch('/api/auth/passkey/signin/start', { method: 'POST', body: {}, headers });
-          const res = await fetch(`${srv.baseUrl}/api/auth/passkey/${n % 3 ? 'signin/start' : 'link'}`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{"launch":"no"}' });
-          assert.notEqual(res.status, 429);
-        }));
-      }
-    };
-    await flood();
+    // One caller: 30 a minute for each kind of step, then 429 with Retry-After and the same plain refusal.
+    const flooder = { 'X-Forwarded-For': '203.0.113.9' };
+    const send = (action, headers = flooder) => fetch(`${srv.baseUrl}/api/auth/passkey/${action}`, { method: 'POST', headers: { ...headers, Origin: STUDIO, 'Content-Type': 'application/json' }, body: '{"launch":"no"}' });
+    const statuses = [];
+    for (let i = 0; i < 35; i += 1) statuses.push((await send('signin/start')).status);
+    assert.deepEqual([statuses.slice(0, 30).includes(429), statuses.slice(30).every((s) => s === 429)], [false, true]);
+    const slowed = await send('signin/start');
+    assert.equal(slowed.status, 429);
+    assert.ok(Number(slowed.headers.get('retry-after')) >= 1 && Number(slowed.headers.get('retry-after')) <= 60);
+    assert.deepEqual(await slowed.json(), { error: 'Too many sign-in attempts just now. Wait a minute, then try again.', code: 'slow_down' });
+    assert.notEqual((await send('link')).status, 429, 'links are a separate allowance');
+    // A launch link opened too often is a page, not JSON.
+    for (let i = 0; i < 29; i += 1) await fetch(`${srv.baseUrl}/auth/bootstrap?token=no`, { redirect: 'manual', headers: flooder });
+    const page = await fetch(`${srv.baseUrl}/auth/bootstrap?token=no`, { redirect: 'manual', headers: flooder });
+    assert.deepEqual([page.status, page.headers.get('content-type')], [429, 'text/html; charset=utf-8']);
+    const pageHtml = await page.text();
+    assert.match(pageHtml, /<div class="brand"><svg aria-hidden="true"[^>]*>.*<\/svg>Enterprise Vibes Clubhouse<\/div>/, 'the same mark as the sign-in page');
+    assert.match(pageHtml, /An independent product by Best Practice\. Not affiliated with or endorsed by IBM\./);
+    assert.ok(lines.some((l) => l.includes('"sign-in-limited"')) && !lines.some((l) => l.includes('203.0.113.9')), 'refusals are logged, addresses never');
+
+    // Someone else, meanwhile, creates a passkey and signs in; and the flooder may go on a minute later.
     const made = await b.create({ launch: LAUNCH });
     assert.equal(made.status, 200);
-    await flood();
     assert.equal((await browser(srv).signIn(made.device)).status, 200);
+    clock.at += 61_000;
+    assert.notEqual((await send('signin/start')).status, 429);
   }, { t });
 });
 

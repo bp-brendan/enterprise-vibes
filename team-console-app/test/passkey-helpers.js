@@ -49,7 +49,7 @@ export async function workplane(fn, { t, env = {}, groups = accessGroups(), over
   const start = async (more = {}) => {
     const srv = await startServer({
       ...PROD_ENV, SIGNIN_METHOD: 'passkey', PUBLIC_BASE_URL: HOME, ADMIN_EMAILS: ADMIN, BOOTSTRAP_TOKEN: LAUNCH, BOOTSTRAP_TOKEN_ISSUED_AT: new Date(clock.at).toISOString(), ...env, ...more
-    }, { iamService: groups.iam, mcpLog: null, now: () => clock.at, oauthLimiter: { take: () => true }, ...overrides });
+    }, { iamService: groups.iam, mcpLog: null, now: () => clock.at, oauthLimiter: { take: () => true }, signInLimiter: { take: () => ({ ok: true }) }, ...overrides });
     open.push(srv);
     return srv;
   };
