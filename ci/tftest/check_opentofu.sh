@@ -25,11 +25,11 @@ for d in "${roots[@]}"; do
 done
 
 # Same pinned module version, fetched from GitHub when the OpenTofu registry doesn't list it.
-for f in $(grep -rl 'source *= *"terraform-ibm-modules/watsonx-ai/ibm"' --include=*.tf solutions modules); do
+while IFS= read -r f; do
   ver="$(grep -A2 'terraform-ibm-modules/watsonx-ai/ibm"' "$f" | sed -n 's/.*version *= *"\([^"]*\)".*/\1/p' | head -1)"
   sed -i.bak -E "s#source( *)= *\"terraform-ibm-modules/watsonx-ai/ibm\"#source\1= \"git::https://github.com/terraform-ibm-modules/terraform-ibm-watsonx-ai.git?ref=v${ver}\"#; /git::.*watsonx-ai/{n;/^ *version *=/d;}" "$f"
   rm -f "$f.bak"
-done
+done < <(grep -rl 'source *= *"terraform-ibm-modules/watsonx-ai/ibm"' --include=*.tf solutions modules)
 
 for d in "${roots[@]}"; do
   echo "::group::tofu $d"
