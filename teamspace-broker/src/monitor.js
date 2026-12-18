@@ -48,8 +48,15 @@ export async function checkMeteringStreak(ctx) {
   }
 }
 
-// GET /health (no auth, no customer data). "ok" 200; "degraded" 503 (a recent alert, a failed or stale metering run);
-// "down" 503 when D1 can't be reached. Never throws, so an uptime check always gets a JSON answer.
+// The outside check (.github/workflows/broker-uptime.yml) emails the owner when /health isn't "ok", so "degraded" must
+// mean "a person is needed", for as long as that is true.
+// Alerts that repeat daily (orphan, drift, period_mismatch) must not lapse for a moment between two runs.
+const ALERT_HOLD_MS = 26 * 3_600_000;
+const STALE_MS = 3 * 3_600_000;
+
+// GET /health (no auth, no customer data). "ok" 200; "degraded" 503 (a recent alert, two failed metering runs in a row,
+// or none completed for 3 hours); "down" 503 when D1 can't be reached. Never throws, so an uptime check always gets a
+// JSON answer.
 export async function health(env, now) {
   const db = env.DB;
   try {
@@ -74,10 +81,13 @@ async function healthDetail(db, now) {
       )
       .bind(kind)
       .first();
-  const [metering, reconcile, alerts, backlog, expired, orphans] = await Promise.all([
+  const [metering, reconcile, { results: done }, first, { results: alerts }, backlog, expired, orphans] = await Promise.all([
     last('metering'),
     last('reconcile'),
-    db.prepare('SELECT COUNT(*) AS n FROM alerts WHERE created_at > ?').bind(now - 86_400_000).first(),
+    db.prepare("SELECT status, started_at FROM runs WHERE kind = 'metering' AND status <> 'running' ORDER BY id DESC LIMIT 2").all(),
+    db.prepare("SELECT MIN(started_at) AS at FROM runs WHERE kind = 'metering'").first(),
+    db.prepare('SELECT kind, SUM(created_at > ?) AS last_day FROM alerts WHERE created_at > ? GROUP BY kind ORDER BY kind')
+      .bind(now - 86_400_000, now - ALERT_HOLD_MS).all(),
     db.prepare("SELECT COUNT(*) AS n, MIN(at) AS oldest FROM usage_queue WHERE status = 'pending'").first(),
     db.prepare("SELECT COUNT(*) AS n FROM usage_queue WHERE status = 'expired'").first(),
     db.prepare("SELECT COUNT(*) AS n FROM instances WHERE deleted_at IS NULL AND enabled = 0 AND state_reason = 'BROKER_RECONCILE_ORPHAN'").first(),
@@ -91,8 +101,12 @@ async function healthDetail(db, now) {
       records_sent: r.records_sent,
       records_failed: r.records_failed,
     };
-  const stale = !!metering && now - metering.started_at > 3 * 3_600_000;
-  const ok = !alerts.n && (!metering || metering.status !== 'failed') && !stale;
+  // Completed runs only: one the platform kills midway stays 'running', and a new one every hour would look fresh.
+  const fresh = done.length ? done[0].started_at : first.at;
+  const stale = fresh != null && now - fresh > STALE_MS;
+  // One failed run is retried within the hour, with two days to spare.
+  const failing = done.length === 2 && done.every((r) => r.status === 'failed');
+  const ok = !alerts.length && !failing && !stale;
   return {
     status: ok ? 'ok' : 'degraded',
     time: new Date(now).toISOString(),
@@ -107,6 +121,7 @@ async function healthDetail(db, now) {
     },
     usage_expired: expired.n,
     orphans_stopped: orphans.n,
-    alerts_last_24h: alerts.n,
+    alerts_last_24h: alerts.reduce((n, a) => n + a.last_day, 0),
+    alert_kinds: alerts.map((a) => a.kind), // the last 26 hours: what keeps the status degraded
   };
 }
