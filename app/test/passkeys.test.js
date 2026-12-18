@@ -220,7 +220,7 @@ test('sign-in and links: other sites and forms are refused, and one caller\'s fl
     assert.deepEqual(await slowed.json(), { error: 'Too many sign-in attempts just now. Wait a minute, then try again.', code: 'slow_down' });
     assert.notEqual((await send('link')).status, 429, 'links are a separate allowance');
     // A launch link opened too often is a page, not JSON.
-    for (let i = 0; i < 29; i += 1) await fetch(`${srv.baseUrl}/auth/bootstrap?token=no`, { redirect: 'manual', headers: flooder });
+    for (let i = 0; i < 30; i += 1) await fetch(`${srv.baseUrl}/auth/bootstrap?token=no`, { redirect: 'manual', headers: flooder });
     const page = await fetch(`${srv.baseUrl}/auth/bootstrap?token=no`, { redirect: 'manual', headers: flooder });
     assert.deepEqual([page.status, page.headers.get('content-type')], [429, 'text/html; charset=utf-8']);
     const pageHtml = await page.text();

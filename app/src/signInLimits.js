@@ -10,11 +10,13 @@ import crypto from 'node:crypto';
  * Who a caller is: IBM doesn't document which hop of X-Forwarded-For Code Engine adds, so it's the whole header and the
  * connection's address. A caller can put more in front, but can't take out what the platform added, so nobody can use up
  * somebody else's allowance. They can get around their own by sending a different header each time: the overall ceiling
- * is for that, and it's set far above what a real team does, so a flood slows sign-in for a minute at most and never
- * touches anyone already signed in.
+ * is for that. It's set far above what a real team does, but someone who keeps flooding can hold it for as long as they
+ * keep going, and then nobody can sign in meanwhile. People already signed in are never affected, and the launch link,
+ * the way back in when nobody can sign in, has no ceiling (`{ ceiling: false }`): only its own per-caller limit.
  *
- * `take(family, req)` → { ok: true } or { ok: false, retryAfterSec }. Families are separate allowances, for example
- * 'links' (opening and using a launch or invite link) and 'sign-in' (passkey sign-in, start and finish).
+ * `take(family, req, { times, ceiling })` → { ok: true } or { ok: false, retryAfterSec, scope }. Families are
+ * separate allowances: 'links' (opening and using an invite link), 'launch' (the launch link) and 'sign-in' (passkey
+ * sign-in, start and finish). `times`: a larger allowance for a family whose one try takes several requests.
  */
 
 export const SIGN_IN_LIMITS = Object.freeze({
@@ -26,6 +28,13 @@ export const SIGN_IN_LIMITS = Object.freeze({
   windowMs: 60_000,
   // Callers remembered at once; the oldest go first.
   maxCallers: 5000
+});
+
+/** How each family is taken: an invite link takes three requests (look, start, finish), so it gets twice the allowance. */
+export const FAMILY_OPTIONS = Object.freeze({
+  links: Object.freeze({ times: 2 }),
+  launch: Object.freeze({ ceiling: false }),
+  'sign-in': Object.freeze({})
 });
 
 export const TOO_MANY_SIGN_INS = 'Too many sign-in attempts just now. Wait a minute, then try again.';
@@ -47,15 +56,16 @@ export function createSignInLimiter({ now = () => Date.now(), limits = SIGN_IN_L
   };
   const wait = (times, t) => Math.max(1, Math.ceil((times[0] + windowMs - t) / 1000));
 
-  function take(family, req) {
+  function take(family, req, { times = 1, ceiling = true } = FAMILY_OPTIONS[family] || {}) {
+    const mineMax = perCaller * times;
     const t = now();
     const id = `${family}:${callerKey(req)}`;
     const mine = recent(callers.get(id) || [], t);
     const all = recent(totals.get(family) || [], t);
-    if (mine.length >= perCaller) return { ok: false, retryAfterSec: wait(mine, t), scope: 'caller' };
-    if (all.length >= overall) return { ok: false, retryAfterSec: wait(all, t), scope: 'overall' };
+    if (mine.length >= mineMax) return { ok: false, retryAfterSec: wait(mine, t), scope: 'caller' };
+    if (ceiling && all.length >= overall) return { ok: false, retryAfterSec: wait(all, t), scope: 'overall' };
     mine.push(t);
-    all.push(t);
+    if (ceiling) all.push(t);
     callers.delete(id); // keeps the Map in order of last use, so the oldest caller is first
     callers.set(id, mine);
     totals.set(family, all);

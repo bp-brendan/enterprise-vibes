@@ -91,7 +91,7 @@ You choose how people sign in with the hidden input `signin_method`:
 
 - **App ID is also used when you ask for something only it can do:** any `sso_idp_*` input for company SSO, or your own instance in `existing_appid_instance_crn`, whatever `signin_method` says.
 - **Changing the method issues a new `studio_launch_url`,** so a change never locks you out. Reveal it after the deploy and open it. Colleagues you invited need a new link from **⋮ → People**.
-- **Too many tries:** launch links, invite links and passkey sign-in each allow 30 requests a minute from one address (about 15 tries), then answer `429` with `Retry-After`. Signed-in people aren't affected.
+- **Too many tries:** from one address, passkey sign-in and the launch link each allow 30 requests a minute and invite links 60, then the studio answers `429` with `Retry-After`. Signed-in people aren't affected, and the launch link is never held up by others' tries.
 - **Your own address (custom domain):** a passkey belongs to the exact address it was made at, and this deployment sets passkeys up for `studio_url`. Open the studio there. If that address ever changes (another region, or a new Code Engine project), old passkeys stop working: [get a new launch link](#lost-your-passkey-or-the-launch-link) and create a new one, and send colleagues new invite links.
 
 #### Updating a deployment that uses App ID

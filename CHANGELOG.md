@@ -4,7 +4,7 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 
 ## v2.6.1
 
-- **Sign-in steps are limited per caller.** Launch links, invite links and passkey sign-in each allow about 15 tries a minute from one address, so an office behind one address is fine. After that the studio answers "Too many sign-in attempts just now. Wait a minute, then try again." (`429` with `Retry-After`). An overall ceiling, far above what one person does, catches callers that pretend to be many. Nobody already signed in is affected, and the log notes each refusal without the address.
+- **Sign-in steps are limited per caller.** Launch links, invite links and passkey sign-in each allow about 15 tries a minute from one address, so an office behind one address is fine. After that the studio answers "Too many sign-in attempts just now. Wait a minute, then try again." (`429` with `Retry-After`). An overall ceiling, far above what one person does, catches callers that pretend to be many; the launch link, your way back in, is left out of it. Nobody already signed in is affected, and the log notes each refusal without the address.
 - **Every page around sign-in has the studio's look,** as the App ID page did: the Clubhouse mark on Carbon Gray 100, with the independence statement. That includes "launch link not valid", "sign-in link expired" and the new "try again in a minute".
 
 ## v2.6.0

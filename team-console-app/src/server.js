@@ -142,8 +142,8 @@ const MAX_BULK_INVITES = 50;
 
 /** The routes anyone can use before signing in, and the allowance each uses (src/signInLimits.js). /auth/passkey/* only with passkeys. */
 const SIGN_IN_FAMILIES = new Map([
-  ['GET /launch', 'links'],
-  ['POST /launch', 'links'],
+  ['GET /launch', 'launch'],
+  ['POST /launch', 'launch'],
   ['POST /auth/passkey/link', 'links'],
   ['POST /auth/passkey/register/start', 'links'],
   ['POST /auth/passkey/register/finish', 'links'],
@@ -3290,13 +3290,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (wanted.length > MAX_BULK_INVITES) throw httpError(400, `At most ${MAX_BULK_INVITES} invite links at once.`);
           const links = [];
           const failed = [];
-          for (const email of wanted) {
+          for (const [i, email] of wanted.entries()) {
             try {
               links.push(await passkeys.createInvite(req, session, email));
             } catch (err) {
-              // Signed out, a sign-in that's no longer recent, or an outage: stop, and say so as for one link.
-              if (!err?.passkey || ['signed_out', 'confirm', 'role_changing', 'no_passkeys_here'].includes(err.code) || err.statusCode >= 500) throw err;
-              failed.push({ email, error: err.message, code: err.code });
+              // Signed out, a sign-in that's no longer recent, or an outage: stop. Before any link, say so as for one link;
+              // after, answer with the links made, since each replaced the one that person had, and name the rest.
+              const stop = !err?.passkey || ['signed_out', 'confirm', 'role_changing', 'no_passkeys_here'].includes(err.code) || err.statusCode >= 500;
+              if (stop && !links.length) throw err;
+              if (!stop) {
+                failed.push({ email, error: err.message, code: err.code });
+                continue;
+              }
+              if (err.statusCode >= 500 || !err.passkey) logError('Creating invite links', err);
+              const why = isExposable(err) ? err.message : 'Workplane couldn’t finish. Try again for them.';
+              for (const rest of wanted.slice(i)) failed.push({ email: rest, error: `Not made: ${why}`, code: 'not_made' });
+              break;
             }
           }
           return sendJson(res, 201, { links, failed });

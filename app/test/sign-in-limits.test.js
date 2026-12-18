@@ -25,6 +25,8 @@ test('per caller and family: 30 a minute, then a wait that says how long, then a
   assert.deepEqual([refused.ok, refused.scope], [false, 'caller']);
   assert.equal(refused.retryAfterSec, 30); // the first one was 30 s ago
   assert.equal(limiter.take('links', me).ok, true, 'another family has its own allowance');
+  for (let i = 1; i < 2 * SIGN_IN_LIMITS.perCaller; i += 1) assert.equal(limiter.take('links', me).ok, true, 'an invite link takes three requests: twice the allowance');
+  assert.equal(limiter.take('links', me).ok, false);
   assert.equal(limiter.take('sign-in', req('198.51.100.8')).ok, true, 'another caller is not affected');
   clock.at += 30_000;
   assert.equal(limiter.take('sign-in', me).ok, true);
@@ -37,6 +39,12 @@ test('overall: a flood from made-up addresses stops at the ceiling, which then c
   const refused = limiter.take('links', req('198.51.100.1'));
   assert.deepEqual([refused.ok, refused.scope, refused.retryAfterSec], [false, 'overall', 60]);
   assert.equal(limiter.take('sign-in', req('198.51.100.1')).ok, true, 'per family');
+  // The launch link, the way back in, has no ceiling: a flood of made-up callers never keeps its holder out.
+  for (let i = 0; i < 50; i += 1) limiter.take('launch', req(`203.0.113.${i}`));
+  assert.equal(limiter.take('launch', req('198.51.100.1')).ok, true);
+  assert.equal(limiter.take('launch', req('198.51.100.1'), { ceiling: false }).ok, true);
+  assert.equal(limiter.take('launch', req('198.51.100.1')).ok, true);
+  assert.equal(limiter.take('launch', req('198.51.100.1')).scope, 'caller', 'but still its per-caller limit');
   clock.at += 60_000;
   assert.equal(limiter.take('links', req('198.51.100.1')).ok, true);
 });
@@ -45,13 +53,13 @@ test('remembers a bounded number of callers, and refusals use up nothing', () =>
   const clock = { at: 0 };
   const limiter = createSignInLimiter({ now: () => clock.at, limits: { perCaller: 1, overall: 1000, maxCallers: 5 } });
   const first = req('198.51.100.1');
-  assert.equal(limiter.take('links', first).ok, true);
-  assert.equal(limiter.take('links', first).ok, false);
-  for (let i = 0; i < 5; i += 1) limiter.take('links', req(`203.0.113.${i}`));
-  assert.equal(limiter.take('links', first).ok, true, 'the oldest caller was forgotten');
+  assert.equal(limiter.take('sign-in', first).ok, true);
+  assert.equal(limiter.take('sign-in', first).ok, false);
+  for (let i = 0; i < 5; i += 1) limiter.take('sign-in', req(`203.0.113.${i}`));
+  assert.equal(limiter.take('sign-in', first).ok, true, 'the oldest caller was forgotten');
   const full = createSignInLimiter({ now: () => clock.at, limits: { perCaller: 2, overall: 3 } });
-  full.take('links', req('a'));
-  full.take('links', req('a'));
-  for (let i = 0; i < 5; i += 1) assert.equal(full.take('links', req('a')).ok, false);
-  assert.equal(full.take('links', req('b')).ok, true, 'refused requests did not count toward the ceiling');
+  full.take('sign-in', req('a'));
+  full.take('sign-in', req('a'));
+  for (let i = 0; i < 5; i += 1) assert.equal(full.take('sign-in', req('a')).ok, false);
+  assert.equal(full.take('sign-in', req('b')).ok, true, 'refused requests did not count toward the ceiling');
 });

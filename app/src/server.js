@@ -1355,7 +1355,7 @@ export function createApp(overrides = {}, deps = {}) {
 
     // 4. Auth routes (browser-facing: HTML pages, never raw JSON)
     if (pathname === '/auth/bootstrap' && (method === 'GET' || method === 'POST')) {
-      const limited = slowDown(req, 'links');
+      const limited = slowDown(req, 'launch');
       if (limited) return sendSlowDownPage(res, limited);
     }
     if (pathname === '/auth/bootstrap' && method === 'GET') {

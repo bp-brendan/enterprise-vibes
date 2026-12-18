@@ -111,7 +111,10 @@ test('limits: one caller is slowed after 30 a minute, with Retry-After; others s
     assert.equal(slowed.status, 429);
     assert.ok(Number(slowed.headers.get('retry-after')) >= 1);
     assert.deepEqual(await slowed.json(), { error: 'Too many sign-in attempts just now. Wait a minute, then try again.', code: 'slow_down' });
-    for (let i = 0; i < 30; i += 1) await flooder.fetch('/auth/passkey/link', { method: 'POST', body: { invite: 'x' }, headers });
+    const links = [];
+    for (let i = 0; i < 61; i += 1) links.push((await flooder.fetch('/auth/passkey/link', { method: 'POST', body: { invite: 'x' }, headers })).status);
+    assert.deepEqual([links.slice(0, 60).includes(429), links[60]], [false, 429], 'an invite link takes three requests: twice the allowance');
+    for (let i = 0; i < 30; i += 1) await flooder.fetch(`/launch?token=${LAUNCH}`, { headers });
     const launch = await flooder.fetch(`/launch?token=${LAUNCH}`, { headers });
     assert.deepEqual([launch.status, launch.headers.get('content-type')], [429, 'text/html; charset=utf-8']);
     assert.match(await launch.text(), /Try again in a minute/);
