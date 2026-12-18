@@ -894,6 +894,8 @@ A catalog **Update** runs the image of the new version: `app_image_reference` is
 
 Deployed with Terraform 1.12? [Upgrade the workspace's Terraform version](support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027) before 29 January 2027, for Workplane and for projects on a self-destruct timer.
 
+Works with OpenTofu: the Terraform in `solutions/` and `modules/` is checked in CI with OpenTofu 1.10 and 1.13 (`tofu init`, `validate` and `fmt -check`; [CI](ci.md#opentofu)). IBM Cloud Projects and Schematics still run Terraform 1.14.9. The watsonx.ai module is not in the OpenTofu registry yet, so with `tofu` fetch it from its GitHub release tag by the same version (`git::https://github.com/terraform-ibm-modules/terraform-ibm-watsonx-ai.git?ref=v<version>`). The same pinned providers resolve on registry.opentofu.org. Don't reuse the committed `.terraform.lock.hcl` files with `tofu`: they name registry.terraform.io.
+
 **Going back to 2.8.5 or earlier with a team repo:** first remove `cards`, any `"cards"` under `homeLayout`, and any `cards-…` under `governance.prRequiredFor` from `console.json`, and any skill with `fallback_mode: card_form` (such as `skills/make-a-card/`). Those versions refuse the whole folder otherwise. `cards/` can stay: they ignore it.
 
 ### Fleet policy: settings the Platform Team sets or locks

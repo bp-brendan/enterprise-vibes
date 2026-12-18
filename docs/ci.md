@@ -27,9 +27,19 @@ Every job has `timeout-minutes`. Caches cover npm (`ci/e2e`), the Playwright bro
 | Catalog Manifest & SVG Validation | catalog, solutions, modules | `ci/validate_catalog.py` (Terraform parity per flavor, paid add-on rules), SVG well-formedness, App ID logo firewall, starter-template manifests. |
 | Docs links | `*.md` | Relative links and `#anchors` (offline). External links run nightly and only report (`ci/check_links.py --external`). |
 | Terraform Format, Validate, Test & Lock | `solutions/`, `modules/`, `starter-templates/` | `fmt`, `validate`, lock file. For each solution, a plan-only `terraform test` per catalog flavor with mocked providers, plus hand-written tests, for example that a redeploy keeps the launch link, that passkey sign-in creates nothing of App ID, and that changing the sign-in method issues a new launch link (`ci/tftest/`). Real applies and destroys of the AI project's modules against a fake watsonx (`ci/tftest/check_cleanup.sh`). |
+| OpenTofu 1.10 and 1.13 (init, validate, fmt) | `solutions/`, `modules/`, `starter-templates/`, `ci/tftest/` | `ci/tftest/check_opentofu.sh`: `tofu init -backend=false`, `tofu validate` and `tofu fmt -check` for every solution and shared module, so the Terraform keeps working with OpenTofu. See [OpenTofu](#opentofu). |
 | TFLint, Checkov (soft fail), Go vet | Terraform / `tests/` | Unchanged. |
 | Pre-commit hooks (IBM TIM) | every PR | fmt, validate, tflint, trivy, checkov, detect-secrets (line-drift tolerant, see below), shellcheck, hadolint, catalog. |
 | SBOM & Trivy image scan | PRs touching an app, tags, nightly | CycloneDX SBOM and a Trivy scan, uploaded to the Security tab. |
+
+## OpenTofu
+
+The Terraform works with OpenTofu as well as Terraform. IBM Cloud Projects and Schematics still run Terraform 1.14.9, so the Terraform job stays the gate for what ships; the OpenTofu job only has to keep passing. `ci/tftest/check_opentofu.sh` runs on a scratch copy of `solutions/` and `modules/`, so nothing is written back:
+
+- **Lock files:** the committed `.terraform.lock.hcl` files name `registry.terraform.io`, so `tofu` can't use them (`-lockfile=readonly` fails with "Provider dependency changes detected"). The copy has none; `tofu` resolves the same pinned versions from `registry.opentofu.org` (IBM-Cloud/ibm, hashicorp/random, hashicorp/time, hashicorp/http, Mastercard/restapi). Terraform and Schematics keep using the committed locks.
+- **watsonx.ai module:** `terraform-ibm-modules/watsonx-ai/ibm` is not in the OpenTofu registry (other IBM modules are). The copy fetches the same pinned version from its GitHub release tag. Remove the rewrite in the script once the registry lists the module.
+- **Not run with OpenTofu:** `terraform test`. The plan tests in `ci/tftest/` use Terraform 1.14 test syntax (`override_during`, `run.<name>` outputs inside conditions) that `tofu test` reads differently, so they stay on Terraform.
+- Locally: install `tofu`, then `ci/tftest/check_opentofu.sh`.
 
 ## Coverage floors
 
