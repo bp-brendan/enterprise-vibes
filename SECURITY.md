@@ -42,7 +42,7 @@ Each token is shown once when created. None of them can mint other tokens, manag
 
 ## Reporting a vulnerability
 
-Please report privately through **GitHub private security advisories** on [bp-brendan/enterprise-vibes](https://github.com/bp-brendan/enterprise-vibes/security/advisories/new), or email **hello@madewithbestpractice.com** with "Security" in the subject. Do not open a public issue. Include the affected version (image tag), steps to reproduce and impact. We aim to acknowledge within 5 working days and will credit you in the advisory unless you prefer otherwise.
+Please report privately through **GitHub private security advisories** on [bp-brendan/enterprise-vibes](https://github.com/bp-brendan/enterprise-vibes/security/advisories/new), or email **support@brendanfitzpatrick.club** with "Security" in the subject. Do not open a public issue. Include the affected version (image tag), steps to reproduce and impact. We aim to acknowledge within 5 working days and will credit you in the advisory unless you prefer otherwise.
 
 For product support and the boundary with IBM Cloud Support, see [docs/support.md](docs/support.md).
 

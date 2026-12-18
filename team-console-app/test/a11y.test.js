@@ -270,9 +270,9 @@ test('project tile: the self-destruct timer is a footer bar pinned to the bottom
 
 test('About Workplane holds the independence statement, licences and contacts; the footer stays slim', () => {
   const about = appJs.slice(appJs.indexOf('function openAboutDrawer('), appJs.indexOf('const PROFILE_OPEN_KEY'));
-  assert.match(about, /Workplane is an independent product by Best Practice, not affiliated with or endorsed by IBM\. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM\./);
+  assert.match(about, /Workplane is an independent product by Quo Vadimus, not affiliated with or endorsed by IBM\. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM\./);
   assert.match(about, /fonts\/NOTICE\.md[\s\S]*icons\/NOTICE\.md/);
-  assert.match(about, /docs\/accessibility\.md[\s\S]*docs\/support\.md[\s\S]*mailto:hello@madewithbestpractice\.com/);
+  assert.match(about, /docs\/accessibility\.md[\s\S]*docs\/support\.md[\s\S]*mailto:support@brendanfitzpatrick\.club/);
   const footer = html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
   assert.doesNotMatch(footer, /not affiliated/, 'the statement lives in About, not the always-visible footer');
   assert.match(footer, /id="tc-footer-about">About Workplane</);

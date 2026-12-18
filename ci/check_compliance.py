@@ -2,7 +2,7 @@
 """Compliance and Partner Center guardrails (see AGENTS.md).
 
 - Catalog display labels (product and flavor labels, feature titles) are at most 60 characters and never contain
-  "IBM Cloud", "Best Practice", "$" or "paid".
+  "IBM Cloud", "Quo Vadimus", "$" or "paid".
 - No @ibm.com addresses or internal IBM hosts in tracked files (allowlist below).
 - No former product names ("Team Console", "Teamspace") in user-facing strings. Internal identifiers that keep the
   old name (the "teamspace" Partner Center service, the teamspace-broker folder) are lowercase and not matched;
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LABEL_MAX = 60
-LABEL_BANNED = re.compile(r"IBM Cloud|Best Practice|\$|\bpaid\b", re.I)
+LABEL_BANNED = re.compile(r"IBM Cloud|Quo Vadimus|\$|\bpaid\b", re.I)
 INTERNAL = re.compile(
     r"(?<![\w.%+/-])[A-Za-z0-9._%+-]+@(?:[a-z0-9-]+\.)*ibm\.com\b"  # @ibm.com, @us.ibm.com (not URL userinfo)
     r"|\bw3[a-z0-9-]*\.ibm\.com\b"  # w3 intranet

@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     env:
-      URL: ${{ vars.BROKER_HEALTH_URL || 'https://broker.madewithbestpractice.com/health' }}
+      URL: ${{ vars.BROKER_HEALTH_URL || 'https://broker.brendanfitzpatrick.club/health' }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:

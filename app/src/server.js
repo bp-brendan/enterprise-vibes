@@ -169,7 +169,7 @@ const PAGE_STYLE = `
 // The studio's mark (public/icon.svg), inline so it shows under every page's CSP, the site's included. Same look as the
 // sign-in page and the App ID page before it: Carbon Gray 100 with the Clubhouse mark.
 const BRAND_MARK = '<svg aria-hidden="true" focusable="false" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#bfe8fe"/><g fill="none" stroke="#151515" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path d="M36.5 58.5 L17.5 68.5 L36.5 78"/><path d="M89.5 57 L109.5 67.5 L90 77.5"/></g><path fill="#151515" d="M64.5 53.0 C64.50 58.51 73.80 67.50 79.50 67.50 C73.80 67.50 64.50 76.49 64.50 82.00 C64.50 76.49 55.20 67.50 49.50 67.50 C55.20 67.50 64.50 58.51 64.50 53.00 Z"/></svg>';
-const INDEPENDENCE = 'An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.';
+const INDEPENDENCE = 'An independent product by Quo Vadimus. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.';
 
 /** Small self-contained HTML page (no script) for browser-facing errors and confirmations. */
 function renderPage({ title, heading, messageHtml, actions = [], formHtml = '' }) {

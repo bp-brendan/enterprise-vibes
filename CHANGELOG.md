@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.6.2
+
+- **Now published by Quo Vadimus.** The sign-in pages, support details and docs name Quo Vadimus instead of Best Practice, and support and security reports go to **support@brendanfitzpatrick.club**. Nothing about how it works, or your data, changes.
+
 ## v2.6.1
 
 - **Sign-in steps are limited per caller.** Launch links, invite links and passkey sign-in each allow about 15 tries a minute from one address, so an office behind one address is fine. After that the studio answers "Too many sign-in attempts just now. Wait a minute, then try again." (`429` with `Retry-After`). An overall ceiling, far above what one person does, catches callers that pretend to be many; the launch link, your way back in, is left out of it. Nobody already signed in is affected, and the log notes each refusal without the address.

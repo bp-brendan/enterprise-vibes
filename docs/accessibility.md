@@ -56,6 +56,6 @@ Automated checks find about a third of problems. Before tagging a release, run t
 
 ## Report a problem
 
-Email **hello@madewithbestpractice.com** with what you were doing, the page or panel, your browser, assistive technology and version, and what you expected. We aim to reply within two working days and treat blockers as bugs for the next release. You can also open an issue on GitHub.
+Email **support@brendanfitzpatrick.club** with what you were doing, the page or panel, your browser, assistive technology and version, and what you expected. We aim to reply within two working days and treat blockers as bugs for the next release. You can also open an issue on GitHub.
 
 Workplane shows this page from **About Workplane** (Profile) and the footer.

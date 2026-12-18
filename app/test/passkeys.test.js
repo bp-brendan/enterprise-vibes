@@ -225,7 +225,7 @@ test('sign-in and links: other sites and forms are refused, and one caller\'s fl
     assert.deepEqual([page.status, page.headers.get('content-type')], [429, 'text/html; charset=utf-8']);
     const pageHtml = await page.text();
     assert.match(pageHtml, /<div class="brand"><svg aria-hidden="true"[^>]*>.*<\/svg>Enterprise Vibes Clubhouse<\/div>/, 'the same mark as the sign-in page');
-    assert.match(pageHtml, /An independent product by Best Practice\. Not affiliated with or endorsed by IBM\./);
+    assert.match(pageHtml, /An independent product by Quo Vadimus\. Not affiliated with or endorsed by IBM\./);
     assert.ok(lines.some((l) => l.includes('"sign-in-limited"')) && !lines.some((l) => l.includes('203.0.113.9')), 'refusals are logged, addresses never');
 
     // Someone else, meanwhile, creates a passkey and signs in; and the flooder may go on a minute later.
@@ -249,7 +249,7 @@ test('pages: no-store, no-referrer, no frames, nothing inline; App ID pages are 
       assert.match(csp, /default-src 'none'; script-src 'self'; style-src 'self';.*frame-ancestors 'none'/);
       assert.doesNotMatch(csp, /unsafe|\*/);
       assert.doesNotMatch(html, /<script(?![^>]*src=)|\son\w+=|style=/i);
-      assert.match(html, /An independent product by Best Practice\. Not affiliated with or endorsed by IBM\./);
+      assert.match(html, /An independent product by Quo Vadimus\. Not affiliated with or endorsed by IBM\./);
       assert.match(html, /passkey \(Face ID, Touch ID, security key or device PIN\)/);
       assert.match(html, /rotate_bootstrap_token/);
       assert.doesNotMatch(html, /App ID/);

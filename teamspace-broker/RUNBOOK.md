@@ -5,7 +5,7 @@ free plan and free GitHub Actions: there is no paid redundancy.
 
 ## Health
 
-`GET https://broker.madewithbestpractice.com/health` (no auth, no customer data):
+`GET https://broker.brendanfitzpatrick.club/health` (no auth, no customer data):
 
 | `status` | HTTP | Meaning | First step |
 | --- | --- | --- | --- |
@@ -133,7 +133,7 @@ Only usage IBM's metering service has accepted is rated and paid, so drain the b
 cd teamspace-broker && npm test
 npx wrangler d1 migrations apply teamspace-broker --remote   # only when migrations/ has a new file
 npx wrangler deploy
-curl -s https://broker.madewithbestpractice.com/health
+curl -s https://broker.brendanfitzpatrick.club/health
 ```
 
 **Never run a migration file by hand or twice**; `migrations apply` tracks what is done. Rerunning 0003 would drop the
