@@ -2,6 +2,10 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## v2.10.2
+
+- **Now published by Quo Vadimus.** The sign-in pages, support details and docs name Quo Vadimus instead of Best Practice, and support and security reports go to **support@brendanfitzpatrick.club**. Nothing about how it works, or your data, changes.
+
 ## v2.10.1
 
 - **See who can sign in, and invite everyone at once.** **Manage team → Sign-in** (Admins, with passkeys) lists everyone in your access groups and `admin_emails`: who has a passkey (how many, last used), whose invite link is waiting (until when), and who isn't enrolled. **Create invite links for everyone without a passkey** makes one link each, under the same rules as one at a time, and **Copy all invite links** copies them, one person a line, to send yourself. Invite link and Reset sign-in are on each row too.
