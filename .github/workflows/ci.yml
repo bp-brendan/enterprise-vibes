@@ -330,6 +330,34 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
 
+  # The same Terraform, run with OpenTofu (ci/tftest/check_opentofu.sh): init, validate and fmt for every
+  # solution and shared module, on a scratch copy so the lock files Terraform and Schematics use are untouched.
+  opentofu:
+    name: OpenTofu ${{ matrix.tofu }} (init, validate, fmt)
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform-plugin-cache
+    strategy:
+      fail-fast: false
+      matrix:
+        tofu: ['1.10.10', '1.13.12']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ matrix.tofu }}
+          tofu_wrapper: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .terraform-plugin-cache
+          key: tofu-providers-${{ runner.os }}-${{ matrix.tofu }}-${{ hashFiles('solutions/**/*.tf', 'modules/**/*.tf') }}
+          restore-keys: tofu-providers-${{ runner.os }}-${{ matrix.tofu }}-
+      - run: mkdir -p .terraform-plugin-cache
+      - run: ci/tftest/check_opentofu.sh
+
   tflint:
     name: TFLint (${{ matrix.dir }})
     needs: changes

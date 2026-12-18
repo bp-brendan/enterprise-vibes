@@ -71,6 +71,8 @@ Still \$0 on free plans: the data lives in IBM Cloudant Lite (1 GB), and signing
 
 Prefer Terraform? See [`solutions/quickstart/README.md`](solutions/quickstart/README.md) and run `terraform apply` in `solutions/quickstart` with an API key.
 
+Works with OpenTofu: the Terraform in `solutions/` and `modules/` is checked in CI with OpenTofu 1.10 and 1.13 (`tofu init`, `validate` and `fmt -check`; [CI](docs/ci.md#opentofu)). IBM Cloud Projects and Schematics still run Terraform 1.14.9. The watsonx.ai module is not in the OpenTofu registry yet, so with `tofu` fetch it from its GitHub release tag by the same version (`git::https://github.com/terraform-ibm-modules/terraform-ibm-watsonx-ai.git?ref=v<version>`). The same pinned providers resolve on registry.opentofu.org. Don't reuse the committed `.terraform.lock.hcl` files with `tofu`: they name registry.terraform.io.
+
 ---
 
 ## After you deploy
