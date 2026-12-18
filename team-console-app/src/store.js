@@ -362,6 +362,15 @@ function sanitizeColorOrToken(val, fallback) {
 }
 
 /**
+ * A sign-in page change names only what changes (`{ tabTitle }`, say): the rest of the stored page stays. Without this
+ * the merge in updateConfig took the defaults for the rest, and the header color went back to Carbon blue.
+ */
+function withLoginUi(patch, current) {
+  if (!patch?.loginUi || typeof patch.loginUi !== 'object' || Array.isArray(patch.loginUi)) return patch;
+  return { ...patch, loginUi: sanitizeLoginUi(patch.loginUi, current?.loginUi || {}, { strict: true }) };
+}
+
+/**
  * A patch that switches theme without colors of its own (fleet_policy defaults, workplane_config, the API) takes the
  * new theme's colors. Customize sends the theme with its colors (and any tweaks), which are kept as sent.
  */
@@ -940,7 +949,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const linksManifest = await getResolvedLinks();
     return writeLock.run(async () => {
       const current = await getConfig();
-      patch = withThemeTokens(patch, current);
+      patch = withLoginUi(withThemeTokens(patch, current), current);
       assertNotLocked(patch, current, fleetPolicy);
       await assertTeamPins(patch, current);
       const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
@@ -972,7 +981,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     await ensureInitialized();
     const linksManifest = await getResolvedLinks();
     const current = await getConfig();
-    patch = withThemeTokens(patch, current);
+    patch = withLoginUi(withThemeTokens(patch, current), current);
     assertNotLocked(patch, current, fleetPolicy);
     await assertTeamPins(patch, current);
     const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};

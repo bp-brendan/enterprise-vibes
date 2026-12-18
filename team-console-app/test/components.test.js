@@ -584,7 +584,8 @@ test('Manage team: People and Invite tabs, last-Admin guard, one agents line to 
   const start = appJs.indexOf('function openTeamDrawer(');
   const drawer = appJs.slice(start, appJs.indexOf('\n/* ', start + 10));
   assert.match(drawer, /placeholder: 'Filter by name, email or role'/);
-  assert.match(drawer, /items: admin \? \[\{ key: 'people', label: peopleLabel\(\) \}, \{ key: 'invite', label: 'Invite' \}\] : \[\{ key: 'people', label: peopleLabel\(\) \}\]/, 'members see People only');
+  assert.match(drawer, /items: admin \? \[\{ key: 'people', label: peopleLabel\(\) \}, \.\.\.\(withAccess \? \[\{ key: 'signin', label: 'Sign-in' \}\] : \[\]\), \{ key: 'invite', label: 'Invite' \}\] : \[\{ key: 'people', label: peopleLabel\(\) \}\]/, 'members see People only; Admins also Sign-in with passkeys');
+  assert.match(drawer, /const withAccess = admin && byPasskey\(\);/);
   assert.match(drawer, /const peopleLabel = \(\) => `People \(\$\{\(state\.team\?\.members \|\| \[\]\)\.length\}\)`/);
   assert.match(appJs, /function openTeamDrawer\(\{ tab = 'people', focusEmail = '', capability = '' \} = \{\}\)/);
   assert.match(drawer, /drawMembers\(\);\n\s*showTeamTab\('people'\);/, 'a successful invite returns to People');

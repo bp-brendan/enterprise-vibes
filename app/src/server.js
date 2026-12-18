@@ -19,6 +19,7 @@ import { buildCurlSnippet, buildWorkflowYaml } from './deploy-templates.js';
 import { createMcpHandler } from './mcp.js';
 import { createOwnerManager } from './owner.js';
 import { createPasskeyManager } from './passkeys.js';
+import { TOO_MANY_SIGN_INS, createSignInLimiter } from './signInLimits.js';
 import { createSamlStatus } from './saml.js';
 import { BODY_TIMEOUT_MS, SERVER_OPTIONS, beginRequest, readBody, readHook, requestUrl, settleBody } from './request.js';
 import { needsFresh } from './session-policy.js';
@@ -153,7 +154,9 @@ const PAGE_STYLE = `
   font-family:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:2rem;box-sizing:border-box}
   *,*::before,*::after{box-sizing:inherit}
   main{width:min(520px,100%);background:#262626;border:1px solid #393939;border-top:3px solid #0f62fe;padding:2rem}
-  .brand{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:#a56eff;font-weight:600;margin-bottom:.75rem}
+  .brand{display:flex;align-items:center;gap:.5rem;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:#a56eff;font-weight:600;margin-bottom:.75rem}
+  .brand svg{width:22px;height:22px;flex-shrink:0}
+  .legal{margin:1.5rem 0 0;font-size:.6875rem;color:#c6c6c6}
   h1{font-size:1.5rem;font-weight:500;margin:0 0 .75rem;overflow-wrap:anywhere}
   p{color:#c6c6c6;line-height:1.55;margin:0 0 1.25rem;overflow-wrap:anywhere}
   code{font-family:'IBM Plex Mono',monospace;background:#161616;padding:.1rem .3rem;overflow-wrap:anywhere}
@@ -162,6 +165,11 @@ const PAGE_STYLE = `
   .actions{display:flex;gap:.75rem;flex-wrap:wrap}
   @media (max-width:480px){body{padding:.75rem;place-items:start center}main{padding:1.25rem 1rem}h1{font-size:1.25rem}
   .btn,form .btn{width:100%}.actions{flex-direction:column}}`;
+
+// The studio's mark (public/icon.svg), inline so it shows under every page's CSP, the site's included. Same look as the
+// sign-in page and the App ID page before it: Carbon Gray 100 with the Clubhouse mark.
+const BRAND_MARK = '<svg aria-hidden="true" focusable="false" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#bfe8fe"/><g fill="none" stroke="#151515" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"><path d="M36.5 58.5 L17.5 68.5 L36.5 78"/><path d="M89.5 57 L109.5 67.5 L90 77.5"/></g><path fill="#151515" d="M64.5 53.0 C64.50 58.51 73.80 67.50 79.50 67.50 C73.80 67.50 64.50 76.49 64.50 82.00 C64.50 76.49 55.20 67.50 49.50 67.50 C55.20 67.50 64.50 58.51 64.50 53.00 Z"/></svg>';
+const INDEPENDENCE = 'An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.';
 
 /** Small self-contained HTML page (no script) for browser-facing errors and confirmations. */
 function renderPage({ title, heading, messageHtml, actions = [], formHtml = '' }) {
@@ -183,11 +191,12 @@ function renderPage({ title, heading, messageHtml, actions = [], formHtml = '' }
 </head>
 <body>
 <main>
-<div class="brand">Enterprise Vibes Clubhouse</div>
+<div class="brand">${BRAND_MARK}Enterprise Vibes Clubhouse</div>
 <h1>${escapeHtml(heading || title)}</h1>
 <p>${messageHtml}</p>
 ${formHtml}
 ${actionHtml ? `<div class="actions">${actionHtml}</div>` : ''}
+<p class="legal">${INDEPENDENCE}</p>
 </main>
 </body>
 </html>
@@ -357,6 +366,8 @@ export function createApp(overrides = {}, deps = {}) {
     })
     : null;
   const auth = deps.auth || createAuthManager(config, { storage, fetchImpl, userDirectory, samlStatus, passkeys, ...(passkeyMode ? { now: deps.now } : {}) });
+  // Launch links, invite links and passkey sign-in, per caller and overall (src/signInLimits.js).
+  const signInLimiter = deps.signInLimiter || createSignInLimiter({ now: deps.now });
   const share = deps.share || createShareManager(config, { storage });
   const owner = deps.owner || createOwnerManager(config, { storage, auth, iamClient, fetchImpl });
   // Site-user tickets and cookies are signed with SHARE_SECRET: the only secret the site app holds.
@@ -1150,6 +1161,20 @@ export function createApp(overrides = {}, deps = {}) {
     return `${config.siteOrigin}/_auth/ticket?t=${encodeURIComponent(siteAuth.issueTicket(ticket))}`;
   }
 
+  /** '' when this caller may go on with a sign-in step, else the seconds to wait (for Retry-After). Logs refusals, not who. */
+  function slowDown(req, family) {
+    const allowed = signInLimiter.take(family, req);
+    if (allowed.ok) return '';
+    req.resume();
+    console.log(JSON.stringify({ level: 'info', msg: 'audit', action: 'sign-in-limited', detail: { family, scope: allowed.scope }, at: new Date().toISOString() }));
+    return String(allowed.retryAfterSec);
+  }
+
+  /** The page for a launch link opened or used too often just now. */
+  function sendSlowDownPage(res, retryAfter) {
+    return sendPage(res, 429, { title: 'Try again in a minute', messageHtml: escapeHtml(TOO_MANY_SIGN_INS) }, { 'Retry-After': retryAfter, 'Referrer-Policy': 'no-referrer' });
+  }
+
   /** Sign-in and links, in one page (public/passkey.html). What it may do is decided by /api/auth/passkey/*. */
   function servePasskeyPage(req, res) {
     res.setHeader('Content-Security-Policy', PASSKEY_PAGE_CSP);
@@ -1159,8 +1184,8 @@ export function createApp(overrides = {}, deps = {}) {
   }
 
   /**
-   * POST /api/auth/passkey/*: the public side of passkeys. Same-origin JSON only. Nothing here counts requests: links are
-   * 256-bit secrets and a sign-in needs a signature, so a limit would only let one caller keep everyone else out.
+   * POST /api/auth/passkey/*: the public side of passkeys. Same-origin JSON only. Links are 256-bit secrets and a sign-in
+   * needs a signature; the limits (slowDown) only keep one caller from making the studio do a lot of work.
    *   link             what a launch or invite link is for (never uses it up)
    *   register/start   options for creating a passkey, for the holder of a link or the owner who just signed in
    *   register/finish  saves the passkey and uses the link up
@@ -1169,6 +1194,9 @@ export function createApp(overrides = {}, deps = {}) {
   async function handlePasskeyAuth(req, res, pathname, method) {
     if (method !== 'POST') return sendJson(res, 405, { error: 'Use POST' }, { Allow: 'POST' });
     if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Cross-origin request blocked' });
+    const family = pathname.startsWith('/api/auth/passkey/signin/') ? 'sign-in' : 'links';
+    const limited = slowDown(req, family);
+    if (limited) return sendJson(res, 429, { error: TOO_MANY_SIGN_INS, code: 'slow_down' }, { 'Retry-After': limited });
     const sendCookies = (body, ...cookies) => sendJson(res, 200, body, cookies.length ? { 'Set-Cookie': cookies } : {});
     const action = pathname.slice('/api/auth/passkey/'.length);
     try {
@@ -1326,6 +1354,10 @@ export function createApp(overrides = {}, deps = {}) {
     }
 
     // 4. Auth routes (browser-facing: HTML pages, never raw JSON)
+    if (pathname === '/auth/bootstrap' && (method === 'GET' || method === 'POST')) {
+      const limited = slowDown(req, 'launch');
+      if (limited) return sendSlowDownPage(res, limited);
+    }
     if (pathname === '/auth/bootstrap' && method === 'GET') {
       const token = url.searchParams.get('token') || '';
       const check = await auth.checkBootstrapToken(token);

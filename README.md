@@ -93,6 +93,7 @@ You choose how people sign in with the hidden input `signin_method`:
 
 - **App ID is also used when you ask for something only it can do:** any `sso_idp_*` input for company SSO, or your own instance in `existing_appid_instance_crn`, whatever `signin_method` says.
 - **Changing the method issues a new `studio_launch_url`,** so a change never locks you out. Reveal it after the deploy and open it. Colleagues you invited need a new link from **⋮ → People**.
+- **Too many tries:** from one address, passkey sign-in and the launch link each allow 30 requests a minute and invite links 60, then the studio answers `429` with `Retry-After`. Signed-in people aren't affected, and the launch link is never held up by others' tries.
 - **Your own address (custom domain):** a passkey belongs to the exact address it was made at, and this deployment sets passkeys up for `studio_url`. Open the studio there. If that address ever changes (another region, or a new Code Engine project), old passkeys stop working: [get a new launch link](#lost-your-passkey-or-the-launch-link) and create a new one, and send colleagues new invite links.
 
 #### Updating a deployment that uses App ID
@@ -203,7 +204,7 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 - **Colleagues reach only your tools.** With invites on, an invited colleague's sign-in gives them a cookie for the site address only, through a one-minute, single-use ticket tied to their browser. It never works on the studio, and your studio sign-in never works on the site. Saved data goes through per-collection rules on the server; a page can't set who owns an item.
 - **Uploads are checked.** Static file types only, at most 100 files and 15 MB unpacked per ZIP, 20 MB per upload request. Paths that try to escape the site folder are rejected.
 - **Network rule is on.** A Context-Based Restrictions rule lets only the apps, IBM Cloud Projects and the IPs in `allowed_admin_ips` reach the bucket. Set `cbr_enforcement_mode = "report"` to log without blocking. With `enable_cbr = false` there is no rule, and access to the bucket is limited by IAM alone.
-- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.0`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
+- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.1`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
 
 This is a well-configured personal tool, not a certified or compliance-attested service. Details: [security-and-compliance.md](docs/catalog-listing/security-and-compliance.md).
 

@@ -347,7 +347,7 @@ test('the page: no-store, no-referrer, no frames, the team\'s look by hash and n
       assert.doesNotMatch(csp, /unsafe/);
       assert.match(html, /Atlas &quot;Team&quot; &lt;b&gt;/);
       assert.match(html, /Ask &lt;i&gt;Kim/);
-      assert.match(html, /--bar:#ffd43b;--on-bar:#161616/i);
+      assert.match(html, /--si-bar:#ffd43b;--si-on-bar:#161616/i);
       assert.match(html, /An independent product by Best Practice\. Not affiliated with or endorsed by IBM\./);
       assert.doesNotMatch(html, /\son\w+=|<script(?! type="module" src="\/signIn\.js")/);
     }

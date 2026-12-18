@@ -4983,3 +4983,12 @@ html, body { overflow-x: clip; }
 .tc-signin-box { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .tc-passkey-events { list-style: none; margin: 0.25rem 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; overflow-wrap: anywhere; }
 .tc-signin-others { margin: 0.75rem 0 0; font-size: 0.9rem; font-weight: 600; }
+
+/* Manage team → Sign-in (passkeyPanel.js signInAccessPanel) */
+.tc-access, .tc-access-body { display: flex; flex-direction: column; gap: 0.65rem; min-width: 0; }
+.tc-access-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.65rem; }
+.tc-access-row { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.tc-access-who { display: flex; flex-direction: column; min-width: 0; flex: 1 1 12rem; }
+.tc-access-who .tc-member-name, .tc-access-who .tc-member-email-text { overflow-wrap: anywhere; }
+.tc-access .tc-pill-cta, .tc-access .tc-btn-sm, .tc-access .tc-copy-btn { min-height: 44px; }
+@media (max-width: 480px) { .tc-access .tc-btn-group > button { flex: 1 1 100%; } }

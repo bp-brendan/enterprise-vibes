@@ -2,6 +2,13 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## v2.10.1
+
+- **See who can sign in, and invite everyone at once.** **Manage team → Sign-in** (Admins, with passkeys) lists everyone in your access groups and `admin_emails`: who has a passkey (how many, last used), whose invite link is waiting (until when), and who isn't enrolled. **Create invite links for everyone without a passkey** makes one link each, under the same rules as one at a time, and **Copy all invite links** copies them, one person a line, to send yourself. Invite link and Reset sign-in are on each row too.
+- **Your sign-in page has your whole look, not only the logo and color.** It follows the theme you chose in **Customize**, in light and dark with the system's setting, and the three fonts. So do the pages around it: launch link, signed in, timed out. A custom color that wouldn't be readable on a button or the header is adjusted there so text keeps WCAG AA contrast; your Workplane itself is unchanged. In dark mode the header is your theme's dark header with the accent as a line under it, as Workplane shows it.
+- **Saving the sign-in page's text no longer resets its color and logo** to the defaults.
+- **Sign-in steps are limited per caller.** Launch links, invite links and passkey sign-in each allow about 15 tries a minute from one address, so an office behind one address is fine. After that Workplane answers "Too many sign-in attempts just now. Wait a minute, then try again." (`429` with `Retry-After`). An overall ceiling, far above what a team does, catches callers that pretend to be many; the launch link, your way back in, is left out of it. Nobody already signed in is affected, and the log notes each refusal without the address.
+
 ## v2.10.0
 
 **Before you update: how does your team sign in?** Passkeys are the new default, and a deploy with the default deletes the App ID instance this deployment created, with its users and passwords. Projects, notes, settings and the access groups stay.

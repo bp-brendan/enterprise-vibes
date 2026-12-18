@@ -109,6 +109,7 @@ export const PEOPLE_ONLY = new Set([
   'DELETE /api/me/passkeys/:id',
   'POST /api/me/sign-in-notices/seen',
   'POST /api/team/sign-in-link',
+  'POST /api/team/sign-in-links',
   'POST /api/team/reset-sign-in',
   'POST /api/team/reset-invited',
   'POST /api/mcp-tokens',

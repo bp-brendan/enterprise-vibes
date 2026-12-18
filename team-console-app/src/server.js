@@ -11,7 +11,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { createAuthManager, createSamlStatus, timingSafeEqualStr } from './auth.js';
 import { createPasskeyManager, forgetPasskeys, passkeyError } from './passkeys.js';
-import { signInPage } from './signInPage.js';
+import { noticePage, signInPage } from './signInPage.js';
+import { TOO_MANY_SIGN_INS, createSignInLimiter } from './signInLimits.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { readFileSync } from 'node:fs';
@@ -136,39 +137,31 @@ function sendText(res, statusCode, text, contentType = 'text/plain; charset=utf-
 
 const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-/** A small page outside the app (sign-in and launch link). `bodyHtml` is our own markup; escape anything else in it. */
-function noticePage(title, heading, bodyHtml) {
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title>${title}</title>
-<style>body{font-family:'IBM Plex Sans',system-ui,sans-serif;margin:0;padding:48px 16px;background:#f4f4f4;color:#161616}main{max-width:440px;margin:0 auto;background:#fff;padding:32px}h1{font-size:1.5rem;font-weight:400;margin:0 0 16px}p{line-height:1.5}.btn{display:inline-block;min-height:48px;padding:0 24px;border:0;background:#0f62fe;color:#fff;font:inherit;line-height:48px;text-decoration:none;cursor:pointer}.btn:focus{outline:2px solid #161616;outline-offset:2px}code{font-family:'IBM Plex Mono',monospace;overflow-wrap:anywhere}</style>
-</head>
-<body>
-<main>
-<h1>${heading}</h1>
-${bodyHtml}
-</main>
-</body>
-</html>
-`;
-}
+/** Manage team → Sign-in: the most invite links one request makes. */
+const MAX_BULK_INVITES = 50;
+
+/** The routes anyone can use before signing in, and the allowance each uses (src/signInLimits.js). /auth/passkey/* only with passkeys. */
+const SIGN_IN_FAMILIES = new Map([
+  ['GET /launch', 'launch'],
+  ['POST /launch', 'launch'],
+  ['POST /auth/passkey/link', 'links'],
+  ['POST /auth/passkey/register/start', 'links'],
+  ['POST /auth/passkey/register/finish', 'links'],
+  ['POST /auth/passkey/signin/start', 'sign-in'],
+  ['POST /auth/passkey/signin/finish', 'sign-in']
+]);
 
 /** The page shown when a sign-in attempt expired twice in a row: plain words and one way back in. */
 function signInExpiredPage(loginHref) {
-  return noticePage('Sign in again', 'Your sign-in timed out', `<p>The sign-in page was open too long, or it was reloaded after you'd signed in. Nothing is wrong with your account.</p>
+  return { title: 'Sign in again', heading: 'Your sign-in timed out', bodyHtml: `<p>The sign-in page was open too long, or it was reloaded after you'd signed in. Nothing is wrong with your account.</p>
 <p><a class="btn" href="${escapeHtml(loginHref)}">Sign in again</a></p>
-<p>If this keeps happening, allow cookies for this site and try again.</p>`);
+<p>If this keeps happening, allow cookies for this site and try again.</p>` };
 }
 
 /** After signing in again from an open page: this tab closes itself where the browser lets it. */
 function signedInPage() {
-  return noticePage('Signed in', 'You’re signed in', `<p>Go back to the tab you came from. It’s as you left it, and this one can be closed.</p>
-<p><a class="btn" href="/">Open Workplane here instead</a></p>
-<script src="/signedIn.js"></script>`);
+  return { title: 'Signed in', heading: 'You’re signed in', bodyHtml: `<p>Go back to the tab you came from. It’s as you left it, and this one can be closed.</p>
+<p><a class="btn" href="/">Open Workplane here instead</a></p>`, script: '/signedIn.js' };
 }
 
 /** A launch link that can't sign anyone in: why, and both ways forward (sign in normally, or get a fresh link). */
@@ -178,10 +171,10 @@ function launchFailedPage(code) {
     expired: ['This launch link has expired', 'Launch links work for 7 days after they are issued.'],
     invalid: ['Launch link not valid', 'This launch link is not valid. Copy the <code>workplane_launch_url</code> output from IBM Cloud Projects again.']
   }[code] || ['Launch link not enabled', 'The launch link is not enabled for this Workplane.'];
-  return noticePage(heading, heading, `<p>${why}</p>
+  return { title: heading, heading, bodyHtml: `<p>${why}</p>
 <p>In your team already? Sign in with your IBM Cloud email.</p>
 <p><a class="btn" href="/auth/login">Sign in</a></p>
-<p><strong>Can't sign in?</strong> In IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today's date works) and deploy. Then open the new <code>workplane_launch_url</code>. Your Workplane's settings are not affected.</p>`);
+<p><strong>Can't sign in?</strong> In IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today's date works) and deploy. Then open the new <code>workplane_launch_url</code>. Your Workplane's settings are not affected.</p>` };
 }
 
 function sendRedirect(res, location, cookies = []) {
@@ -401,6 +394,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     })
     : null;
   const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus, passkeys, ...(passkeyMode ? { now: overrides.now } : {}) });
+  // Launch links, invite links and passkey sign-in, per caller and overall (src/signInLimits.js).
+  const signInLimiter = overrides.signInLimiter || createSignInLimiter({ now: overrides.now });
   // Destructive Admin actions need a fresh IAM check, not a role kept from before an IAM outage (src/roleGrace.js).
   const requireFreshAdmin = (session) => (auth.requireFreshAdmin || auth.requireAdmin)(session);
   const repoSync =
@@ -1846,14 +1841,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   async function sendSignInPage(res) {
     const cfg = await store.getConfig().catch(() => ({})); // the team's look is a nicety: people can sign in without it
-    const { html, csp } = signInPage({ loginUi: cfg.loginUi, title: cfg.title || config.teamName });
+    const { html, csp } = signInPage({ cfg, title: cfg.title || config.teamName });
     res.setHeader('Content-Security-Policy', csp);
     return sendText(res, 200, html, 'text/html; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow' });
   }
 
+  /** A notice before sign-in, in the team's look (src/signInPage.js). `page`: { title, heading?, bodyHtml, script?, forms? }. */
+  async function sendNotice(res, status, page, headers = {}) {
+    const cfg = await store.getConfig().catch(() => ({}));
+    const { html, csp } = noticePage({ ...page, cfg, teamName: config.teamName });
+    res.setHeader('Content-Security-Policy', csp);
+    return sendText(res, status, html, 'text/html; charset=utf-8', { 'X-Robots-Tag': 'noindex, nofollow', ...headers });
+  }
+
   /**
-   * /auth/passkey/*: the public side of passkeys. Nothing here counts requests: links are 256-bit secrets and a sign-in
-   * needs a signature, so a limit would only let one caller keep everyone else out.
+   * /auth/passkey/*: the public side of passkeys. Links are 256-bit secrets and a sign-in needs a signature; the limits
+   * (signInFamily, before this) only keep one caller from making Workplane do a lot of work.
    *   status           what the page says before anyone presses a button
    *   link             who a launch link or invite link is for; never uses it up
    *   register/start   options for creating a passkey, for the holder of a link or someone who just signed in
@@ -1910,6 +1913,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       default:
         return sendJson(res, 404, { error: 'Not found.' });
     }
+  }
+
+  /** Which sign-in allowance a request uses, or '' for none: opening or using a link, or signing in with a passkey. */
+  function signInFamily(pathname, method) {
+    const family = SIGN_IN_FAMILIES.get(`${method} ${pathname}`) || '';
+    return family && (passkeyMode || pathname === '/launch') ? family : '';
   }
 
   async function handleRequest(req, res) {
@@ -2148,7 +2157,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         return sendJson(res, result.importing ? 202 : 200, result);
       }
 
-      // Auth routes
+      // Auth routes. The ones anyone can use before signing in count requests first (src/signInLimits.js).
+      const limitFamily = signInFamily(pathname, method);
+      if (limitFamily) {
+        const allowed = signInLimiter.take(limitFamily, req);
+        if (!allowed.ok) {
+          req.resume();
+          console.log(JSON.stringify({ level: 'info', msg: 'audit', action: 'sign-in-limited', detail: { family: limitFamily, scope: allowed.scope }, at: new Date().toISOString() }));
+          const retry = { 'Retry-After': String(allowed.retryAfterSec) };
+          if (pathname === '/launch') return sendNotice(res, 429, { title: 'Try again in a minute', bodyHtml: `<p>${TOO_MANY_SIGN_INS}</p>` }, retry);
+          return sendJson(res, 429, { error: TOO_MANY_SIGN_INS, code: 'slow_down' }, retry);
+        }
+      }
+
       if (pathname === '/auth/login' && method === 'GET') {
         if (config.demoMode) return sendRedirect(res, '/');
         if (passkeyMode) return sendSignInPage(res);
@@ -2161,7 +2182,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (passkeyMode && pathname.startsWith('/auth/passkey/')) return await handlePasskeyAuth(req, res, pathname, method, isHttps);
       // With passkeys there is no App ID to come back from, and a launch link never signs anyone in by itself.
       if (passkeyMode && (pathname === '/auth/callback' || (pathname === '/launch' && method === 'POST'))) {
-        return sendText(res, 404, noticePage('Page not used', 'This page isn’t used here', '<p>This Workplane signs people in with passkeys.</p>\n<p><a class="btn" href="/auth/login">Go to sign-in</a></p>'), 'text/html; charset=utf-8');
+        return sendNotice(res, 404, { title: 'Page not used', heading: 'This page isn’t used here', bodyHtml: '<p>This Workplane signs people in with passkeys.</p>\n<p><a class="btn" href="/auth/login">Go to sign-in</a></p>' });
       }
       // After the "#" a link's secret stays in the browser: it's in no access log and no Referer from here on.
       if (passkeyMode && pathname === '/launch' && method === 'GET') return sendRedirect(res, `/auth/passkey#launch=${encodeURIComponent(url.searchParams.get('token') || '')}`);
@@ -2169,7 +2190,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // Where a sign-in started from an open page ends (in its own tab): back to that page, where nothing was lost.
       if (pathname === '/auth/signed-in' && method === 'GET') {
         if (!config.demoMode && !(await auth.authenticateRequest(req).catch(() => null))) return sendRedirect(res, '/auth/login');
-        return sendText(res, 200, signedInPage(), 'text/html; charset=utf-8');
+        return sendNotice(res, 200, signedInPage());
       }
 
       if (pathname === '/auth/callback' && method === 'GET') {
@@ -2184,7 +2205,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (signedIn) return sendRedirect(res, result.returnTo || '/', [clearOidc]);
           const back = result.returnTo ? `return=${encodeURIComponent(result.returnTo)}` : '';
           if (!result.retried) return sendRedirect(res, `/auth/login?retry=1${back ? `&${back}` : ''}`, [clearOidc]);
-          return sendText(res, 400, signInExpiredPage(`/auth/login${back ? `?${back}` : ''}`), 'text/html; charset=utf-8', { 'Set-Cookie': clearOidc });
+          return sendNotice(res, 400, signInExpiredPage(`/auth/login${back ? `?${back}` : ''}`), { 'Set-Cookie': clearOidc });
         }
         if (!result.ok) {
           return sendText(res, result.status || 401, result.reason || 'Sign-in failed', 'text/plain; charset=utf-8', {
@@ -2206,7 +2227,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // otherwise use it up. The button posts the token back, which signs in.
       if (pathname === '/launch' && (method === 'GET' || method === 'POST')) {
         if (method === 'POST' && !fromOwnPage(req, auth.getBaseUrl(req))) {
-          return sendText(res, 403, noticePage('Request blocked', 'Request blocked', "<p>This sign-in didn't come from Workplane's own page. Open the launch link again.</p>"), 'text/html; charset=utf-8');
+          return sendNotice(res, 403, { title: 'Request blocked', bodyHtml: "<p>This sign-in didn't come from Workplane's own page. Open the launch link again.</p>" });
         }
         const token = (method === 'GET' ? url.searchParams : new URLSearchParams((await readBody(req, 4096)).toString('utf8'))).get('token') || '';
         const result = method === 'GET' ? await auth.checkBootstrapToken(token) : await auth.handleBootstrap(token);
@@ -2214,11 +2235,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // Used or expired, but already signed in: just go in.
           const signedIn = ['used', 'expired'].includes(result.code) && !req.headers.authorization && (await auth.authenticateRequest(req).catch(() => null));
           if (signedIn) return sendRedirect(res, '/');
-          return sendText(res, result.status, launchFailedPage(result.code), 'text/html; charset=utf-8');
+          return sendNotice(res, result.status, launchFailedPage(result.code));
         }
         if (method === 'POST') return sendRedirect(res, '/', [auth.buildSessionCookieHeader(result.session, isHttps)]);
-        return sendText(res, 200, noticePage('Open Workplane', 'Open Workplane', `<p>This link signs you in as an Admin. It works once, within 7 days of being issued.</p>
-<form method="post" action="/launch"><input type="hidden" name="token" value="${escapeHtml(token)}"><button class="btn" type="submit">Continue to Workplane</button></form>`), 'text/html; charset=utf-8');
+        return sendNotice(res, 200, { title: 'Open Workplane', forms: true, bodyHtml: `<p>This link signs you in as an Admin. It works once, within 7 days of being issued.</p>
+<form method="post" action="/launch"><input type="hidden" name="token" value="${escapeHtml(token)}"><button class="btn" type="submit">Continue to Workplane</button></form>` });
       }
 
       if (pathname === '/api/demo/role' && method === 'POST') {
@@ -3233,7 +3254,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // Who can sign in, for Admins: passkeys (how many) and waiting invite links, also of people not in the team.
           const members = (team.members || []).map((m) => (fixedAdmins.has(String(m.email || '').toLowerCase()) ? { ...m, role: 'admin', fixedAdmin: true } : m));
           const admins = new Set([...fixedAdmins, ...members.filter((m) => m.role === 'admin').map((m) => String(m.email || '').toLowerCase())]);
-          const signIn = passkeyMode && isAdmin ? { signIn: await passkeys.peopleStatus(admins).catch((err) => (logError('Sign-in status', err), null)) } : {};
+          // `signInAdmins`: admin_emails, who are Admins even when they're in neither access group (Manage team → Sign-in).
+          const signIn = passkeyMode && isAdmin ? { signIn: await passkeys.peopleStatus(admins).catch((err) => (logError('Sign-in status', err), null)), signInAdmins: [...fixedAdmins] } : {};
           return sendJson(res, 200, { ...team, members, connectedAgents, ...signIn });
         }
 
@@ -3257,6 +3279,36 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (passkeyMode && pathname === '/api/team/sign-in-link' && method === 'POST') {
           requireFreshAdmin(session);
           return sendJson(res, 201, await passkeys.createInvite(req, session, (await readJsonBody(req)).email));
+        }
+        // Manage team → Sign-in: invite links for several people at once (everyone not enrolled yet). Each is the same one
+        // link as above, under the same rules; one that can't be made is said, and the rest are still made.
+        if (passkeyMode && pathname === '/api/team/sign-in-links' && method === 'POST') {
+          requireFreshAdmin(session);
+          const { emails } = await readJsonBody(req);
+          const wanted = [...new Set((Array.isArray(emails) ? emails : []).map((e) => String(e ?? '').trim().toLowerCase()).filter(Boolean))];
+          if (!wanted.length) throw httpError(400, 'Choose who to create invite links for.');
+          if (wanted.length > MAX_BULK_INVITES) throw httpError(400, `At most ${MAX_BULK_INVITES} invite links at once.`);
+          const links = [];
+          const failed = [];
+          for (const [i, email] of wanted.entries()) {
+            try {
+              links.push(await passkeys.createInvite(req, session, email));
+            } catch (err) {
+              // Signed out, a sign-in that's no longer recent, or an outage: stop. Before any link, say so as for one link;
+              // after, answer with the links made, since each replaced the one that person had, and name the rest.
+              const stop = !err?.passkey || ['signed_out', 'confirm', 'role_changing', 'no_passkeys_here'].includes(err.code) || err.statusCode >= 500;
+              if (stop && !links.length) throw err;
+              if (!stop) {
+                failed.push({ email, error: err.message, code: err.code });
+                continue;
+              }
+              if (err.statusCode >= 500 || !err.passkey) logError('Creating invite links', err);
+              const why = isExposable(err) ? err.message : 'Workplane couldn’t finish. Try again for them.';
+              for (const rest of wanted.slice(i)) failed.push({ email: rest, error: `Not made: ${why}`, code: 'not_made' });
+              break;
+            }
+          }
+          return sendJson(res, 201, { links, failed });
         }
         if (passkeyMode && pathname === '/api/team/reset-sign-in' && method === 'POST') {
           requireFreshAdmin(session);
