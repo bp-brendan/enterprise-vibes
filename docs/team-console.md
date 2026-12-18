@@ -2,7 +2,7 @@
 
 Workplane is your team's home page for IBM Cloud work, and it gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. Home shows the apps you use (with role filters), your projects with their outputs and architecture diagrams, team notes and a status pulse of what needs attention. **Work with AI** gives any coding agent the Agent Kit, your team skills and a shared, read-only MCP server from one setup prompt. An AI assistant answers questions about your apps, projects and team catalog. You can keep the configuration as code in a GitHub repo, with history and rollback: everyday edits sync in the background, and catalog, skill and project changes go through pull requests. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
 
-*An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.* Support: [support.md](support.md).
+*An independent product by Quo Vadimus. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.* Support: [support.md](support.md).
 
 ## What your team gets
 

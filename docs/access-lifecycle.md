@@ -234,4 +234,4 @@ If you add policies to the Deploys group for a template that needs more, every d
 
 More detail: [one click deploy](team-console.md#one-click-deploy-templates), [allowed resource groups](team-console.md#allowed-resource-groups), [self-destruct timer](team-console.md#self-destruct-timer) and [security](team-console.md#security) in the Workplane guide.
 
-*An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.*
+*An independent product by Quo Vadimus. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.*

@@ -18,7 +18,7 @@ export function catalog(env) {
         metadata: {
           displayName: 'Workplane',
           documentationUrl: 'https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md',
-          providerDisplayName: 'Made with Best Practice',
+          providerDisplayName: 'Quo Vadimus',
           locations: cfg.locations,
         },
         ...(cfg.sso.enabled ? { dashboard_client: { id: cfg.sso.clientId, redirect_uri: cfg.sso.redirectUri } } : {}),

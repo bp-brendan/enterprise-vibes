@@ -43,7 +43,7 @@ never phones home.
   Workplane" steps. It reads no data.
 - **Dashboard SSO (optional, off)**: with `DASHBOARD_SSO_ENABLED=true`, `DASHBOARD_CLIENT_ID` and the secret
   `DASHBOARD_CLIENT_SECRET` (from Partner Center → Brokers → *Set up IBM Cloud SSO*, redirect URL
-  `https://broker.madewithbestpractice.com/dashboard/callback`, or `DASHBOARD_REDIRECT_URI`), the catalog gains
+  `https://broker.brendanfitzpatrick.club/dashboard/callback`, or `DASHBOARD_REDIRECT_URI`), the catalog gains
   `dashboard_client` (`id`, `redirect_uri`; the secret is never returned) and `/dashboard/:id` follows IBM's
   authentication flow: discover `authorization_endpoint` (cached 1 hour), redirect with `client_id`, `redirect_uri`,
   `response_type=code` and a `state` bound to a `__Host-` cookie, then `/dashboard/callback` exchanges the code
@@ -113,9 +113,9 @@ cd teamspace-broker && npm test   # Node.js 22.13+, uses node:sqlite as a D1 sta
 5. Set `ALLOWED_BROKER_CRNS` in `wrangler.toml` to the broker CRN Partner Center shows. Keep `BROKER_AUTH_MODE = "both"`
    until Partner Center's broker uses Bearer CRN and a test provision succeeds, then set `"bearer_crn"` and remove the
    Basic secrets.
-6. Uncomment the `routes` line (custom domain `broker.madewithbestpractice.com`), then `npx wrangler deploy`.
-7. Check `https://broker.madewithbestpractice.com/health` and
-   `curl -u "$BROKER_USER:$BROKER_PASSWORD" -H 'X-Broker-API-Version: 2.12' https://broker.madewithbestpractice.com/v2/catalog`.
+6. Uncomment the `routes` line (custom domain `broker.brendanfitzpatrick.club`), then `npx wrangler deploy`.
+7. Check `https://broker.brendanfitzpatrick.club/health` and
+   `curl -u "$BROKER_USER:$BROKER_PASSWORD" -H 'X-Broker-API-Version: 2.12' https://broker.brendanfitzpatrick.club/v2/catalog`.
 
 ## Getting paid
 
@@ -130,7 +130,7 @@ Usage must reach IBM's metering service to be paid, so keep the `usage_queue` ba
    Platform Reseller Agreement is approved.
 3. **Metric** on `standard`: **Instance** (IBM's list, metering model `monthlyproration`), graduated tiers per account
    (below, unconfirmed). If the metric ID Partner Center shows isn't `INSTANCE`, set `METERING_MEASURE`.
-4. **Broker**: URL `https://broker.madewithbestpractice.com`, authentication scheme **Bearer CRN** (no username or
+4. **Broker**: URL `https://broker.brendanfitzpatrick.club`, authentication scheme **Bearer CRN** (no username or
    password; copy the broker CRN into `ALLOWED_BROKER_CRNS`). Basic still works while `BROKER_AUTH_MODE = "both"`.
    Plan updateable: yes. Bindable: no. Location(s): the same list as `SUPPORTED_LOCATIONS`.
 5. **Metering**: authorize the provider service ID whose API key is `IBM_METERING_APIKEY` to submit usage.

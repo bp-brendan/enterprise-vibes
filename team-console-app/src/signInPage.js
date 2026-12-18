@@ -16,7 +16,7 @@ import { DEFAULT_THEME, fontCss, themeShared, themeTokens } from '../public/them
 const DEFAULT_LOGO = '/brand/workplane-logo.png';
 const LOGO_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
-const LEGAL = 'An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.';
+const LEGAL = 'An independent product by Quo Vadimus. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.';
 const esc = (text) => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hex = (value, fallback) => (HEX_RE.test(String(value || '').trim()) ? String(value).trim().toLowerCase() : fallback);
 

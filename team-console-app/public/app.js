@@ -10744,7 +10744,7 @@ function openAboutDrawer() {
     body.append(
       el('div', { class: 'tc-settings-section' }, [
         el('h3', { class: 'tc-settings-section-title', text: 'Independent product' }),
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Workplane is an independent product by Best Practice, not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.' })
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Workplane is an independent product by Quo Vadimus, not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.' })
       ]),
       el('div', { class: 'tc-settings-section' }, [
         el('h3', { class: 'tc-settings-section-title', text: 'Third-party licences' }),
@@ -10758,7 +10758,7 @@ function openAboutDrawer() {
         el('ul', { class: 'tc-about-list' }, [
           el('li', {}, [link('docs/accessibility.md', 'Accessibility statement'), ': WCAG 2.2 AA, with selected AAA']),
           el('li', {}, [link('docs/support.md', 'Support'), ' and ', link('SECURITY.md', 'security policy')]),
-          el('li', {}, ['Email ', el('a', { href: 'mailto:hello@madewithbestpractice.com', text: 'hello@madewithbestpractice.com' })])
+          el('li', {}, ['Email ', el('a', { href: 'mailto:support@brendanfitzpatrick.club', text: 'support@brendanfitzpatrick.club' })])
         ])
       ])
     );

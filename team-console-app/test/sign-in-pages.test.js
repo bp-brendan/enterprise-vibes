@@ -74,7 +74,7 @@ test('pages: the CSP allows exactly the inline look by hash, and every page has 
     assert.ok(csp.includes(`'sha256-${createHash('sha256').update(css).digest('base64')}'`));
     assert.doesNotMatch(csp, /unsafe/);
     assert.match(html, /Atlas &lt;Platform&gt;/);
-    assert.match(html, /An independent product by Best Practice\. Not affiliated with or endorsed by IBM\./);
+    assert.match(html, /An independent product by Quo Vadimus\. Not affiliated with or endorsed by IBM\./);
     assert.doesNotMatch(html, /\son\w+=|style="/);
   }
   assert.match(noticePage({ cfg, title: 'x', forms: true }).csp, /form-action 'self'/);
@@ -96,7 +96,7 @@ test('served: the sign-in page and its notices follow Customize, without anyone 
       assert.match(html, /--si-bar:#ffd43b;--si-on-bar:#161616/, p);
       assert.match(html, /url\('\/fonts\/source-sans-3\/400\.woff2'\)/, p);
       assert.match(html, new RegExp(`--si-canvas:${tokens.dark['--tc-canvas'].toLowerCase()}`), p);
-      assert.match(html, /An independent product by Best Practice/, p);
+      assert.match(html, /An independent product by Quo Vadimus/, p);
     }
     assert.equal((await stranger.fetch('/fonts/source-sans-3/400.woff2')).status, 200);
   }, { t, env: { DEMO_MODE: 'false' } });

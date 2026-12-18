@@ -4,8 +4,12 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = false
 
-# Set when deploying (needs the madewithbestpractice.com zone on this Cloudflare account):
-routes = [{ pattern = "broker.madewithbestpractice.com", custom_domain = true }]
+# Set when deploying (needs the brendanfitzpatrick.club zone on this Cloudflare account):
+# The old address stays until the IBM Partner Center listing points at the new one.
+routes = [
+  { pattern = "broker.brendanfitzpatrick.club", custom_domain = true },
+  { pattern = "broker.madewithbestpractice.com", custom_domain = true },
+]
 
 [[d1_databases]]
 binding = "DB"
@@ -24,7 +28,7 @@ SERVICE_ID = "teamspace-service-id"
 # Placeholders until then. Once IBM has an ID it never changes (the Free plan's dates from when it was called Lite).
 FREE_PLAN_ID = "teamspace-lite-plan-id"
 STANDARD_PLAN_ID = "teamspace-standard-plan-id"
-PUBLIC_URL = "https://broker.madewithbestpractice.com"
+PUBLIC_URL = "https://broker.brendanfitzpatrick.club"
 # One Free Workplane per account. Our broker enforces this, not IBM (IBM's one-instance block covers only Lite plans).
 ENFORCE_ONE_LITE = "true"
 # The metric ID Partner Center shows for IBM's Instance metric on Standard (default in src/config.js; unconfirmed).

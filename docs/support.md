@@ -2,13 +2,13 @@
 
 This covers both products in this repository: **Enterprise Vibes Clubhouse** and **Workplane**.
 
-*An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.*
+*An independent product by Quo Vadimus. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.*
 
 ## What we support, and what IBM supports
 
 | Area | Who supports it | How to get help |
 | --- | --- | --- |
-| The Clubhouse and Workplane apps, their deployable architectures (Terraform, catalog inputs) and the Workplane broker | Best Practice | Email **hello@madewithbestpractice.com** or open a [GitHub Issue](https://github.com/bp-brendan/enterprise-vibes/issues) |
+| The Clubhouse and Workplane apps, their deployable architectures (Terraform, catalog inputs) and the Workplane broker | Quo Vadimus | Email **support@brendanfitzpatrick.club** or open a [GitHub Issue](https://github.com/bp-brendan/enterprise-vibes/issues) |
 | The IBM Cloud services they run on (Code Engine, Cloud Object Storage, App ID when you use it, watsonx.ai, watsonx Orchestrate, Cloudant, Private Catalog, IAM, Projects, Schematics) | IBM, under your IBM Cloud account terms | Open an [IBM Cloud Support case](https://cloud.ibm.com/unifiedsupport/supportcenter) |
 | The DevSecOps add-on's toolchains (IBM's DevSecOps Application Lifecycle Management deployable architecture) | IBM | IBM Cloud Support case |
 
@@ -96,4 +96,4 @@ Not sure which side a problem is on? Write to us first with the error text and a
 
 ## Report a security issue
 
-Don't open a public issue. Report privately through [GitHub private security advisories](https://github.com/bp-brendan/enterprise-vibes/security/advisories/new) or by email to **hello@madewithbestpractice.com** with "Security" in the subject. See [SECURITY.md](../SECURITY.md) for what to include and how we respond.
+Don't open a public issue. Report privately through [GitHub private security advisories](https://github.com/bp-brendan/enterprise-vibes/security/advisories/new) or by email to **support@brendanfitzpatrick.club** with "Security" in the subject. See [SECURITY.md](../SECURITY.md) for what to include and how we respond.
