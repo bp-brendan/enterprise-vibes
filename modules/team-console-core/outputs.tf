@@ -5,9 +5,13 @@ output "workplane_url" {
 
 output "workplane_launch_url" {
   description = "One-time launch link for the first Admin: opens passkey setup (with App ID, signs the deployer in once). Works once, for 7 days after it was issued (rotate_bootstrap_token, or a change of sign-in method, issues a new one)."
-  # With passkeys the token is in the fragment, which browsers never send, so it stays out of request logs.
-  value     = local.use_appid ? "${ibm_code_engine_app.console.endpoint}/launch?token=${random_password.bootstrap_token.result}" : "${ibm_code_engine_app.console.endpoint}/auth/passkey#launch=${random_password.bootstrap_token.result}"
-  sensitive = true
+  value       = local.launch_link
+  sensitive   = true
+}
+
+output "launch_link_page" {
+  description = "IBM Cloud console page of the Code Engine secret that holds the launch link: choose Show next to the value."
+  value       = local.launch_link_page
 }
 
 output "launch_link_issued_at" {

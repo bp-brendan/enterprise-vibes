@@ -70,7 +70,7 @@ test('launch link: expired, or without a valid issue time, it shows what to do a
         const html = await res.text();
         assert.match(html, /This launch link has expired/);
         assert.match(html, /href="\/auth\/login"/);
-        assert.match(html, /rotate_bootstrap_token[\s\S]*workplane_launch_url/);
+        assert.match(html, /rotate_bootstrap_token[\s\S]*launch_link_page/);
       }
       const cookie = srv.cookieFor(ADMIN, 'admin');
       assert.equal((await open(srv, 'launch-b', { Cookie: cookie })).headers.get('location'), '/');

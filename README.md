@@ -78,7 +78,7 @@ Works with OpenTofu: the Terraform in `solutions/` and `modules/` is checked in 
 ## After you deploy
 
 1. **Open your studio.** When the deploy finishes, IBM Cloud Projects shows the configuration's next steps with an **Open your studio** link (the `next_step_primary_url` output). If you don't see it, open the configuration's **Outputs** and use `studio_url`; `site_url` is your hosted site. The `next_steps_text` output repeats these steps. (`hosted_site_url` still works as a deprecated alias of `site_url`.)
-2. **First visit: use the one-time launch link.** The `studio_launch_url` output is marked sensitive, so Projects hides its value. Find it in the configuration's outputs and use the reveal control to show it (the exact control varies by console version; you need access to the project). Open it and **create your passkey**: that makes you the owner and signs you in. Opening the page doesn't use up the link, so link scanners and a cancelled prompt can't either; saving the passkey does. It expires 7 days after it was issued. Whoever uses it first becomes the owner, so don't share it. Came back later? [Get a new one](#lost-your-passkey-or-the-launch-link).
+2. **First visit: use the one-time launch link.** IBM Cloud Projects hides the link (the sensitive `studio_launch_url` output) and can't show it. Open the `launch_link_page` output instead: it's the IBM Cloud page of the Code Engine secret that holds the link (you need access to that Code Engine project). Choose **Show** next to the value, copy the link, open it and **create your passkey**: that makes you the owner and signs you in. Opening the page doesn't use up the link, so link scanners and a cancelled prompt can't either; saving the passkey does. It expires 7 days after it was issued. Whoever uses it first becomes the owner, so don't share it. Came back later? [Get a new one](#lost-your-passkey-or-the-launch-link).
 3. **Add a second device.** In the studio, **⋮ → Your Passkeys** adds another phone, computer or security key (up to 10). Then losing one device doesn't lock you out. Passkeys kept in a password manager, such as iCloud Keychain or Google Password Manager, are on your other devices already.
 4. **Later visits:** go to `studio_url` (bookmark it) and sign in with your passkey. Studio sessions last 12 hours; **Sign Out** ends every studio session, on every device. Signing in to your hosted tools (Internal Tools) is separate: that sign-in lasts up to 8 hours on the site address and Sign Out doesn't end it.
 
@@ -92,7 +92,7 @@ You choose how people sign in with the hidden input `signin_method`:
 | `app-id` | IBM Cloud App ID: company SSO (SAML), Google, or email and password | IBM bills App ID separately and it may not be free: check IBM's current App ID price. |
 
 - **App ID is also used when you ask for something only it can do:** any `sso_idp_*` input for company SSO, or your own instance in `existing_appid_instance_crn`, whatever `signin_method` says.
-- **Changing the method issues a new `studio_launch_url`,** so a change never locks you out. Reveal it after the deploy and open it. Colleagues you invited need a new link from **⋮ → People**.
+- **Changing the method issues a new `studio_launch_url`,** so a change never locks you out. After the deploy, get it from `launch_link_page`. Colleagues you invited need a new link from **⋮ → People**.
 - **Too many tries:** from one address, passkey sign-in and the launch link each allow 30 requests a minute and invite links 60, then the studio answers `429` with `Retry-After`. Signed-in people aren't affected, and the launch link is never held up by others' tries.
 - **Your own address (custom domain):** a passkey belongs to the exact address it was made at, and this deployment sets passkeys up for `studio_url`. Open the studio there. If that address ever changes (another region, or a new Code Engine project), old passkeys stop working: [get a new launch link](#lost-your-passkey-or-the-launch-link) and create a new one, and send colleagues new invite links.
 
@@ -114,7 +114,7 @@ With `signin_method = "app-id"`, the hidden input `owner_signin` sets what the o
 | `google` | Google | Not sent. **Forgot password?** on the App ID sign-in page still works as a fallback |
 | `password` | Your email and password | Sent after deploy, and on request from the sign-in page |
 
-- **The first visit is the same:** open `studio_launch_url` and click **Continue to studio**. If no owner email was known at deploy time (common when Projects deploys with a trusted profile), the studio then shows **Set up sign-in**: enter your email, and it creates your App ID user and shows a password **once**. Save it.
+- **The first visit is the same:** open the launch link (from `launch_link_page`) and click **Continue to studio**. If no owner email was known at deploy time (common when Projects deploys with a trusted profile), the studio then shows **Set up sign-in**: enter your email, and it creates your App ID user and shows a password **once**. Save it.
 - **Only the owner gets in, whichever way.** A Google sign-in must carry the owner's email (`admin_email`), verified by Google. Facebook and anonymous sign-in are always refused, even on an App ID instance that allows them. Company sign-in (SAML) is accepted only while you have it turned on (below).
 - **IBM's shared Google credentials.** Out of the box, Google sign-in uses App ID's shared development credentials: the Google consent screen names IBM rather than your studio, and App ID allows **20 Google sign-ins a day** per instance. For a single owner that is usually fine.
 - **Your own Google client.** In the Google Cloud console, create an OAuth client ID (type *Web application*) and add the `google_oauth_redirect_uri` output as an authorized redirect URI. Then set the hidden inputs `google_client_id` and `google_client_secret` (both, or neither) and deploy.
@@ -138,8 +138,8 @@ Company sign-in never widens access: the studio still admits only you, and Inter
 You can always get back in: anyone who can edit and deploy the configuration in IBM Cloud Projects can issue a new launch link.
 
 - **Lost one device?** Sign in on another device that has a passkey, then remove the lost one in **⋮ → Your Passkeys**. Its sessions end too.
-- **Lost every device with a passkey,** or the launch link was used or expired before you made one: in Projects, set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), validate and deploy, then reveal the new `studio_launch_url`, open it and create a new passkey. It works once, for 7 days. Your site stays as it is. Then remove the old passkeys in **⋮ → Your Passkeys**. Don't clear the input afterwards: that issues a new link too.
-- **An unused launch link** is still in the `studio_launch_url` output for 7 days after it was issued; reveal it again.
+- **Lost every device with a passkey,** or the launch link was used or expired before you made one: in Projects, set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), validate and deploy, then open the `launch_link_page` output, choose **Show**, open the new link and create a new passkey. It works once, for 7 days. Your site stays as it is. Then remove the old passkeys in **⋮ → Your Passkeys**. Don't clear the input afterwards: that issues a new link too.
+- **An unused launch link** still works for 7 days after it was issued: open `launch_link_page` again and choose **Show**.
 - **Think someone else used or copied your launch link?** A new link stops the old one, but not a passkey or session it already made. Get a new link, open it, remove every passkey you don't recognise in **⋮ → Your Passkeys**, and choose **Sign Out**, which ends every studio session on every device.
 - **A colleague lost their device, or their invite link expired:** **⋮ → People → New link** gives you a new one-time link to send them. It replaces the last one.
 - **Your site content is never tied to sign-in.** It stays in the bucket, and any exported ZIP can be uploaded to a fresh deployment.
@@ -154,7 +154,7 @@ First rule out an outage: check IBM Cloud status, and wait a few minutes. If it 
 2. Download `_meta/passkeys.json` and keep that copy.
 3. **Have a good copy?** Upload it under the same name. Everyone's passkeys work again. Bucket versioning isn't turned on by this deployment, so there is a good copy only if you kept one.
 4. **No good copy?** Start clean. First change `rotate_bootstrap_token` and deploy, because deleting the object also deletes the record of used launch links, and an old link less than 7 days old could then work again. Then delete that one object. **Every passkey and every invite link is gone**, yours and your colleagues'.
-5. Open the new `studio_launch_url` right away and create your passkey. Then send each colleague a new link from **⋮ → People**.
+5. Open the new launch link (from `launch_link_page`) right away and create your passkey. Then send each colleague a new link from **⋮ → People**.
 
 #### With App ID
 
@@ -204,7 +204,7 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 - **Colleagues reach only your tools.** With invites on, an invited colleague's sign-in gives them a cookie for the site address only, through a one-minute, single-use ticket tied to their browser. It never works on the studio, and your studio sign-in never works on the site. Saved data goes through per-collection rules on the server; a page can't set who owns an item.
 - **Uploads are checked.** Static file types only, at most 100 files and 15 MB unpacked per ZIP, 20 MB per upload request. Paths that try to escape the site folder are rejected.
 - **Network rule is on.** A Context-Based Restrictions rule lets only the apps, IBM Cloud Projects and the IPs in `allowed_admin_ips` reach the bucket. Set `cbr_enforcement_mode = "report"` to log without blocking. With `enable_cbr = false` there is no rule, and access to the bucket is limited by IAM alone.
-- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.2`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
+- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.3`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
 
 This is a well-configured personal tool, not a certified or compliance-attested service. Details: [security-and-compliance.md](docs/catalog-listing/security-and-compliance.md).
 

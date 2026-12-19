@@ -175,8 +175,8 @@ ${look.footnote ? `<p class="si-footnote">${esc(look.footnote)}</p>` : ''}
 <p>Ask an Admin to reset your sign-in and send you a new link.</p>
 <details>
 <summary>You’re the Admin</summary>
-<p>For a new Workplane, open the <code>workplane_launch_url</code> output from IBM Cloud Projects. It works once, within 7 days of the deploy that issued it.</p>
-<p>If no Admin can sign in any more, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today’s date works) in IBM Cloud Projects and deploy. Then open the new <code>workplane_launch_url</code>. Your Workplane’s settings are not affected.</p>
+<p>For a new Workplane, open the <code>launch_link_page</code> output of this deployment in IBM Cloud Projects, choose <strong>Show</strong> next to the value, then open that link. It works once, within 7 days of the deploy that issued it.</p>
+<p>If no Admin can sign in any more, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today’s date works) in IBM Cloud Projects and deploy. Then open <code>launch_link_page</code> again, choose <strong>Show</strong> and open the new link. Your Workplane’s settings are not affected.</p>
 </details>
 </section>
 <p class="si-legal">${LEGAL}</p>

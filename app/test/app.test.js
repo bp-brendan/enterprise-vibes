@@ -2078,7 +2078,7 @@ test('first-run owner claim: launch-link session claims once, creates App ID use
       // No owner yet: App ID login is refused with a pointer to the launch link
       const login = await fetch(`${srv.baseUrl}/auth/login`, { redirect: 'manual' });
       assert.equal(login.status, 503);
-      assert.match(await login.text(), /studio_launch_url/);
+      assert.match(await login.text(), /launch_link_page/);
 
       const cookie = await bootstrapLogin(srv.baseUrl, 'claim-boot');
       const owner = { Cookie: cookie, ...JSON_HEADERS };

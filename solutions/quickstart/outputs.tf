@@ -1,7 +1,7 @@
 # Open your studio: IBM Cloud Projects shows next_steps_text and the next_step_* links (below) as the
 # deployment's "Next steps".
 output "studio_url" {
-  description = "Open your studio: where you build, upload and share your site. Bookmark it. First visit: open the sensitive studio_launch_url output instead, where you create your passkey (Face ID, Touch ID, security key or device PIN). After that, sign in here with your passkey, or through App ID when signin_method is app-id."
+  description = "Open your studio: where you build, upload and share your site. Bookmark it. First visit: open the launch_link_page output instead, choose Show and open the link, where you create your passkey (Face ID, Touch ID, security key or device PIN). After that, sign in here with your passkey, or through App ID when signin_method is app-id."
   value       = "${ibm_code_engine_app.studio.endpoint}/studio"
 }
 
@@ -21,10 +21,14 @@ output "hosted_site_url" {
 }
 
 output "studio_launch_url" {
-  description = "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with signin_method = app-id it signs you in once, without a password). In IBM Cloud Projects, open the configuration's Outputs and reveal it; after it is used, sign in at studio_url. It works once and expires 7 days after it was issued. A change of sign-in method issues a new one. Used, expired, or lost every device with your passkey? Set rotate_bootstrap_token to a new value and deploy for a fresh one."
-  # With passkeys the token is in the fragment, which browsers never send, so it stays out of request logs.
-  value     = local.use_appid ? "${ibm_code_engine_app.studio.endpoint}/auth/bootstrap?token=${random_password.bootstrap_token.result}" : "${ibm_code_engine_app.studio.endpoint}/auth/passkey#launch=${random_password.bootstrap_token.result}"
-  sensitive = true
+  description = "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with signin_method = app-id it signs you in once, without a password). IBM Cloud Projects can't show it: open the launch_link_page output and choose Show. After it is used, sign in at studio_url. It works once and expires 7 days after it was issued. A change of sign-in method issues a new one. Used, expired, or lost every device with your passkey? Set rotate_bootstrap_token to a new value and deploy for a fresh one."
+  value       = local.launch_link
+  sensitive   = true
+}
+
+output "launch_link_page" {
+  description = "First visit: open this IBM Cloud console page and choose Show next to the value. It is your one-time launch link: open it to create your passkey and sign in. Needs access to this deployment's Code Engine project."
+  value       = local.launch_link_page
 }
 
 output "signin_method" {
@@ -100,14 +104,14 @@ output "design_mode" {
 # Post-deploy "next steps" outputs, shown by IBM Cloud Projects (same names as terraform-ibm-modules DAs).
 output "next_steps_text" {
   description = "Short next step shown in IBM Cloud Projects. The full guide is the getting_started output."
-  value       = local.use_appid ? "Open your studio. First visit, within 7 days: use the sensitive studio_launch_url output to sign in once (later, rotate_bootstrap_token issues a new one). More in the getting_started output." : "Open your studio. First visit, within 7 days: open the sensitive studio_launch_url output and create your passkey (Face ID, Touch ID, security key or device PIN). Later, rotate_bootstrap_token issues a new link. More in the getting_started output."
+  value       = local.use_appid ? "Open your studio. First visit, within 7 days: open the launch_link_page output, choose Show next to the value, and open that link to sign in once (later, rotate_bootstrap_token issues a new one). More in the getting_started output." : "Open your studio. First visit, within 7 days: open the launch_link_page output, choose Show next to the value, then open that link and create your passkey (Face ID, Touch ID, security key or device PIN). Later, rotate_bootstrap_token issues a new link. More in the getting_started output."
 }
 
 output "getting_started" {
   description = "Full first-run guide (sign-in, sharing, data, backups). The short version is next_steps_text."
   value = join("\n", compact([
     "Your Enterprise Vibes Clubhouse studio is ready.",
-    "1. For your first visit, open the studio_launch_url output (marked sensitive: reveal it in the Outputs list). ${local.use_appid ? "It signs you in once without a password and expires after 7 days." : "Create your passkey there (Face ID, Touch ID, security key or device PIN). The link works once, for 7 days."} Can't get in later? Change the hidden input rotate_bootstrap_token to any new value and deploy for a new link.",
+    "1. For your first visit, open ${local.launch_link_page} in IBM Cloud, choose Show next to the value, and open the link it shows. Don't share it. ${local.use_appid ? "It signs you in once without a password and expires after 7 days." : "Create your passkey there (Face ID, Touch ID, security key or device PIN). The link works once, for 7 days."} Can't get in later? Change the hidden input rotate_bootstrap_token to any new value and deploy for a new link.",
     "2. Bookmark your studio: ${ibm_code_engine_app.studio.endpoint}/studio",
     !local.use_appid ? "3. Later, sign in with your passkey. Add a second one on another device, so a lost device never locks you out." : local.owner_email_known ? (
       var.owner_signin == "google" ? "3. Later, sign in with Google as ${local.resolved_admin_email}." :

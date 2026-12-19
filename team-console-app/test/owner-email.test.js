@@ -232,7 +232,12 @@ test('the address stays out of outputs, agents and failure reasons; the owner is
     assert.match(note, /Google.*link to set a password.*don't need the one-time link/);
     assert.match(firstVisitNote({ ...list[0], ownerSignIn: 'google', canDeploy: true }), /with Google/);
     assert.doesNotMatch(firstVisitNote({ ...list[0], ownerSignIn: 'google', canDeploy: true }), /password/);
-    assert.match(firstVisitNote({ ...list[0], ownerSet: false, canDeploy: true }), /reveal studio_launch_url/);
+    assert.match(firstVisitNote({ ...list[0], ownerSet: false, canDeploy: true }), /studio_launch_url output/);
+    // Clubhouse 2.6+ signs in with passkeys: the owner needs the link, and is told which page shows it.
+    const passkey = [...list[0].outputs, { key: 'signin_method', value: 'passkey', sensitive: false }, { key: 'launch_link_page', value: 'https://cloud.ibm.com/containers/serverless/x', sensitive: false }];
+    const first = firstVisitNote({ ...list[0], outputs: passkey, canDeploy: true });
+    assert.match(first, /launch_link_page output in IBM Cloud and choose Show/);
+    assert.doesNotMatch(first, /Google|password|don't need/);
   });
   await using({ cloudOptions: { versions: { [LOCATOR]: { inputs: ['region', 'resource_group_name', 'admin_email'], planError: `User ${USER} already exists` } } } }, async (t, logs) => {
     await t.start(USER, { deploy: true });

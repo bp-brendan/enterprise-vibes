@@ -2,6 +2,12 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## v2.10.3
+
+- **Your one-time sign-in link is easy to find.** IBM Cloud Projects hides sensitive outputs and can't show them, so nobody could read the launch link there. The new **`launch_link_page`** output opens the IBM Cloud page that holds it: choose **Show** next to the value, then open the link. The link still works once, for 7 days, and nothing else about sign-in changes. It needs access to the deployment's Code Engine project.
+- **The note after you deploy a Clubhouse is right for passkeys.** It told the owner to use Google or a password and to skip the one-time link; it now says where to get the link.
+- **The webhook steps say where the secret really is:** the deployment's Code Engine secret, not the Outputs list.
+
 ## v2.10.2
 
 - **Now published by Quo Vadimus.** The sign-in pages, support details and docs name Quo Vadimus instead of Best Practice, and support and security reports go to **support@brendanfitzpatrick.club**. Nothing about how it works, or your data, changes.

@@ -175,6 +175,11 @@ run "deployed_with_app_id" {
     existing_appid_instance_crn = "crn:v1:bluemix:public:appid:us-south:a/0123456789abcdef0123456789abcdef:01234567-89ab-cdef-0123-456789abcdef::"
   }
 
+  # IBM Cloud Projects can't show a sensitive output: this page is the only way to the link in the console.
+  assert {
+    condition     = endswith(output.launch_link_page, "/01234567-89ab-cdef-0123-456789abcdef/config/secret/${ibm_code_engine_secret.launch_link.name}") && ibm_code_engine_secret.launch_link.data["LAUNCH_LINK"] == output.studio_launch_url
+    error_message = "launch_link_page must open the Code Engine secret that holds the launch link."
+  }
   assert {
     condition     = output.signin_method == "app-id" && length(ibm_resource_instance.appid) == 0 && length(ibm_appid_application.studio) == 1
     error_message = "An existing App ID instance means app-id, without creating another."

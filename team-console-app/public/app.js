@@ -988,7 +988,7 @@ function renderWebhookSection(webhook) {
     el('li', { class: 'tc-webhook-step', 'data-webhook-step': n, style: 'display:flex;flex-direction:column;gap:4px;' }, [el('span', { style: 'font-size:0.84rem;font-weight:600;', text: title }), ...children]);
   const muted = (text) => el('span', { class: 'tc-muted-sm', text });
   const secretHelp = webhook.secretConfigured
-    ? `The ${webhook.secretOutput || 'repo_webhook_secret'} output of this Workplane deployment. In IBM Cloud Projects open the configuration → Outputs, and reveal ${webhook.secretOutput || 'repo_webhook_secret'} (it is sensitive, so it is hidden until you reveal it). Paste it into Secret.`
+    ? `In IBM Cloud, open this deployment's Code Engine project → Secrets and configmaps → the secret ending in -secrets, and choose Show next to REPO_WEBHOOK_SECRET (IBM Cloud Projects hides the ${webhook.secretOutput || 'repo_webhook_secret'} output and can't show it). Paste it into Secret.`
     : webhook.demoSecret
       ? `Demo mode accepts the test secret "${webhook.demoSecret}".`
       : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only. Redeploy Workplane to create one.';

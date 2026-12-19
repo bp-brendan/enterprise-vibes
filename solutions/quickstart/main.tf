@@ -1051,6 +1051,15 @@ resource "ibm_code_engine_app" "studio" {
   depends_on = [ibm_iam_trusted_profile_policy.studio_data, terraform_data.cloudant_indexes]
 }
 
+# The launch link in a secret of its own, because IBM Cloud Projects hides sensitive outputs and can't show them: whoever
+# may open this Code Engine project chooses Show there. No app reads it, and the token is in app_secrets already.
+resource "ibm_code_engine_secret" "launch_link" {
+  project_id = ibm_code_engine_project.this.project_id
+  name       = "${local.name_prefix}-launch-link"
+  format     = "generic"
+  data       = { LAUNCH_LINK = local.launch_link }
+}
+
 # Link Trusted Profiles to the Code Engine apps after app creation (no dependency cycle)
 resource "ibm_iam_trusted_profile_link" "studio_ce" {
   profile_id = ibm_iam_trusted_profile.studio.id

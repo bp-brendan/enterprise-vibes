@@ -49,7 +49,7 @@ For **each** flavor:
 
 1. **Validate** (Catalog Management deploys it into a project or Schematics workspace in the validation account).
 2. Confirm the cost estimate shows **\$0** with defaults.
-3. After apply, open `next_step_primary_url`, reveal `studio_launch_url`, click **Continue to studio**, and check:
+3. After apply, open the `launch_link_page` output, choose **Show**, open the link it shows, click **Continue to studio**, and check:
    - **⋮ → Upload** a ZIP, make a change with the AI builder, view **⋮ → History**, **⋮ → Export → ZIP**;
    - **⋮ → Share** → create a Site link and a Revibe link, open both in a private window, revoke one and confirm it stops within ~5 s;
    - Carbon flavor only: **⋮ → Upload → New page from Carbon template**, see the Carbon check result.
