@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.6.3
+
+- **Your one-time sign-in link is easy to find.** IBM Cloud Projects hides sensitive outputs and can't show them, so nobody could read the launch link there. The new **`launch_link_page`** output opens the IBM Cloud page that holds it: choose **Show** next to the value, then open the link. The link still works once, for 7 days, and nothing else about sign-in changes. It needs access to the deployment's Code Engine project.
+
 ## v2.6.2
 
 - **Now published by Quo Vadimus.** The sign-in pages, support details and docs name Quo Vadimus instead of Best Practice, and support and security reports go to **support@brendanfitzpatrick.club**. Nothing about how it works, or your data, changes.

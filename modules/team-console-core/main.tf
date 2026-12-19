@@ -1548,6 +1548,15 @@ resource "ibm_code_engine_app" "console" {
   }
 }
 
+# The launch link in a secret of its own, because IBM Cloud Projects hides sensitive outputs and can't show them: whoever
+# may open this Code Engine project chooses Show there. No app reads it, and the token is in app_secrets already.
+resource "ibm_code_engine_secret" "launch_link" {
+  project_id = ibm_code_engine_project.this.project_id
+  name       = "${local.name_prefix}-launch-link"
+  format     = "generic"
+  data       = { LAUNCH_LINK = local.launch_link }
+}
+
 resource "ibm_iam_trusted_profile_link" "console_ce" {
   profile_id = ibm_iam_trusted_profile.console.id
   cr_type    = "CE"

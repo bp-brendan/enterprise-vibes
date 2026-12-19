@@ -4,7 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
-      "version": "2.6.2",
+      "version": "2.6.3",
       "tags": [
         "ai",
         "code-engine",
@@ -71,7 +71,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.2",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.3",
           "short_description": "Your free personal studio: build with AI or any MCP agent from one prompt, deploy from a repo, and share with a link.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -888,11 +888,15 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. IBM Cloud Projects can't show it: open the launch_link_page output and choose Show."
+            },
+            {
+              "key": "launch_link_page",
+              "description": "First visit: open this IBM Cloud console page and choose Show next to the value. It is your one-time launch link: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password)."
             },
             {
               "key": "studio_url",
-              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here with your passkey (or through App ID, if you chose it)."
+              "description": "Open your studio (bookmark it). First visit: open launch_link_page instead; later, sign in here with your passkey (or through App ID, if you chose it)."
             },
             {
               "key": "site_url",
@@ -1021,7 +1025,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.2",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.3",
           "short_description": "Polished IBM Carbon pages from the very first prompt, checked on every save. Same free studio, sharing and AI.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1838,11 +1842,15 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. IBM Cloud Projects can't show it: open the launch_link_page output and choose Show."
+            },
+            {
+              "key": "launch_link_page",
+              "description": "First visit: open this IBM Cloud console page and choose Show next to the value. It is your one-time launch link: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password)."
             },
             {
               "key": "studio_url",
-              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here with your passkey (or through App ID, if you chose it)."
+              "description": "Open your studio (bookmark it). First visit: open launch_link_page instead; later, sign in here with your passkey (or through App ID, if you chose it)."
             },
             {
               "key": "site_url",
@@ -1971,7 +1979,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.2",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.6.3",
           "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Passkey sign-in; $0 on Lite plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -2788,11 +2796,15 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for your first visit: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. IBM Cloud Projects can't show it: open the launch_link_page output and choose Show."
+            },
+            {
+              "key": "launch_link_page",
+              "description": "First visit: open this IBM Cloud console page and choose Show next to the value. It is your one-time launch link: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password)."
             },
             {
               "key": "studio_url",
-              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here with your passkey (or through App ID, if you chose it)."
+              "description": "Open your studio (bookmark it). First visit: open launch_link_page instead; later, sign in here with your passkey (or through App ID, if you chose it)."
             },
             {
               "key": "site_url",
@@ -2918,7 +2930,7 @@
       "name": "enterprise-vibes-saml-sso",
       "label": "Enterprise Vibes Clubhouse: Company SSO (SAML)",
       "product_kind": "solution",
-      "version": "2.6.2",
+      "version": "2.6.3",
       "tags": [
         "security",
         "app-id",
@@ -3172,7 +3184,7 @@
       "name": "enterprise-vibes-devsecops",
       "label": "Enterprise Vibes Clubhouse: DevSecOps pipelines",
       "product_kind": "solution",
-      "version": "2.6.2",
+      "version": "2.6.3",
       "tags": [
         "dev_ops",
         "security",
@@ -3598,7 +3610,7 @@
       "name": "team-console",
       "label": "Workplane",
       "product_kind": "solution",
-      "version": "2.10.2",
+      "version": "2.10.3",
       "tags": [
         "ai",
         "code-engine",
@@ -4653,11 +4665,15 @@
             },
             {
               "key": "workplane_url",
-              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: open launch_link_page instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. IBM Cloud Projects can't show it: open the launch_link_page output and choose Show."
+            },
+            {
+              "key": "launch_link_page",
+              "description": "First visit: open this IBM Cloud console page and choose Show next to the value. It is the first Admin's one-time launch link: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password)."
             },
             {
               "key": "team_catalog_id",
@@ -4764,7 +4780,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.2"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.3"
         },
         {
           "name": "sso-cbr",
@@ -5747,11 +5763,15 @@
             },
             {
               "key": "workplane_url",
-              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: open launch_link_page instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. IBM Cloud Projects can't show it: open the launch_link_page output and choose Show."
+            },
+            {
+              "key": "launch_link_page",
+              "description": "First visit: open this IBM Cloud console page and choose Show next to the value. It is the first Admin's one-time launch link: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password)."
             },
             {
               "key": "team_catalog_id",
@@ -5858,7 +5878,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.2"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.3"
         },
         {
           "name": "demo",
@@ -6841,11 +6861,15 @@
             },
             {
               "key": "workplane_url",
-              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: open launch_link_page instead; later, sign in with your passkey (or through App ID, if you chose it). Only Workplane Users and Admins access group members get in."
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link for the first Admin: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password). It expires 7 days after it was issued; rotate_bootstrap_token or a change of sign-in method issues a new one. IBM Cloud Projects can't show it: open the launch_link_page output and choose Show."
+            },
+            {
+              "key": "launch_link_page",
+              "description": "First visit: open this IBM Cloud console page and choose Show next to the value. It is the first Admin's one-time launch link: open it to create your passkey and sign in (with App ID sign-in, it signs you in once without a password)."
             },
             {
               "key": "team_catalog_id",
@@ -6952,7 +6976,7 @@
               "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.2"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.10.3"
         }
       ]
     }

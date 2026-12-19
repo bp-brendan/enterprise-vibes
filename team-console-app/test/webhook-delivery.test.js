@@ -154,7 +154,7 @@ test('Customize → Repo → Webhook renders the setup checklist with copy butto
   assert.match(fn, /ui\.copyField\(webhook\.url/);
   assert.match(fn, /ui\.copyField\(webhook\.contentType \|\| 'application\/json'/);
   assert.match(fn, /Pushes and Pull requests/);
-  assert.match(fn, /Outputs, and reveal/);
+  assert.match(fn, /Secrets and configmaps → the secret ending in -secrets, and choose Show/);
   assert.match(fn, /\/api\/repo\/webhook\/test/);
   assert.match(fn, /previous secret keeps working for 7 days/);
   assert.match(app, /\.\.\.renderWebhookSection\(webhook\)/);

@@ -91,15 +91,19 @@ export function deployCopy(proj) {
 /**
  * How the person who started a project signs in to it the first time, when the template makes a one-time sign-in link
  * (an output such as studio_launch_url). Only for the project's owner and Admins (`canDeploy`), and never the link: its
- * value stays hidden in Workplane, and IBM Cloud Projects reveals it. '' when there's nothing to say.
+ * value stays hidden in Workplane. '' when there's nothing to say.
  */
 export function firstVisitNote(proj) {
   if (proj?.canDeploy !== true) return '';
   // Only once it's up: after a failed deploy, or while one runs, there's nothing to sign in to yet.
   if ((proj.deployment && proj.deployment.stage !== 'deployed') || /fail|deploying|validating/i.test(String(proj.status || ''))) return '';
-  const link = (proj.outputs || []).find((o) => /launch_?url$/i.test(String(o?.key || '')));
-  // Enterprise Vibes Clubhouse with its owner set: the owner signs in as themselves and doesn't need the link.
-  if (proj.ownerSet && link?.key === 'studio_launch_url') {
+  const outputs = proj.outputs || [];
+  const link = outputs.find((o) => /launch_?url$/i.test(String(o?.key || '')));
+  if (!link) return '';
+  const valueOf = (key) => String(outputs.find((o) => o?.key === key && !o.sensitive)?.value || '');
+  // Enterprise Vibes Clubhouse signing in with App ID, its owner set: the owner signs in as themselves and doesn't need
+  // the link. With passkeys (the signin_method output says so) the link is where the owner's passkey is made.
+  if (proj.ownerSet && link.key === 'studio_launch_url' && valueOf('signin_method') !== 'passkey') {
     const how = {
       google: 'sign in at studio_url with Google, using the owner email set when the project was started.',
       password: 'look in the owner’s inbox (and spam) for a link to set a password, then sign in at studio_url with it.',
@@ -107,7 +111,12 @@ export function firstVisitNote(proj) {
     };
     return `Next: ${how[proj.ownerSignIn] || how.both} You don't need the one-time link.`;
   }
-  return link ? `First visit: choose Open in IBM Cloud console, open this project's configuration, then its Outputs, and reveal ${link.key}. Open that link yourself, soon: it works once and signs you in as the owner. If the app asks for your email, it's setting up your own sign-in for later visits. Don't share the link.` : '';
+  // IBM Cloud Projects hides the link and can't show it, so a template can name the console page that does.
+  const where = valueOf('launch_link_page')
+    ? "open this project's launch_link_page output in IBM Cloud and choose Show next to the value."
+    : `the one-time link is this project's ${link.key} output. IBM Cloud Projects hides it; the template's guide says where to find it.`;
+  const what = valueOf('signin_method') === 'passkey' ? 'it works once, and whoever uses it creates the owner’s passkey' : 'it works once and signs you in as the owner';
+  return `First visit: ${where} Open that link yourself, soon: ${what}. If the app asks for your email, it's setting up your own sign-in for later visits. Don't share the link.`;
 }
 
 /** The words after creating a draft (Configure & launch): it isn't deployed, and where to finish. */

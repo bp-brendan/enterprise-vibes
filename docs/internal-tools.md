@@ -30,7 +30,7 @@ Change any of them in IBM Cloud Projects (the configuration's hidden inputs, the
 
 ## First 10 minutes
 
-1. **Deploy** the Internal Tools flavor and open the studio with `studio_launch_url` (as for any flavor; it works once, within 7 days).
+1. **Deploy** the Internal Tools flavor and open the studio with the one-time link (open the `launch_link_page` output and choose **Show**; as for any flavor; it works once, within 7 days).
 2. **Start a tool.** **⋮ → Upload → New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
 3. **Check it.** The preview acts as you (the owner), so you can add test items. Saved items are real: delete them in **Data** afterwards. Use the preview's phone and tablet widths to check the layout.
 4. **Invite people.** **⋮ → People** → enter an email → **Invite**. (The studio asks for your own email first, so your tools can tell you and your colleagues apart.) Copy the invite link and send it yourself, for example in a chat: no email goes out. It works once, for 7 days, and is shown only then. Send it only to that person, because whoever opens it first gets the sign-in. Also send the **Team address** shown in **People** (or **⋮ → Share**).

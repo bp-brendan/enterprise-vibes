@@ -286,7 +286,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     if (!isAppIdConfigured) return 'App ID sign-in is not configured for this studio.';
     if (!(await getOwnerEmail())) {
       return 'App ID sign-in is not set up yet because this studio has no owner email. ' +
-        'Open the one-time studio_launch_url from IBM Cloud Projects first and finish "Set up sign-in", ' +
+        'Open your one-time launch link first (in IBM Cloud Projects, open the launch_link_page output and choose Show) and finish "Set up sign-in", ' +
         'or set admin_email in IBM Cloud Projects and redeploy. Link used or expired? Change rotate_bootstrap_token there and deploy for a new one.';
     }
     return null;

@@ -120,6 +120,11 @@ locals {
     var.rotate_bootstrap_token == null ? {} : { rotation = var.rotate_bootstrap_token }
   )
 
+  # The one-time launch link, and the IBM Cloud console page that shows it (launch_link_page).
+  # With passkeys the token is in the fragment, which browsers never send, so it stays out of request logs.
+  launch_link      = local.use_appid ? "${ibm_code_engine_app.console.endpoint}/launch?token=${random_password.bootstrap_token.result}" : "${ibm_code_engine_app.console.endpoint}/auth/passkey#launch=${random_password.bootstrap_token.result}"
+  launch_link_page = "https://cloud.ibm.com/containers/serverless/project/${var.region}/${ibm_code_engine_project.this.project_id}/config/secret/${ibm_code_engine_secret.launch_link.name}"
+
   # App ID resolution (signin_method = app-id only; empty with passkeys)
   create_appid_instance = local.use_appid && local.existing_appid_crn == ""
   appid_guid            = !local.use_appid ? "" : (local.create_appid_instance ? ibm_resource_instance.appid[0].guid : split(":", local.existing_appid_crn)[7])

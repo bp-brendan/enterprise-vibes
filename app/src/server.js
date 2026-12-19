@@ -1042,7 +1042,7 @@ export function createApp(overrides = {}, deps = {}) {
   /** What to do when the launch link no longer works: sign in normally, or get a fresh link. */
   function bootstrapNextSteps(hasOwner) {
     const fresh = "in IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today's " +
-      'date works) and deploy. Then open the new <code>studio_launch_url</code>. Your site is not affected.';
+      'date works) and deploy. Then open the <code>launch_link_page</code> output, choose <strong>Show</strong> and open the new link. Your site is not affected.';
     if (passkeyMode) return `Sign in with the passkey you created instead.<br /><br /><strong>Lost every device with a passkey?</strong> Get a new link: ${fresh}`;
     if (!hasOwner) return `Sign-in was never set up for this studio, so get a new link: ${fresh}`;
     const noPassword = 'No password yet? Use <em>Email me a link to set my password</em> on the sign-in page.';
@@ -1060,7 +1060,7 @@ export function createApp(overrides = {}, deps = {}) {
       expired: { title: 'This launch link has expired', messageHtml: `Launch links work for 7 days after they are issued. ${nextSteps}` },
       invalid: {
         title: 'Launch link not valid',
-        messageHtml: 'This launch link is not valid. Copy the <code>studio_launch_url</code> output from IBM Cloud Projects again, or sign in with ' + (passkeyMode ? 'your passkey.' : 'App ID.')
+        messageHtml: 'This launch link is not valid. Copy it again (open the <code>launch_link_page</code> output in IBM Cloud Projects and choose <strong>Show</strong>), or sign in with ' + (passkeyMode ? 'your passkey.' : 'App ID.')
       },
       disabled: {
         title: 'Launch link not enabled',

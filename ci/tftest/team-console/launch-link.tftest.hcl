@@ -44,6 +44,11 @@ run "deploy" {
     condition     = timecmp(module.team_console_core.launch_link_issued_at, "2026-01-01T00:00:00Z") > 0
     error_message = "Workplane needs the launch token's issue time, or it refuses the link."
   }
+  # IBM Cloud Projects can't show a sensitive output: this page is the only way to the link in the console.
+  assert {
+    condition     = can(regex("^https://cloud[.]ibm[.]com/containers/serverless/project/[a-z-]+/01234567-89ab-cdef-0123-456789abcdef/config/secret/[a-z0-9-]+-launch-link$", output.launch_link_page))
+    error_message = "launch_link_page must open the Code Engine secret that holds the launch link."
+  }
 }
 
 run "redeploy_keeps_the_link" {

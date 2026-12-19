@@ -44,7 +44,7 @@ Reviewing Workplane instead? See [its access guide](../access-lifecycle.md).
 
 ## 3. The one-time launch link
 
-- Terraform creates a 40-character random `BOOTSTRAP_TOKEN` in a Code Engine secret and the sensitive `studio_launch_url` output.
+- Terraform creates a 40-character random `BOOTSTRAP_TOKEN` in a Code Engine secret and the sensitive `studio_launch_url` output. The full link is also in a Code Engine secret of its own (`<prefix>-launch-link`), so the owner can read it in the console: anyone with access to that Code Engine project can too. No app reads that secret.
 - With passkeys, opening the link shows **Create your passkey**, and only saving the passkey uses up the link. With App ID, it shows a **Continue to studio** button, and only the button's `POST` (same-origin checked) does. Link-preview bots and email scanners can't burn it either way.
 - The token is checked with a timing-safe compare and marked used in the bucket (as a SHA-256 hash, never the token), so it can't be replayed across restarts or replicas.
 - **It expires 7 days after it was issued**, so a link nobody used doesn't stay valid. Terraform records the issue time with the token (`time_static.bootstrap_issued`) and the app checks it against the server's clock; nothing in the request can extend it. A missing or invalid time counts as expired. On deployments made before this existed, the 7 days start at the upgrade.
@@ -93,7 +93,7 @@ With passkeys, whoever opens the launch link first and saves a passkey is the ow
 ## 9. Supply chain and what leaves your account
 
 - The app has **zero npm dependencies** and runs as non-root UID 1000 on a digest-pinned `node:22-alpine` base. Terraform providers are pinned to exact versions.
-- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.2`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
+- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.3`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
 - **Watching a public GitHub repo** (only if you set it up) makes the studio call GitHub without credentials: `api.github.com` once at setup to confirm the repo is public, and `codeload.github.com` to download each pushed commit. No GitHub token is stored.
 - **The app sends no telemetry.** Site files, versions, prompts and token counts stay in your bucket; AI prompts go to the watsonx.ai service in your account and region. Visitors' browsers fetch only what your pages link to.
 

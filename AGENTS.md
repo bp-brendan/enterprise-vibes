@@ -10,7 +10,7 @@ A live deployment gives you its own personalized guide: Studio → **Work with A
 
 ## 1. How a deployment is laid out
 
-- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.2`):
+- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.6.3`):
   - **studio** (`APP_ROLE=studio`): `/studio`, `/api/*`, `/api/mcp`, sign-in, `/revibe/<token>`.
   - **site** (`APP_ROLE=site`): serves hosted pages on its **own origin**, with read-only bucket access, no studio cookie and no `/api`. With Internal Tools on (`share_mode = users`, `colleague_access = invite` or `enable_vibes_data`), it also has its own sign-in (`/_auth/*`, a site-only cookie) and, with Vibes Data, the `/_data` API with write access to this deployment's Cloudant database.
 - **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 versions plus up to 10 pinned), `_meta/*` (state).

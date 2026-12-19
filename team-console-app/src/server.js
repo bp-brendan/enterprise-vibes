@@ -169,12 +169,12 @@ function launchFailedPage(code) {
   const [heading, why] = {
     used: ['Launch link already used', 'This launch link has already been used. It works once.'],
     expired: ['This launch link has expired', 'Launch links work for 7 days after they are issued.'],
-    invalid: ['Launch link not valid', 'This launch link is not valid. Copy the <code>workplane_launch_url</code> output from IBM Cloud Projects again.']
+    invalid: ['Launch link not valid', 'This launch link is not valid. Copy it again: open the <code>launch_link_page</code> output in IBM Cloud Projects and choose <strong>Show</strong>.']
   }[code] || ['Launch link not enabled', 'The launch link is not enabled for this Workplane.'];
   return { title: heading, heading, bodyHtml: `<p>${why}</p>
 <p>In your team already? Sign in with your IBM Cloud email.</p>
 <p><a class="btn" href="/auth/login">Sign in</a></p>
-<p><strong>Can't sign in?</strong> In IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today's date works) and deploy. Then open the new <code>workplane_launch_url</code>. Your Workplane's settings are not affected.</p>` };
+<p><strong>Can't sign in?</strong> In IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today's date works) and deploy. Then open the <code>launch_link_page</code> output, choose <strong>Show</strong> and open the new link. Your Workplane's settings are not affected.</p>` };
 }
 
 function sendRedirect(res, location, cookies = []) {

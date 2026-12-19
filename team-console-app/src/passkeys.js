@@ -242,7 +242,7 @@ export function createPasskeyManager(config, {
         const text = {
           used: 'This launch link has already been used. Sign in with your passkey instead.',
           expired: 'This launch link has expired. Launch links work for 7 days.'
-        }[check.code] || 'This launch link is not valid. Copy workplane_launch_url from IBM Cloud Projects again.';
+        }[check.code] || 'This launch link is not valid. Copy it again: open the launch_link_page output in IBM Cloud Projects and choose Show.';
         throw passkeyError(check.status || 403, `launch_${check.code || 'invalid'}`, text);
       }
       const admins = config.adminEmails;
